@@ -11,7 +11,9 @@
   --fondo: #06100d; --carta: #07120fe6; --inchiostro: #04100c; --testo2: #a8cabd;
   /* Le priorità della coda (rosso, arancio, giallo): passate al validatore di tavolozze sul fondo scuro. */
   --p0: #ec4f5c; --p1: #f79a3c; --p2: #eeea72;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  /* I caratteri a passo fisso non hanno gli ideogrammi: per il cinese (e per i nomi di bot scritti così) seguono
+     i caratteri di sistema di macOS, Windows e Linux, prima del ripiego generico. Ogni template che ridefinisce --mono (colors.css) li ripete. */
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
   /* Le superfici: il fondo dei nodi e dei cartellini, la testata, il passaggio del mouse, la riga in fondo. */
   --sup: #07120f; --velo: #07120fd0; --fumetto: #07120ff7; --testata: #0c1613; --sopra: #0e241d; --riga-piede: #0b1d18;
   --trama: #1a3a30; --guasto-f: #2a0d0b55; --avviso-f: #2a1a0a55; --lume: #fff; --alone1: #12392d66; --alone2: #3b2a1244;
@@ -57,6 +59,12 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: i
 .aggiorna { color: var(--tenue); white-space: nowrap; flex: none; }
 .aggiorna:hover { color: var(--menta); }
 .aggiorna[disabled] { opacity: 0.45; cursor: default; }
+/* L'interruttore della lingua, «EN / 中文»: quella in uso è accesa, in grassetto e sottolineata (non solo il colore). */
+.lingue { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.lingue .p { color: var(--spento); }
+.lingua { color: var(--tenue); }
+.lingua:hover { color: var(--menta); }
+.lingua[aria-pressed='true'] { color: var(--menta); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .viste { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; padding: 10px 0 7px; margin: 0 12px; letter-spacing: 0.05em; font-weight: 600; font-size: 11.5px; border-bottom: 1px solid var(--riga2); }
 .viste button { color: var(--tenue); text-transform: uppercase; padding: 2px 1px; border-bottom: 2px solid transparent; white-space: nowrap; }
 .viste button:hover { color: var(--testo); }

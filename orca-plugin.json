@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "regia",
   "name": "Regia",
-  "version": "0.9.5",
-  "description": "A control room for your Orca bots: what waits on you, the queue, who works on what and how work flows from bots to pull requests. An optional state file adds context window use. Read-only, unless you pick a bot to receive the answers you click. Paired Orca servers stay off until you turn them on.",
+  "version": "0.9.6",
+  "description": "A control room for your Orca bots: what waits on you, the queue, teams, who reports to whom and how work flows to pull requests. An optional state file adds context use. Read-only, unless you pick a bot for the answers you click or confirm sending bots their hierarchy rule. Paired servers start off.",
   "author": {
     "name": "cryptosecco"
   },

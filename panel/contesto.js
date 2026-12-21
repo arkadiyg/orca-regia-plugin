@@ -5,7 +5,7 @@
 // Non importa viste.js, che importa questo file: sarebbe un cerchio, e il pannello partirebbe o no a seconda di quale
 // si carica per primo. Gli attrezzi glieli dà viste.js (`usa`) mentre si carica; chi arriva qui passa comunque da lì.
 import { EDIZIONE } from './edizione.js'
-import { T } from './testi.js'
+import { T, lingua } from './testi.js'
 
 let azApri, chiaveIcona, comeSiLegge, dici, durata, e, fa, fornitoreDi, gettoni, gruppiTabellone, info, oraDi, plurale, ritratto, suaDi, versoAgente
 export function usa(attrezzi) {
@@ -136,7 +136,7 @@ const barraSoglie = (ctx) => `<svg class="barra-f k-${ctx.tono}" viewBox="0 0 10
  */
 export function righeContesto(q, ora) {
   const g = gruppiTabellone(q)
-  const fase = ALTRO.fasi ? ALTRO.fasi(q, (quando) => fa(quando, ora)) : () => null
+  const fase = ALTRO.fasi ? ALTRO.fasi(q, (quando) => fa(quando, ora), lingua()) : () => null
   const statoDi = (a) => {
     const f = fase(a)
     if (f) return f
@@ -166,7 +166,7 @@ export function contesto(q, ora) {
   // Di un'altra chat di un bot si dice per prima cosa di chi è.
   const fa = (a, stato) => (a.di ? `${T.contesto.otherChat(a.di)} · ${stato.testo}` : stato.testo)
   const riga = ({ a, ctx, stato }) =>
-    `<li><button type="button" class="fin k-${ctx.tono}${ctx.vecchio ? ' vecchio' : ''}${stato.fase ? ' in-ciclo' : ''}" data-k="fin:${e(a.chiave)}"${azApri(bersaglioDi(a))}${info(`${a.nome} · ${dove(a)}`, dettoCtx(a), stato.testo, ALTRO.misurato ? ALTRO.misurato(a, oraDi) : '', ctx.vecchio ? T.contesto.stoppedSince(oraDi(a.vecchio)) : '', clic(a))}>${faccia(a)}<span class="fin-n taglia">${e(a.nome)}</span>${barraSoglie(ctx)}<b class="fin-p num">${ctx.numero}%</b><span class="fin-s taglia">${e(fa(a, stato))}${ctx.vecchio ? ` · ${T.fermo.notUpdated}` : ''}</span></button></li>`
+    `<li><button type="button" class="fin k-${ctx.tono}${ctx.vecchio ? ' vecchio' : ''}${stato.fase ? ' in-ciclo' : ''}" data-k="fin:${e(a.chiave)}"${azApri(bersaglioDi(a))}${info(`${a.nome} · ${dove(a)}`, dettoCtx(a), stato.testo, ALTRO.misurato ? ALTRO.misurato(a, oraDi, lingua()) : '', ctx.vecchio ? T.contesto.stoppedSince(oraDi(a.vecchio)) : '', clic(a))}>${faccia(a)}<span class="fin-n taglia">${e(a.nome)}</span>${barraSoglie(ctx)}<b class="fin-p num">${ctx.numero}%</b><span class="fin-s taglia">${e(fa(a, stato))}${ctx.vecchio ? ` · ${T.fermo.notUpdated}` : ''}</span></button></li>`
   const rigaSenza = ({ a, perche }) =>
     `<li><div class="fin senza"${info(`${a.nome} · ${dove(a)}`, T.contesto.noDataHover(perche))}>${faccia(a)}<span class="fin-n taglia">${e(a.nome)}</span><span class="fin-vuota" aria-hidden="true"></span><b class="fin-p num" aria-label="${T.contesto.noDataAria}">—</b><span class="fin-s taglia">${e(perche)}</span></div></li>`
   const pieni = con.filter((r) => r.ctx.numero >= 60).length

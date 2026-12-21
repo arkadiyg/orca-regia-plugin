@@ -8,6 +8,10 @@
 // quando si preme un'opzione nella coda (`mandaScelta`), mai da soli, e mai senza un bot scelto. Nessun
 // comando scrive a un agente o a un terminale, e nessuno risponde a un item: è il bot che scrive la scelta.
 //
+// Una seconda eccezione, anche lei solo su un clic con conferma: «Apply to bots» nella vista Hierarchy manda a ogni
+// bot della gerarchia un messaggio di stato con la sua regola (`regola`, `mandaRegola`), una volta sola per regola.
+// Non tocca i file dei bot.
+//
 // Una sola lettura fuori da lì, e solo se `bot list` dà almeno un bot su un server abbinato: il `localStorage` dell'app
 // di Orca (`depositoOrca`), per la foto profilo di quei bot, che la CLI non dà. Ne escono id, nome e avatar; niente altro.
 //
@@ -21,7 +25,7 @@ import { lstat, open, readdir, readFile, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
-import { avatarDi, botUnici, leggiAgente, leggiSforzo, NOME_SERVER, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
+import { avatarDi, botUnici, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
 import type { SceltaInviata } from './protocol'
 
 /** Gli unici comandi che il plugin lancia. `{bot}` è l'id di un bot preso da `bot list`: il nome può cambiare e portare un'emoji, l'id no. */
@@ -46,6 +50,9 @@ export const COMANDI = {
   // bot; `sceltaChat` nella sua chat Home, quando l'item è di un altro bot (con la coda di tutti i bot).
   // Il corpo arriva sullo standard input (`--body-file -`), mai sulla riga di comando.
   scelta: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--item', '{item}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-'],
+  // La regola di un bot della gerarchia, nella sua chat Home, come messaggio di stato: solo da «Apply to bots», dopo
+  // l'anteprima e la conferma. L'oggetto è fisso (`OGGETTO_REGOLA`), il corpo arriva sullo standard input.
+  regola: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', OGGETTO_REGOLA, '--body-file', '-'],
   ...(EDIZIONE.scelteAllaCoda ? {} : { sceltaChat: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-'] })
 } as const
 export type NomeComando = keyof typeof COMANDI
@@ -185,6 +192,20 @@ export type Dipendenze = {
   osserva: (cartella: string, cambia: (nome: string | null) => void, guasto: () => void) => { chiudi: () => void }
   /** Il registro condiviso delle scelte, per quella cartella di casa. Assente: non ce n'è uno. */
   registro?: (casa: string) => RegistroScelte
+  /** La lingua del pannello condivisa con chi lo mostra fuori da Orca, per quella cartella di casa. Assente: non c'è. */
+  lingua?: (casa: string) => LinguaCondivisa
+}
+
+/**
+ * La lingua del pannello tenuta in un file che più processi leggono e scrivono (il plugin in Orca, e chi mostra lo
+ * stesso pannello fuori da Orca): così restano sulla stessa lingua. `leggi` dà quello che c'è nel file com'è (null se
+ * non c'è): lo controlla chi lo usa. `cartella` e `nome` dicono dov'è, per tenerlo d'occhio.
+ */
+export type LinguaCondivisa = {
+  cartella: string
+  nome: string
+  leggi: () => Promise<unknown>
+  scrivi: (scelta: import('./protocol').LinguaScelta) => Promise<void>
 }
 
 /**
@@ -229,6 +250,7 @@ export function dipendenzeVere(): Dipendenze {
   return {
     casa: homedir(),
     registro: EDIZIONE.registro,
+    lingua: EDIZIONE.lingua,
     vivo: (pid) => {
       try {
         // Il segnale 0 non arriva al processo: dice solo se esiste.
@@ -303,8 +325,9 @@ function aServer(comando: string, server?: string): string[] {
 
 export function argomentiDi(comando: NomeComando, bot?: string, server?: string): string[] {
   const modello: readonly string[] = COMANDI[comando]
-  // `item1`, `scelta` e `sceltaChat` hanno i loro controlli: passano solo da `argomentiCon`; `sforzo` da `argomentiSforzo`.
+  // `item1`, `scelta` e `sceltaChat` hanno i loro controlli: passano solo da `argomentiCon`; `sforzo` da `argomentiSforzo`; `regola` da `argomentiRegola`.
   if (modello.includes('{item}') || modello.includes('{oggetto}')) throw new Error(`${comando} needs argomentiCon`)
+  if (comando === 'regola') throw new Error('regola needs argomentiRegola')
   if (modello.includes('{consegna}')) throw new Error(`${comando} needs argomentiSforzo`)
   if (modello.includes('{bot}')) {
     if (!bot || !ID_BOT.test(bot)) throw new Error(`invalid bot id for ${comando}`)
@@ -401,10 +424,14 @@ const motivoCorto = (t: unknown): string => String(t ?? '').replace(/\s+/g, ' ')
  * fermato a metà o ha risposto qualcosa che non si legge.
  */
 export async function mandaScelta(dip: Dipendenze, eseguibile: string, x: { bot: string; numero: number; oggetto: string; corpo: string; nellItem?: boolean; server?: string }): Promise<string | null> {
-  const forse = FORSE
+  return manda(dip, eseguibile, () => argomentiCon(x.nellItem === false ? 'sceltaChat' : 'scelta', { bot: x.bot, item: x.numero, oggetto: x.oggetto, server: x.server }), x.corpo, FORSE)
+}
+
+/** Un messaggio mandato con la CLI, un tentativo solo: null se Orca l'ha preso, altrimenti cosa dire (con `forse` in fondo se può essere arrivato lo stesso). */
+async function manda(dip: Dipendenze, eseguibile: string, argomenti: () => string[], corpo: string, forse: string): Promise<string | null> {
   let testo: string
   try {
-    testo = await dip.lanciaCon(eseguibile, argomentiCon(x.nellItem === false ? 'sceltaChat' : 'scelta', { bot: x.bot, item: x.numero, oggetto: x.oggetto, server: x.server }), x.corpo)
+    testo = await dip.lanciaCon(eseguibile, argomenti(), corpo)
   } catch (errore) {
     const e = errore as NodeJS.ErrnoException & { killed?: boolean; signal?: string | null }
     if (e?.killed || e?.signal) return `Orca did not answer in time. ${forse}`
@@ -416,6 +443,23 @@ export async function mandaScelta(dip: Dipendenze, eseguibile: string, x: { bot:
   } catch {
     return `Orca answered something unreadable. ${forse}`
   }
+}
+
+/** Gli argomenti di `regola`: il bot è un UUID, e nient'altro entra (l'oggetto è fisso, il corpo va sullo standard input). */
+export function argomentiRegola(bot: string, server?: string): string[] {
+  if (!ID_BOT.test(bot)) throw new Error('invalid bot id for regola')
+  return [...COMANDI.regola.map((a) => (a === 'bot:{bot}' ? `bot:${bot}` : a)), ...aServer('regola', server), '--json']
+}
+
+/** Come finisce il motivo di una regola che forse è arrivata lo stesso. */
+export const FORSE_REGOLA = 'Check the bot\'s chat before trying again: the rule may have reached it.'
+
+/**
+ * Manda a un bot la sua regola della gerarchia, nella sua chat Home: un solo tentativo, con un solo eseguibile.
+ * Null se Orca l'ha presa, altrimenti cosa dire. `server`: il bot vive su quel server abbinato, e il comando va lì.
+ */
+export async function mandaRegola(dip: Dipendenze, eseguibile: string, x: { bot: string; corpo: string; server?: string }): Promise<string | null> {
+  return manda(dip, eseguibile, () => argomentiRegola(x.bot, x.server), x.corpo, FORSE_REGOLA)
 }
 
 export const espandi = (percorso: string, casa: string): string =>

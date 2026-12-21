@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.6 — not published
+
+It asks for the same capabilities and settings as 0.9.5, so updating needs no new approval. It can now send one more kind of message, and only after you have read it and confirmed: see "Apply to bots" below. What it keeps is in the plugin's own storage.
+
+Thank you to **hrrym**, who fixed uploaded pictures on Windows and wrote the test (#26), and to **kamiyusense**, who found the cause (#11).
+
+### New
+
+- **Teams.** Bots that work together are shown together. Orca does not say which team a bot is in, so the panel proposes the teams from what it already reads: bots in the same group chat, bots that wrote to each other, bots with a workspace in the same project. It splits the bots only on strong evidence (a group chat, or two sets of bots that write among themselves); otherwise there is one team and nothing changes on screen. With more than one team the Overview groups the bot cards by team, the Office gives each team its own room, and the diagram becomes a tree with one frame per team instead of a single centre.
+- **The team tree keeps the moving wires.** With more than one team, or a hierarchy, the diagram is a tree; its wires light up as in the single diagram: blue dashes run between two bots that wrote to each other in the last 15 minutes and towards a team whose lead is working, amber ones run from a team to you when a bot that reports to you is waiting. With reduced motion they stand still.
+- **A Hierarchy view**, last of the tabs. Rename a team, move a bot to another team or to a new one: what you correct by hand is kept, and the proposal no longer changes it. Below, a builder for who reports to whom: levels from you down, a bot dragged onto a level or picked in its menu, levels reordered, added, renamed and removed. "Start from 3 levels" gives Owner › Lead › Worker with one lead per team. Three rules say who may write to whom: skipping a level, bots on the same level, and between teams (every bot, only the leads, nobody).
+- **Outside the rules.** With a hierarchy defined, the panel flags a bot that has an open question for you while it should go through its lead, and a message between two bots that may not write to each other: with a red tag on its card in the diagram ("↗ You", or "↗" and who received the message; point at the card, reach it with Tab or click the tag to see the line from who wrote to who received, routed around the cards), listed in the Hierarchy view, counted on its tab, and one desktop notification for each new one.
+- **简体中文.** The whole panel is now also in Simplified Chinese: views, labels, tooltips, buttons, statuses, empty and error messages, relative times, dates and counts. An **EN / 中文** switch sits in the top bar; the change is immediate, with no reload. It starts in Chinese when the first language of your system is Chinese, in English otherwise, and your choice is kept in the plugin's own storage, so it survives a restart and every open panel follows it. Only the interface is translated: what your bots and agents write (names, item titles, messages) is shown as it is. Fonts fall back to the system's Chinese ones (PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC). Still in English: the status bar entry, desktop notifications, the plugin's settings in Orca, the reasons the worker gives when something fails, and the hierarchy rules sent to the bots.
+- **Apply to bots.** Defining the hierarchy sends nothing. "Apply to bots…" shows the message each bot would get (its team and level, who it reports to, who it must not write to directly, who reports to it); only after you confirm, the plugin sends them with one more command of its fixed list, `orca orchestration send --to bot:<id> --type status --subject "Regia · hierarchy rules"`, one message per bot, in its Home chat. A bot that already has the same rule is not sent it again. No file of any bot is read or changed.
+
+### Fixed
+
+- **Windows: a bot's uploaded picture shows.** It was skipped, and the bot got its drawn icon, because the check that the file really is in the bot's folder compared two spellings of the same path, one with `\` and one with `/`. The check is still there: a link that points outside the folder is refused as before. Thanks to hrrym (#26) and kamiyusense (#11).
+
+### Limits
+
+- The hierarchy is a message to the bots, not something Orca enforces. The panel flags what it can read: open questions, and the mail the CLI still lists.
+- Two teams whose bots write to each other look like one until you split them by hand.
+
 ## 0.9.5 — 2026-12-11
 
 It asks for the same capabilities and settings as 0.9.4, so updating needs no new approval. The preferences below are kept in the plugin's own storage.
