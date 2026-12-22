@@ -1,9 +1,15 @@
 // The text table of the panel: every sentence, label, tooltip and status word a person reads lives
-// here, in English. The views (viste.js) and the glue (regia.js) take all their text from this table.
-// To add a language, provide another object with the same keys (strings, or functions that return
-// strings when the text holds values) and pick it where `T` is imported.
+// here, in English, the base language. The views (viste.js) and the glue (regia.js) take all their text from `T`.
+// A language is another object with the same keys (strings, or functions that return strings when the text holds
+// values): Simplified Chinese is in testi.zh.js. A key a language does not have falls back to English.
+// `T` is one object for the whole panel and `impostaLingua` refills it in place, so a module that keeps `T` or one of
+// its sections (`const G = T.gerarchia`) reads the new language at its next use, with no reload. A module must not
+// keep a single string of it in a constant, though: a string does not change by itself.
 // Plural pairs are `[one, many]`, used as `plurale(n, ...T.n.agent)`.
 import { EDIZIONE } from './edizione.js'
+import { ZH } from './testi.zh.js'
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 // The hover box marks the line that says what a click does with this prefix (regia.js styles it).
 const CLICK = 'click: '
@@ -44,7 +50,8 @@ const TESTI = {
     in: (d) => `in ${d}`,
     late: 'late',
     forDur: (d) => ` for ${d}`,
-    months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+    // A day of the year: `mese` counts from 0; `anno` only when it must be said.
+    date: (giorno, mese, anno) => `${giorno} ${MONTHS[mese]}${anno ? ` ${anno}` : ''}`,
     everyDayAt: (hm) => `every day at ${hm}`,
     onDemand: 'on demand'
   },
@@ -132,7 +139,7 @@ const TESTI = {
     goTo: (laCoda) => `Go to ${laCoda}`,
     working: (n) => `${n} working`
   },
-  schede: { overview: 'Overview', queue: 'Queue', flows: 'Flows', office: 'Office', overlaps: 'Overlaps' },
+  schede: { overview: 'Overview', queue: 'Queue', flows: 'Flows', office: 'Office', overlaps: 'Overlaps', hierarchy: 'Hierarchy' },
 
   // Agent statistics (model, effort, context, cache, sub-agents).
   stat: {
@@ -226,6 +233,7 @@ const TESTI = {
     workers: 'Workers',
     pullRequests: 'Pull requests',
     noneOpen: 'none open',
+    moreWorkers: (n) => (n === 1 ? 'more worker' : 'more workers'),
     ariaLabelQueueAll: 'the queue of every bot',
     ariaLabelLead: (lead) => `${lead} orchestrating`,
     ariaLabel: (centro, bot, worker) => `Workflow: you, ${centro}, ${bot}, ${worker}, the pull requests. Nodes can be clicked.`,
@@ -594,8 +602,112 @@ const TESTI = {
     how: () => 'Bots and agents together, fullest context window first. The bar is the context used out of the model window, with two fixed marks at 60% and 80%; the last column is what the session is doing and for how long. Both numbers come from the optional state file, as whoever writes it measured them: a session without them is listed at the bottom with a dash, never with a made-up number. A bot’s number is the one of its Home chat, the session named “Home”; its other chats have a row of their own, named after them, and without a Home session the bot has no number. Clicking a row opens that chat or terminal.'
   },
 
-  // Messages of the glue (regia.js).
+  // Teams and the hierarchy builder (gerarchia.js), and the tree of the diagram when there is more than one team.
+  gerarchia: {
+    nTeam: ['team', 'teams'],
+    nBot: ['bot', 'bots'],
+    teamsTitle: 'Teams',
+    teamsSub: (n) => `${n}, proposed from group chats, messages, projects and servers. Rename one or move a bot: what you fix by hand stays.`,
+    noBots: 'No bots yet: teams appear when Orca lists some.',
+    tagProposed: 'team · proposed',
+    tagByHand: 'team · by hand',
+    teamName: 'Team name',
+    teamOf: (bot) => `Team of ${bot}`,
+    newTeam: 'a new team…',
+    newTeamName: (n) => `Team ${n}`,
+    backToProposal: 'back to the proposal ›',
+    title: 'Hierarchy',
+    sub: (n) => `${n} levels, from you down. Drag a bot to a level, or pick it in its menu.`,
+    none: 'No hierarchy yet. Define who reports to whom: the diagram draws it, Regia flags what goes around it, and “Apply to bots” tells each bot its rule.',
+    preset: 'Start from 3 levels: Owner › Lead › Worker',
+    presetAgain: 'reset to 3 levels ›',
+    remove: 'remove the hierarchy ›',
+    levelOwner: 'Owner',
+    levelLead: 'Lead',
+    levelWorker: 'Worker',
+    newLevelName: (n) => `Level ${n}`,
+    levelName: 'Level name',
+    levelOf: (bot) => `Level of ${bot}`,
+    noLevel: 'no level',
+    noLevelLong: (n) => `not in the hierarchy (${n}): no rule applies to them`,
+    dropHere: 'no bot here: drag one in',
+    you: 'you',
+    moveUp: 'Move this level up',
+    moveDown: 'Move this level down',
+    removeLevel: 'Remove this level: its bots stay without a level',
+    dragLevel: 'Drag to reorder',
+    addLevel: '+ level',
+    rulesTitle: 'who can write to whom',
+    ruleBase: 'Always: each bot reports to the level right above it, in its own team; the first level of bots reports to you.',
+    ruleSkip: 'a bot may also write above the level it reports to (for example a worker straight to you)',
+    rulePeers: 'bots on the same level of a team may write to each other',
+    ruleTeams: 'Between teams',
+    teamsLeads: 'only the leads write to each other',
+    teamsAll: 'every bot may write to every bot',
+    teamsNone: 'no bot writes to another team',
+    applyTitle: 'Apply to bots',
+    applyNote: 'Regia sends each bot in the hierarchy one message with its rule: who it reports to and who it must not write to directly. Only when you click, after you have read the messages and confirmed. A bot that already got the same rule is not sent it again. No file of any bot is touched.',
+    apply: 'Apply to bots…',
+    preparing: 'preparing the preview…',
+    allSent: (n) => `every bot has the current rule (${n})`,
+    someSent: (x, n) => `${x} of ${n} bots have the current rule`,
+    noneSent: (n) => `not sent yet (${n === 1 ? '1 bot' : `${n} bots`})`,
+    nobodyInside: 'no bot has a level yet',
+    previewTag: 'preview · nothing sent yet',
+    previewLead: (n) => `${n} will be sent, one per bot, to its Home chat. Read them, then confirm.`,
+    previewNothing: 'Nothing to send: every bot already has this rule, or cannot be reached.',
+    willSend: 'will be sent',
+    alreadyAt: (ora) => `already sent at ${ora}, not sent again`,
+    cannot: (motivo) => `cannot be sent: ${motivo}`,
+    confirm: (n) => `Send ${n}`,
+    sending: 'sending…',
+    cancel: 'cancel',
+    resultTag: 'sent just now',
+    sent: 'sent',
+    alreadySent: 'already had this rule',
+    skipped: 'skipped',
+    notSent: 'not sent',
+    at: (ora) => `at ${ora}`,
+    failed: (motivo) => `The hierarchy was not saved: ${motivo}`,
+    teamsFailed: (motivo) => `The teams were not saved: ${motivo}`,
+    applyFailed: (motivo) => `Nothing was sent: ${motivo}`,
+    outsideTitle: 'Outside the rules',
+    outsideNone: 'Nothing is outside the rules right now.',
+    askedYou: (bot) => `${bot} asked you directly`,
+    wroteTo: (da, a) => `${da} wrote to ${a}`,
+    through: (nomi) => `instead of going through ${nomi}`,
+    help: 'Teams are proposed from what Regia already reads, strongest first: bots in the same group chat, bots that wrote to each other, bots with a tab in the same project, bots on the same computer. The bots are split only on strong evidence (a group chat, or two sets of bots that write among themselves); otherwise there is one team with everyone. A team you rename, or move a bot into or out of, is yours from then on and the proposal no longer changes it. In the hierarchy the first level is you; a bot reports to the bots of its own team on the level above. “Outside the rules” lists a bot that has an open question for you while it should go through its lead, and a message between two bots that may not write to each other (only messages after the hierarchy was last saved). Everything here is saved in the plugin’s storage; nothing reaches a bot until you confirm “Apply to bots”.',
+    // The tree in the diagram.
+    treeTeam: (nome, n) => `Team ${nome}: ${n}`,
+    treeNoLevel: 'no level',
+    treeReportsTo: (nomi) => `reports to ${nomi}`,
+    treeReportsToYou: 'reports to you',
+    treeWaiting: (bot) => `${bot} waiting on you`,
+    treeLevel: (livello, team) => `${livello} · ${team}`,
+    treeOutside: (n) => `${n} outside the rules`,
+    treeLegendOutside: 'outside the rules',
+    // The tag on the card of a bot that went outside the rules: who received, or how many when there is more than one.
+    skipYou: 'You',
+    skipTag: (nome, n) => `↗ ${nome}${n > 1 ? ` ×${n}` : ''}`,
+    skipTagMany: (n) => `↗ ${n}`,
+    skipTitle: (bot, n) => `${bot}: ${n} outside the rules`,
+    skipKeep: CLICK + 'keep its line shown',
+    skipHide: CLICK + 'hide its line',
+    treeLegendReports: 'reports to',
+    treeLegendTeam: 'team',
+    treeAria: (team, bot) => `Hierarchy: you, ${team}, ${bot}. Nodes can be clicked.`,
+    treeHelp: 'One frame per team. Inside, each bot hangs under the bots it reports to; the top row reports to you. A red tag on a card is something outside the rules: “↗ You” is a bot that asked you directly instead of its lead, “↗” and a name is a message to a bot it may not write to. Point at the card, or reach it with Tab, and a red line runs from who wrote to who received; click the tag to keep the line shown. Change teams and levels in the Hierarchy view.'
+  },
+
+  // Messages of the glue (regia.js), and the fixed words of the page (index.html).
   pannello: {
+    heading: 'regia — your bots, live',
+    refresh: '[ refresh ]',
+    refreshTitle: 'Re-read every source now',
+    views: 'Views',
+    glance: 'Agents at a glance',
+    reading: 'reading the data…',
+    loading: 'loading',
     workerDown: (motivo) => `The plugin’s worker is not answering (${motivo}). Try Refresh.`,
     errorWord: 'error',
     workerDownStale: 'The worker is not answering: what you see is the last data read.',
@@ -612,6 +724,24 @@ const TESTI = {
     button: '[ prefs ]',
     title: 'Panel preferences'
   },
+  // The language of the panel: the «EN / 中文» switch in the top bar (lingua.js).
+  lingua: {
+    label: 'Language',
+    names: { en: 'English', 'zh-CN': '简体中文 (Simplified Chinese)' },
+    failed: (reason) => `The language was not saved: ${reason}`
+  },
+  // The few fixed phrases the worker writes into the data when it has nothing better (a permission request with no
+  // text, a team nobody named): the panel shows them in its language. What agents and bots wrote is never touched.
+  daWorker: {
+    askingPermission: 'Asking for a permission',
+    waitingAnswer: 'Waiting for your answer',
+    allBots: 'All bots',
+    otherBots: 'Other bots',
+    ownQueue: 'its own queue',
+    workerNamed: (titolo, altri) => `worker «${titolo}»${altri ? ` and ${altri} more` : ''}`,
+    projectSummary: (nome, agenti, lavorano) => `project ${nome}: ${agenti} ${agenti === 1 ? 'agent' : 'agents'}, ${lavorano ? `${lavorano} working` : 'idle'}`,
+    teamOf: (nome) => `Team ${nome}`
+  },
   modelli: {
     effort: (x) => `effort ${x}`,
     prefsHead: 'platform and model',
@@ -625,6 +755,63 @@ const TESTI = {
   }
 }
 
+/** The languages of the panel, in the order of the switch. The first one is the base, complete language. */
+export const LINGUE = ['en', 'zh-CN']
+/** What the switch shows for each one. */
+export const SIGLE = { en: 'EN', 'zh-CN': '中文' }
+export const linguaValida = (l) => typeof l === 'string' && LINGUE.includes(l)
+/** The tables as they are written, before the fallback and the overrides: the tests compare them. */
+export const TABELLE = { en: TESTI, 'zh-CN': ZH }
+
+const aRami = (x) => typeof x === 'object' && x !== null && !Array.isArray(x)
 /** The table, with the words of edizione.js over it: only the keys named there change. */
-const sopra = (base, suoi) => (suoi === undefined ? base : typeof base === 'object' && base !== null && !Array.isArray(base) ? Object.fromEntries(Object.entries(base).map(([k, v]) => [k, sopra(v, suoi[k])])) : suoi)
-export const T = sopra(TESTI, EDIZIONE.testi)
+const sopra = (base, suoi) => (suoi === undefined ? base : aRami(base) ? Object.fromEntries(Object.entries(base).map(([k, v]) => [k, sopra(v, suoi[k])])) : suoi)
+/** `suoi`, and under it `base` for every key `suoi` does not have. */
+const conRipiego = (suoi, base) => (suoi === undefined ? base : aRami(suoi) && aRami(base) ? Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(suoi)])].map((k) => [k, conRipiego(suoi[k], base[k])])) : suoi)
+
+/**
+ * The whole table of a language: its own words, English where it has none, and over them the overrides of
+ * edizione.js (`testi` in English, `testiIn[lingua]` in another language, English where that has none).
+ */
+export function tabella(lingua) {
+  if (lingua === LINGUE[0] || !linguaValida(lingua)) return sopra(TESTI, EDIZIONE.testi)
+  return sopra(conRipiego(TABELLE[lingua], TESTI), conRipiego(EDIZIONE.testiIn?.[lingua], EDIZIONE.testi))
+}
+
+/** Pours `nuova` into `dove` keeping every object and every list that is already there: who holds one sees the new words. */
+function versa(dove, nuova) {
+  for (const k of Object.keys(dove)) if (!(k in nuova)) delete dove[k]
+  for (const [k, v] of Object.entries(nuova)) {
+    if (aRami(v)) {
+      if (!aRami(dove[k])) dove[k] = {}
+      versa(dove[k], v)
+    } else if (Array.isArray(v)) {
+      if (!Array.isArray(dove[k])) dove[k] = []
+      dove[k].splice(0, Infinity, ...v)
+    } else dove[k] = v
+  }
+}
+
+let attuale = LINGUE[0]
+/** The words on screen. English until `impostaLingua` says otherwise. */
+export const T = {}
+versa(T, tabella(attuale))
+
+/** The language of `T` right now. */
+export const lingua = () => attuale
+/** Changes the language of `T`, in place. True if it changed; a language that is not one of `LINGUE` changes nothing. */
+export function impostaLingua(nuova) {
+  if (!linguaValida(nuova) || nuova === attuale) return false
+  attuale = nuova
+  versa(T, tabella(attuale))
+  return true
+}
+
+/**
+ * The language to start from when nobody chose one: Chinese if the first language of the system is Chinese,
+ * otherwise English. `lingue` is `navigator.languages` (most wanted first).
+ */
+export function linguaDiSistema(lingue = globalThis.navigator?.languages ?? [globalThis.navigator?.language]) {
+  const prima = String((Array.isArray(lingue) ? lingue[0] : lingue) ?? '').toLowerCase()
+  return prima === 'zh' || prima.startsWith('zh-') || prima.startsWith('zh_') ? 'zh-CN' : 'en'
+}

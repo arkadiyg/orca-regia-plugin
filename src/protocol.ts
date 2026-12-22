@@ -53,6 +53,12 @@ export type SceltaInviata = { o: number; quando: number; server?: string }
 export type ServerDiBot = { nome: string; via: string | null; vecchio?: boolean }
 /** Un server abbinato che Orca nomina, per il pannello: `letto`: acceso nel menu «Paired servers»; `ok`: ha risposto all'ultimo giro. */
 export type ServerNelQuadro = { via: string; nome: string; letto: boolean; ok: boolean }
+/**
+ * La lingua del pannello scelta con l'interruttore «EN / 中文», e quando: la più recente vale per ogni pannello aperto
+ * (in Orca e fuori). Senza: nessuno ha scelto, e ogni pannello parte dalla lingua del sistema.
+ */
+export type LinguaScelta = { lingua: 'en' | 'zh-CN'; quando: number }
+
 /** La scelta del menu «Paired servers», com'è nello storage del plugin: `*` (tutti) o un server. Senza: spento. */
 export type ServerScelto = { via: string; nome: string }
 
@@ -124,6 +130,8 @@ export type Bot = {
   chatHome?: { id: string; vuota: boolean; ultima: number | null; letta?: number }
   /** Il percorso della casa del bot, anche quando non ha ancora una sessione aperta. */
   casaPercorso?: string
+  /** I titoli delle chat di gruppo in cui sta (`bot chats`, id «bot-group-member-…»): due bot nello stesso gruppo sono un team. Assente: nessuna. */
+  gruppi?: string[]
   chat: { ultimaAttivita: number | null; ultimoDetto: string; ultimaRichiesta: string }[]
   item: {
     uid: string
@@ -387,6 +395,71 @@ export type Prova = {
   finita?: number
 }
 
+/**
+ * Un team di bot: quelli che lavorano insieme. `origine`: `auto` l'ha proposto la Regia da quello che legge (chat di
+ * gruppo, messaggi, progetti, server); `manuale` l'ha corretto chi usa il pannello (nome o membri), e la proposta non
+ * lo tocca più. `bot`: gli id dei suoi bot, ognuno in un team solo.
+ */
+export type Team = { id: string; nome: string; bot: string[]; origine: 'auto' | 'manuale' }
+
+/** Un livello della gerarchia: il suo nome («Lead») e gli id dei bot che ci stanno. Il primo livello è chi usa il pannello, e non ha bot. */
+export type Livello = { nome: string; membri: string[] }
+
+/**
+ * Chi può scrivere a chi. La regola di base non si spegne: ogni bot riporta al livello subito sopra, nel suo team
+ * (e il primo livello di bot riporta a chi usa il pannello).
+ */
+export type RegoleGerarchia = {
+  /** Un bot può scrivere anche più su del livello a cui riporta (per esempio un worker a chi usa il pannello). Falso: passa da chi gli sta sopra. */
+  salti: boolean
+  /** Due bot dello stesso livello e dello stesso team si possono scrivere. */
+  traPari: boolean
+  /** Tra team diversi: `tutti` si scrivono liberamente, `lead` solo i bot del primo livello di bot, `nessuno` mai. */
+  traTeam: 'tutti' | 'lead' | 'nessuno'
+}
+
+/**
+ * La gerarchia definita nel costruttore del pannello: i livelli dall'alto (il primo è chi usa il pannello) e le
+ * regole. `salvata`: quando (ms). Vale per ogni team: un bot riporta ai bot del livello sopra che sono nel suo team.
+ */
+export type Gerarchia = { livelli: Livello[]; regole: RegoleGerarchia; salvata: number }
+
+/**
+ * Qualcosa fuori dalle regole della gerarchia. `salto`: un bot chiede direttamente a chi usa il pannello (un suo
+ * item aspetta una risposta) invece di passare da chi gli sta sopra. `messaggio`: un messaggio tra due bot che non
+ * si potevano scrivere. `da` e `a`: i nomi (`a` vuoto: chi usa il pannello); `daId` e `aId`: gli id dei bot.
+ */
+export type Violazione = {
+  /** Stabile finché è la stessa cosa: serve a non ripetere l'avviso. */
+  chiave: string
+  tipo: 'salto' | 'messaggio'
+  da: string
+  daId: string
+  a: string
+  aId: string
+  /** A chi doveva scrivere invece (i nomi di chi gli sta sopra). Vuoto: nessuno in particolare. */
+  via: string[]
+  /** Una riga: il titolo dell'item o l'oggetto del messaggio. */
+  cosa: string
+  quando: number | null
+}
+
+/** La regola di un bot come gliela manda «Apply to bots»: l'anteprima, e se quella stessa regola gli è già arrivata. */
+export type RegolaPerBot = {
+  bot: string
+  nome: string
+  oggetto: string
+  corpo: string
+  /** Quando questa stessa regola gli è già stata mandata (ms). Assente: mai. */
+  gia?: number
+  /** Perché a questo bot non si può mandare. Assente: si può. */
+  motivo?: string
+}
+/** Com'è andato l'invio della regola a un bot. `gia`: quella stessa regola gli era già arrivata, e non è ripartita. */
+export type EsitoRegola = { bot: string; nome: string; stato: 'inviata' | 'gia' | 'saltato' | 'errore'; quando?: number; motivo?: string }
+/** Quello che il pannello sa delle regole da mandare: una per bot, e l'impronta dell'insieme (la conferma deve portarla uguale). */
+export type AnteprimaRegole = { impronta: string; regole: RegolaPerBot[] }
+
 export type Quadro = {
   quando: number
   /** Le animazioni sono spente nelle impostazioni: il pannello si comporta come con «riduci movimento». */
@@ -411,6 +484,19 @@ export type Quadro = {
   invioScelte?: { bot: string; id: string } | { manca: string } | { suo: true } | null
   /** La scelta del menu «Paired servers». Senza: spento, e si legge solo questo computer. */
   serverScelto?: ServerScelto
+  /** La lingua scelta per il pannello, se qualcuno l'ha scelta: il pannello la segue quando è più recente della sua. */
+  linguaScelta?: LinguaScelta
+  /**
+   * I team dei bot: la proposta della Regia con sopra le correzioni fatte a mano (salvate nello storage del plugin).
+   * Ogni bot è in un team solo. Manca solo in un quadro senza bot.
+   */
+  team?: Team[]
+  /** La gerarchia definita nel costruttore. Manca: non ne è stata definita una. */
+  gerarchia?: Gerarchia
+  /** Quello che adesso è fuori dalle regole della gerarchia. Manca senza una gerarchia. */
+  violazioni?: Violazione[]
+  /** A quali bot la regola di adesso è già stata mandata con «Apply to bots», e quando (ms), per id del bot. */
+  regoleInviate?: Record<string, number>
   fonti: Fonti
   conteggi: { agenti: number; lavoro: number; aspettano: number; errori: number; incroci: number }
   /** Tutto quello che aspetta una risposta, anche fuori dalla coda: serve agli avvisi. */
@@ -451,6 +537,22 @@ declare module 'orca' {
      * dal pannello. `manca`: non è ancora stato scritto (la prova gira) o non c'è; `sconosciuta`: quell'id non è nel quadro.
      */
     'regia.registro': { input: { prova: string }; output: { stato: 'pronto' | 'manca' | 'sconosciuta'; nome: string; testo: string } }
+    /**
+     * La lingua del pannello. Senza `lingua`: quella scelta finora (null: nessuno ha scelto). Con `lingua`: la salva
+     * nello storage del plugin, e dove c'è nel file condiviso con la regia fuori da Orca. Non manda niente a nessun bot.
+     */
+    'regia.lingua': { input: { lingua?: 'en' | 'zh-CN' }; output: { linguaScelta: LinguaScelta | null } | { errore: string } }
+    /** I team e la gerarchia di adesso, come nel quadro. Non scrive niente. */
+    'regia.gerarchia.leggi': { output: { team: Team[]; gerarchia: Gerarchia | null; violazioni: Violazione[] } }
+    /** Salva la gerarchia del costruttore nello storage del plugin (`null`: la toglie). Non manda niente a nessun bot. */
+    'regia.gerarchia.salva': { input: { gerarchia: { livelli: Livello[]; regole: RegoleGerarchia } | null }; output: { gerarchia: Gerarchia | null; team: Team[]; violazioni: Violazione[] } | { errore: string } }
+    /** Salva i team corretti a mano (nome, membri) nello storage del plugin; un elenco vuoto torna alla proposta. Non manda niente. */
+    'regia.team.salva': { input: { team: { id: string; nome: string; bot: string[] }[] }; output: { team: Team[]; violazioni: Violazione[] } | { errore: string } }
+    /**
+     * «Apply to bots». Senza `conferma`: l'anteprima delle regole, una per bot, e niente parte. Con `conferma` (l'impronta
+     * dell'anteprima vista): manda a ogni bot la sua regola, una volta sola. Solo da un clic nel pannello.
+     */
+    'regia.gerarchia.applica': { input: { conferma?: string }; output: AnteprimaRegole | { esiti: EsitoRegola[] } | { errore: string } }
   }
   interface PluginPanelEvents {
     /** Il quadro è cambiato: il pannello lo richiede con regia.quadro. */

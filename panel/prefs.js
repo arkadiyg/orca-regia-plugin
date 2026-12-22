@@ -42,15 +42,19 @@ function selettoreDi(el) {
 
 /**
  * Monta il tasto e il riquadro (DOM: solo nel pannello). Il tasto apre e chiude; un clic fuori o Esc chiude, e con Esc il
- * focus torna al tasto. Torna `{ ridisegna, chiudi }`: `ridisegna()` rifà il riquadro se è aperto, per quando una
+ * focus torna al tasto. Torna `{ ridisegna, chiudi, lingua }` (`lingua()`: le parole sono cambiate, si riscrive): `ridisegna()` rifà il riquadro se è aperto, per quando una
  * preferenza cambia da fuori (un'altra finestra, le impostazioni di Orca).
  */
 export function montaPrefs({ tasto, riquadro, sezioni }) {
-  const nulla = { ridisegna: () => {}, chiudi: () => {} }
+  const nulla = { ridisegna: () => {}, chiudi: () => {}, lingua: () => {} }
   if (!tasto || !riquadro) return nulla
-  tasto.textContent = T.prefs.button
-  tasto.title = T.prefs.title
-  riquadro.setAttribute('aria-label', T.prefs.title)
+  // Le parole del tasto: si rimettono quando cambia la lingua (`lingua()` qui sotto).
+  const vesti = () => {
+    tasto.textContent = T.prefs.button
+    tasto.title = T.prefs.title
+    riquadro.setAttribute('aria-label', T.prefs.title)
+  }
+  vesti()
   const aperto = () => !riquadro.hidden
   const disegna = () => {
     riquadro.innerHTML = riquadroPrefs(sezioni)
@@ -95,5 +99,14 @@ export function montaPrefs({ tasto, riquadro, sezioni }) {
       tasto.focus()
     }
   })
-  return { ridisegna: () => aperto() && disegnaTenendo(riquadro.contains(document.activeElement) ? document.activeElement : null), chiudi }
+  const ridisegna = () => aperto() && disegnaTenendo(riquadro.contains(document.activeElement) ? document.activeElement : null)
+  return {
+    ridisegna,
+    chiudi,
+    /** La lingua è cambiata: il tasto e, se è aperto, il riquadro si riscrivono. */
+    lingua: () => {
+      vesti()
+      ridisegna()
+    }
+  }
 }

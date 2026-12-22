@@ -1,14 +1,16 @@
 // La colla del pannello: chiede il quadro al worker, lo ridisegna quando cambia e inoltra i clic.
 // Tutto l'HTML viene da viste.js. Il pannello non chiama mai la rete né la CLI: parla solo col worker.
 import * as V from './viste.js'
+import * as GER from './gerarchia.js'
 import { T } from './testi.js'
 import { avviaColori, sezioneColori } from './colors.js'
 import { sezioneModelli, PREF_MODELLI } from './models.js'
 import { montaPrefs } from './prefs.js'
+import { avviaLingua, interruttore } from './lingua.js'
 
 const api = globalThis.orca
 const $ = (id) => document.getElementById(id)
-const VISTE = { panoramica: V.panoramica, coda: V.coda, flussi: V.flussi, ufficio: V.ufficio, contesto: V.contesto, incroci: V.incroci }
+const VISTE = { panoramica: V.panoramica, coda: V.coda, flussi: V.flussi, ufficio: V.ufficio, gerarchia: GER.gerarchia, contesto: V.contesto, incroci: V.incroci }
 
 // Fermo: lo chiede il sistema («riduci movimento») oppure l'impostazione «Animations: off» del plugin, che
 // arriva col quadro e mette la classe `fermo` sulla pagina (il CSS ferma tutto anche lì).
@@ -31,7 +33,9 @@ let vista = 'panoramica'
 // Della coda anche `esiti`: le scelte premute in questo pannello (copiate, in invio, non riuscite, cambiate), per
 // V.chiaveScelta; quelle già inviate le sa il worker (`quadro.scelte`). Spariscono quando la domanda cambia
 // o la voce esce dalla coda.
-const scelte = { lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {} }
+// Della vista Hierarchy: `ger`, cioè l'anteprima di «Apply to bots» (le regole come le manderebbe il worker), gli
+// esiti dell'ultimo invio, e se una richiesta è in corso.
+const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {} }
 const CHIAVE_CHIUSE = 'coda.corsieChiuse'
 // Piattaforma e modello sulle schede: mostrarli o no, in breve o per intero (models.js; nello storage del pannello).
 let prefModelli = { ...PREF_MODELLI }
@@ -102,6 +106,7 @@ function metti(el, html, chiave) {
   for (const [nome, alto] of scorsi) for (const r of el.querySelectorAll('[data-scorre]')) if (r.dataset.scorre === nome) r.scrollTop = alto
   if (fuoco) [...el.querySelectorAll('[data-k]')].find((x) => x.dataset.k === fuoco && x.getClientRects().length)?.focus({ preventScroll: true })
   if (chiave === 'vista') nascondiFumetto()
+  if (chiave === 'vista') mostraScavalchi()
   // Una foto profilo che non si è caricata non viene ritentata a ogni giro: resta l'icona disegnata.
   for (const f of el.querySelectorAll('[data-foto]')) if (rotte.has(sorgente(f))) f.classList.add('rotta')
   vesti(el)
@@ -181,7 +186,10 @@ document.addEventListener('error', (evento) => {
 
 function disegna() {
   if (!quadro) return
-  const ora = Date.now()
+  // Le poche frasi fisse che il worker scrive nei dati vanno nella lingua scelta; i clic lavorano sul quadro com'è.
+  disegnaQuadro(V.nellaLingua(quadro), Date.now())
+}
+function disegnaQuadro(quadro, ora) {
   // Se il file di stato è stato tolto, una vista che non ha più la sua scheda torna alla Overview. Se per un giro non si
   // legge, o non porta più il dato di nessuno, no: la vista resta e dice perché, e torna com'era quando torna lui.
   const schede = V.schede(quadro)
@@ -329,6 +337,8 @@ async function carica(nome = 'regia.quadro') {
   try {
     const prima = quadro
     quadro = await api.plugin.request(nome)
+    // Una lingua scelta altrove (un altro pannello, la finestra fuori da Orca) arriva col quadro: si segue la più recente.
+    lingue?.segui(quadro?.linguaScelta)
     animazioni(quadro)
     muovi(prima, quadro)
     scelte.esiti = esitiVivi(scelte.esiti, quadro)
@@ -478,6 +488,141 @@ async function scegli(d) {
   if (stato === 'cambiata') void carica('regia.aggiorna')
 }
 
+// ---------- la vista Hierarchy: team, livelli, regole e «Apply to bots» ----------
+// Ogni modifica si salva subito nel worker (storage del plugin), che risponde coi team e la gerarchia come sono
+// adesso. Salvare non manda niente a nessun bot. «Apply to bots» ha due passi: l'anteprima (il worker prepara le
+// regole, non parte niente) e la conferma, che porta l'impronta dell'anteprima vista: solo allora partono.
+const ATTESA_APPLICA_MS = 120_000
+/** Ridisegna la vista per intero: menu e caselle tornano come dice il quadro, anche dopo un salvataggio rifiutato. */
+function ridisegnaTutto() {
+  ultimo.vista = ''
+  modelli.delete('vista')
+  disegna()
+}
+async function chiedeGerarchia(nome, dati, sbagliato) {
+  let r
+  try {
+    r = await api.plugin.request(nome, dati)
+  } catch (errore) {
+    r = { errore: errore?.code || errore?.message || T.pannello.errorWord }
+  }
+  if (!r || 'errore' in r) avviso(sbagliato(r?.errore || T.pannello.errorWord))
+  else if (quadro) {
+    const { team: _t, gerarchia: _g, violazioni: _v, ...resto } = quadro
+    quadro = { ...resto, team: r.team ?? quadro.team ?? [], ...((r.gerarchia === undefined ? quadro.gerarchia : r.gerarchia) ? { gerarchia: r.gerarchia === undefined ? quadro.gerarchia : r.gerarchia, violazioni: r.violazioni ?? [] } : {}) }
+    // L'anteprima di prima non vale più: la gerarchia o i team sono cambiati.
+    scelte.ger = {}
+  }
+  ridisegnaTutto()
+}
+const salvaGerarchia = (g) => (g === undefined ? ridisegnaTutto() : chiedeGerarchia('regia.gerarchia.salva', { gerarchia: g }, T.gerarchia.failed))
+const salvaTeam = (team) => (team ? chiedeGerarchia('regia.team.salva', { team }, T.gerarchia.teamsFailed) : ridisegnaTutto())
+/** `null` da una modifica vuol dire «non si può»: allora non si salva niente e la vista torna com'era. */
+const oNiente = (g) => (g === null ? undefined : g)
+
+async function gestoGerarchia(d) {
+  if (!quadro) return
+  const i = Number(d.i)
+  if (d.ger === 'preset') return salvaGerarchia(GER.presetTreLivelli(quadro))
+  if (d.ger === 'via') return salvaGerarchia(null)
+  if (d.ger === 'aggiungi') return salvaGerarchia(oNiente(GER.livelloAggiunto(quadro)))
+  if (d.ger === 'togli') return salvaGerarchia(oNiente(GER.livelloTolto(quadro, i)))
+  if (d.ger === 'su') return salvaGerarchia(oNiente(GER.livelloSpostato(quadro, i, i - 1)))
+  if (d.ger === 'giu') return salvaGerarchia(oNiente(GER.livelloSpostato(quadro, i, i + 1)))
+  if (d.ger === 'team-auto') return salvaTeam([])
+  if (d.ger === 'annulla') {
+    scelte.ger = {}
+    return disegna()
+  }
+  if (d.ger === 'anteprima') {
+    scelte.ger = { attesa: true }
+    disegna()
+    let r
+    try {
+      r = await api.plugin.request('regia.gerarchia.applica', {})
+    } catch (errore) {
+      r = { errore: errore?.code || errore?.message || T.pannello.errorWord }
+    }
+    scelte.ger = r && Array.isArray(r.regole) && typeof r.impronta === 'string' ? { anteprima: r } : { errore: T.gerarchia.applyFailed(r?.errore || T.pannello.errorWord) }
+    disegna()
+    $('ger-anteprima')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    return
+  }
+  if (d.ger === 'conferma') {
+    // Un secondo clic mentre parte non fa niente.
+    if (scelte.ger.invio || !scelte.ger.anteprima || scelte.ger.anteprima.impronta !== d.id) return
+    scelte.ger = { ...scelte.ger, invio: true }
+    disegna()
+    let r
+    try {
+      r = await api.plugin.request('regia.gerarchia.applica', { conferma: d.id }, { timeoutMs: ATTESA_APPLICA_MS })
+    } catch (errore) {
+      r = { errore: errore?.code === 'timeout' ? T.pannello.workerSlow : errore?.code || errore?.message || T.pannello.errorWord }
+    }
+    scelte.ger = r && Array.isArray(r.esiti) ? { esiti: r.esiti } : { errore: T.gerarchia.applyFailed(r?.errore || T.pannello.errorWord) }
+    disegna()
+    void carica()
+  }
+}
+
+// I campi della vista Hierarchy: il nome di un team o di un livello, il team o il livello di un bot, una regola.
+document.addEventListener('change', (evento) => {
+  const el = evento.target instanceof Element && 'gerCampo' in evento.target.dataset ? evento.target : null
+  if (!el || !quadro) return
+  const d = el.dataset
+  if (d.gerCampo === 'team-nome') void salvaTeam(GER.teamRinominato(quadro, d.id, el.value))
+  else if (d.gerCampo === 'team-bot') void salvaTeam(GER.botSpostato(quadro, d.id, el.value))
+  else if (d.gerCampo === 'livello-nome') void salvaGerarchia(oNiente(GER.livelloRinominato(quadro, Number(d.i), el.value)))
+  else if (d.gerCampo === 'livello-di') void salvaGerarchia(oNiente(GER.botNelLivello(quadro, d.id, Number(el.value))))
+  else if (d.gerCampo === 'regola') void salvaGerarchia(oNiente(GER.regolaCambiata(quadro, d.id, el.type === 'checkbox' ? el.checked : el.value)))
+})
+
+// Trascinare: un bot su un livello lo mette lì; un livello su un altro ne prende il posto. Da tastiera le stesse
+// cose si fanno col menu del bot e coi tasti ↑ ↓ del livello.
+let trascinato = null
+const bersaglioLivello = (evento) => (evento.target instanceof Element ? evento.target.closest('[data-livello]') : null)
+const pulisciSopra = () => { for (const x of document.querySelectorAll('.livello.sopra')) x.classList.remove('sopra') }
+document.addEventListener('dragstart', (evento) => {
+  const t = evento.target instanceof Element ? evento.target : null
+  // Dentro un campo di testo si seleziona, non si trascina.
+  if (!t) return
+  if (t.closest('input, select')) return void evento.preventDefault()
+  const bot = t.closest('[data-ger-bot]'), livello = t.closest('[data-livello][draggable="true"]')
+  trascinato = bot ? { bot: bot.dataset.gerBot } : livello ? { livello: Number(livello.dataset.livello) } : null
+  if (!trascinato) return
+  evento.dataTransfer?.setData('text/plain', bot ? bot.dataset.gerBot : `level ${trascinato.livello}`)
+  if (evento.dataTransfer) evento.dataTransfer.effectAllowed = 'move'
+  ;(bot || livello).classList.add('in-mano')
+})
+document.addEventListener('dragover', (evento) => {
+  const su = trascinato ? bersaglioLivello(evento) : null
+  if (!su) return
+  const n = Number(su.dataset.livello)
+  // Sul primo livello (chi usa il pannello) non si posa niente; un livello non va tra i bot senza livello.
+  if (n === 0 || (trascinato.livello !== undefined && n < 1)) return
+  evento.preventDefault()
+  if (!su.classList.contains('sopra')) {
+    pulisciSopra()
+    su.classList.add('sopra')
+  }
+})
+document.addEventListener('drop', (evento) => {
+  const su = trascinato ? bersaglioLivello(evento) : null
+  const preso = trascinato
+  trascinato = null
+  pulisciSopra()
+  if (!su || !preso || !quadro) return
+  evento.preventDefault()
+  const n = Number(su.dataset.livello)
+  if (preso.bot) void salvaGerarchia(oNiente(GER.botNelLivello(quadro, preso.bot, n)))
+  else void salvaGerarchia(oNiente(GER.livelloSpostato(quadro, preso.livello, n)))
+})
+document.addEventListener('dragend', () => {
+  trascinato = null
+  pulisciSopra()
+  for (const x of document.querySelectorAll('.in-mano')) x.classList.remove('in-mano')
+})
+
 document.addEventListener('click', async (evento) => {
   // Il lucchetto, la stanza Sandbox, «N in sandbox» e «N blocked» aprono la scheda di quella prova; un altro
   // clic sullo stesso, o la ✕, la chiude. Viene prima di tutto: un lucchetto può stare dentro un altro tasto.
@@ -496,7 +641,7 @@ document.addEventListener('click', async (evento) => {
     if (scelte.prova) $('scheda-prova')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
     return
   }
-  const el = evento.target instanceof Element ? evento.target.closest('button, [data-apri], [data-vai], [data-vista], [data-scegli]') : null
+  const el = evento.target instanceof Element ? evento.target.closest('button, [data-apri], [data-vai], [data-vista], [data-scegli], [data-scavalco]') : null
   // Un clic fuori dal tabellone richiude il suo elenco; uno dentro (una riga, «show in Office») pure, dopo aver fatto il suo.
   const fuori = !(evento.target instanceof Element && evento.target.closest('#tabellone'))
   if ((tab.fisso || tab.sopra) && (fuori || (el && !('tab' in el.dataset)))) {
@@ -508,11 +653,19 @@ document.addEventListener('click', async (evento) => {
   nascondiFumetto()
   if ('scelta' in d) {
     await scegli(d)
+  } else if ('ger' in d) {
+    await gestoGerarchia(d)
+  } else if ('scavalco' in d) {
+    // Il cartellino di chi ha scavalcato: un clic tiene accesa la sua linea nell'albero, un altro la spegne.
+    scelte.scavalco = scelte.scavalco === d.scavalco ? '' : d.scavalco
+    disegna()
   } else if ('tab' in d) {
     // Un numero del tabellone: il clic (o il tocco) apre e fissa l'elenco dei suoi agenti, un altro lo chiude.
     tab.fisso = tab.fisso === d.tab ? '' : d.tab
     tab.sopra = ''
     disegna()
+  } else if ('lingua' in d) {
+    await cambiaLingua(d.lingua)
   } else if (el.id === 'aggiorna') {
     el.disabled = true
     await carica('regia.aggiorna')
@@ -633,6 +786,7 @@ document.addEventListener('keydown', (evento) => {
   if (evento.key === 'Escape') {
     if (tab.fisso || tab.sopra) { chiudiTab(); disegna() }
     else if (scelte.prova) { scelte.prova = ''; disegna() }
+    else if (scelte.scavalco) { scelte.scavalco = ''; disegna() }
     return nascondiFumetto()
   }
   if (evento.key !== 'Enter' && evento.key !== ' ') return
@@ -641,6 +795,28 @@ document.addEventListener('keydown', (evento) => {
   evento.preventDefault()
   el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 })
+
+// ---------- chi ha scavalcato: la sua linea nell'albero, al passaggio del mouse e col fuoco da tastiera ----------
+// Nell'albero dei team chi è fuori regola ha un cartellino sulla carta, e le sue linee stanno spente nello strato
+// (viste.js: albero). Si accendono mentre il mouse è sulla sua carta o sul cartellino, e mentre uno dei due ha il
+// fuoco della tastiera; il clic sul cartellino le tiene accese (`scelte.scavalco`, che disegna viste.js).
+const scavalcoSotto = { mouse: '', fuoco: '' }
+const scavalcoDi = (bersaglio) => {
+  const el = bersaglio instanceof Element ? bersaglio.closest('[data-scavalca], [data-scavalco]') : null
+  return el ? el.dataset.scavalca || el.dataset.scavalco || '' : ''
+}
+function mostraScavalchi() {
+  for (const el of document.querySelectorAll('.fuori-di')) el.classList.toggle('sopra', el.dataset.fuori === scavalcoSotto.mouse || el.dataset.fuori === scavalcoSotto.fuoco)
+}
+function scavalcoCambia(da, bot) {
+  if (scavalcoSotto[da] === bot) return
+  scavalcoSotto[da] = bot
+  mostraScavalchi()
+}
+document.addEventListener('pointerover', (evento) => { if (evento.pointerType !== 'touch') scavalcoCambia('mouse', scavalcoDi(evento.target)) })
+document.addEventListener('pointerleave', () => scavalcoCambia('mouse', ''))
+document.addEventListener('focusin', (evento) => scavalcoCambia('fuoco', evento.target instanceof Element && evento.target.matches(':focus-visible') ? scavalcoDi(evento.target) : ''))
+document.addEventListener('focusout', () => scavalcoCambia('fuoco', ''))
 
 // ---------- il riquadro al passaggio del mouse (e col fuoco da tastiera) ----------
 // Il testo è in data-info, una riga per riga: la prima fa da titolo. Si scrive con textContent.
@@ -745,11 +921,55 @@ orologio()
 if (!nascosta) avviaTimer()
 document.documentElement.classList.toggle('nascosta', nascosta)
 
+// ---------- la lingua: l'interruttore «EN / 中文» della barra ----------
+// Le parole fisse della pagina (index.html le ha in inglese) e l'interruttore si riscrivono a ogni cambio di lingua; il
+// resto lo ridisegna `disegna`, che prende tutto da `T`.
+function vestiPagina() {
+  const scrivi = (id, testo) => { const el = $(id); if (el && el.textContent !== testo) el.textContent = testo }
+  const titolo = document.querySelector('.barra h1')
+  if (titolo && titolo.textContent !== T.pannello.heading) titolo.textContent = T.pannello.heading
+  scrivi('aggiorna', T.pannello.refresh)
+  if ($('aggiorna')) $('aggiorna').title = T.pannello.refreshTitle
+  $('schede')?.setAttribute('aria-label', T.pannello.views)
+  $('tabellone')?.setAttribute('aria-label', T.pannello.glance)
+  for (const el of document.querySelectorAll('.scheletro')) el.textContent = T.pannello.reading
+  if (!quadro) scrivi('scr', T.pannello.loading)
+  const sede = $('lingue')
+  if (sede) {
+    sede.setAttribute('aria-label', T.lingua.label)
+    const html = interruttore(lingue ? lingue.attuale() : document.documentElement.lang, T.lingua)
+    if (sede.innerHTML !== html) {
+      // Il fuoco resta sul tasto appena premuto, che viene ridisegnato.
+      const fuoco = sede.contains(document.activeElement) ? document.activeElement.dataset.lingua : ''
+      sede.innerHTML = html
+      if (fuoco) [...sede.querySelectorAll('[data-lingua]')].find((x) => x.dataset.lingua === fuoco)?.focus({ preventScroll: true })
+    }
+  }
+}
+/** La lingua è cambiata: la pagina, il riquadro «[ prefs ]» e la vista si riscrivono, senza ricaricare. */
+function linguaCambiata() {
+  nascondiFumetto()
+  vestiPagina()
+  prefs?.lingua()
+  disegna()
+}
+let lingue = null
+lingue = avviaLingua(api, { cambiata: linguaCambiata })
+vestiPagina()
+async function cambiaLingua(scelta) {
+  if (!lingue || scelta === lingue.attuale()) return
+  const salva = lingue.scegli(scelta)
+  linguaCambiata()
+  const r = await salva
+  if (!r.ok) avviso(T.lingua.failed(r.errore || T.pannello.errorWord))
+}
+
 // Il template di colore: si legge prima del primo disegno, così il pannello parte coi colori giusti. Una scelta fatta
 // altrove (un'altra finestra del pannello) arriva da sola: il CSS cambia subito e, se il riquadro «[ prefs ]» è aperto,
 // la sezione «colors» si ridisegna col radio giusto. Uno storage lento non tiene fermo il primo disegno più di 400 ms.
 const colori = avviaColori(api, { cambiato: () => prefs?.ridisegna() })
-await Promise.race([colori.pronto, new Promise((fatto) => setTimeout(fatto, 400))])
+// Lo stesso per la lingua scelta: se il worker tarda, si parte da quella del browser o del sistema, e la sua arriva dopo.
+await Promise.race([Promise.all([colori.pronto, lingue.pronto]), new Promise((fatto) => setTimeout(fatto, 400))])
 
 // Le corsie richiuse l'ultima volta.
 try {

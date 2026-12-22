@@ -96,4 +96,6 @@ export type Edizione = {
   completa?: (x: any, bot: any[], progetti: any[]) => { bot: any[]; progetti: any[]; quadro: Record<string, unknown> }
   /** A register of sent queue choices shared with other processes that send them (see `RegistroScelte` in fonti.ts). */
   registro?: (casa: string) => import('./fonti').RegistroScelte
+  /** The panel language shared with whoever shows the same panel outside Orca, if anyone does. */
+  lingua?: (casa: string) => import('./fonti').LinguaCondivisa
 }

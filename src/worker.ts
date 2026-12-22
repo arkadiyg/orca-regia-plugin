@@ -7,14 +7,18 @@
 // mandargli con la CLI di Orca la scelta premuta su un'opzione della coda (`regia.scelta`). Non scrive ad
 // agenti o terminali e non risponde agli item.
 //
+// Dalla vista Hierarchy: i team corretti a mano e la gerarchia si salvano nello storage del plugin, e «Apply to bots»,
+// solo dopo l'anteprima e la conferma, manda a ogni bot della gerarchia un messaggio con la sua regola
+// (`regia.gerarchia.applica`), una volta sola per regola. Non scrive nelle case dei bot.
+//
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { CASE_BOT, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
-import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, messaggioScelta, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type ParteCli } from './norma'
+import { CASE_BOT, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
+import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
-import type { Bersaglio, BotScelte, EsitoScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto } from './protocol'
+import type { AnteprimaRegole, Bersaglio, BotScelte, EsitoRegola, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
 
 /** L'id della voce nella barra di stato e quello del comando, come nel manifest. */
 const VOCE = EDIZIONE.voce ?? 'status'
@@ -55,10 +59,25 @@ const CHIAVE_BOT = 'scelte.bot'
  */
 const CHIAVE_SERVER = 'server.scelto'
 /**
+ * La lingua del pannello scelta con l'interruttore «EN / 中文», nello storage del plugin: `{ lingua, quando }`. Non è
+ * un'impostazione del manifest: una in più sarebbe un accesso nuovo da far approvare a chi aggiorna.
+ */
+const CHIAVE_LINGUA = 'lingua'
+/**
  * Le preferenze di «platform and model» del riquadro «[ prefs ]», nello storage del plugin: le scrive il pannello
  * (panel/models.js, `CHIAVE_MODELLI`). Il worker ci legge solo se le etichette sono nascoste.
  */
 const CHIAVE_MODELLI = 'modelli.preferenze'
+/**
+ * I team e la gerarchia della vista Hierarchy, nello storage del plugin (non nelle impostazioni, che tengono solo
+ * tipi semplici): i team corretti a mano; i legami tra bot già visti, da cui si propongono gli altri; la gerarchia
+ * del costruttore; a quali bot è già stata mandata quale regola (per non rimandarla); le violazioni già avvisate.
+ */
+const CHIAVE_TEAM = 'team.manuali'
+const CHIAVE_LEGAMI = 'team.legami'
+const CHIAVE_GERARCHIA = 'gerarchia'
+const CHIAVE_REGOLE = 'gerarchia.inviate'
+const CHIAVE_VIOLAZIONI = 'gerarchia.avvisate'
 /** Tutti i server abbinati, come li sceglie il menu. */
 const TUTTI_I_SERVER: ServerScelto = { via: '*', nome: '' }
 /** Come finisce, col registro condiviso, il motivo di un invio che forse è arrivato. */
@@ -109,6 +128,16 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // La scelta del menu «Paired servers»: undefined finché non si è letto lo storage, null se è spento.
   let serverScelto: ServerScelto | null | undefined
   const inVolo = new Map<string, Promise<EsitoScelta>>()
+  // I team e la gerarchia: null finché lo storage non si è letto. Le regole mandate: per id del bot, l'impronta
+  // della regola e quando; null finché non si sono lette, e allora «Apply to bots» non manda niente.
+  let squadre: Required<Squadre> | null = null
+  let regole: Record<string, { impronta: string; quando: number }> | null = null
+  let violazioniViste: string | null = null
+  let applicaInVolo: Promise<{ esiti: EsitoRegola[] } | { errore: string }> | null = null
+  // La lingua scelta per il pannello: undefined finché non si è letto lo storage, null se nessuno ha scelto.
+  let linguaScelta: LinguaScelta | null | undefined
+  // La stessa, nel file condiviso con chi mostra il pannello fuori da Orca, se c'è.
+  const linguaCondivisa = dip.lingua?.(dip.casa)
   // Il registro delle scelte condiviso con altri processi che le mandano, se c'è.
   const registro = dip.registro?.(dip.casa)
   // Se le scelte dello storage ci sono già entrate, e le domande (o le scelte) che erano aperte all'ultimo giro
@@ -163,6 +192,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     }
     // I file di stato della sandbox cambiano ogni secondo mentre una prova gira: si rileggono solo i file,
     // senza la CLI. La cartella si guarda solo dove la sandbox c'è.
+    // La lingua scelta da un pannello fuori da Orca arriva dal file condiviso: basta rileggere i file.
+    if (linguaCondivisa) voluti.set(linguaCondivisa.cartella, (nome) => (nome === null || nome === linguaCondivisa.nome) && chiedi(false))
     if (sandbox) voluti.set(`${espandi(SANDBOX, dip.casa)}/attive`, (nome) => (nome === null || nome.endsWith('.json')) && chiedi(false))
     for (const [percorso, occhio] of occhi) {
       if (voluti.has(percorso)) continue
@@ -280,9 +311,12 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
     const automazioni = cli.parte ? null : ((await EDIZIONE.automazioni?.(orca)) ?? null)
 
-    const nuovo = componi({ ...inPiu, adesso, cli, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox })
+    const nuovo = componi({ ...inPiu, adesso, cli, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale) })
+    await segnaRegole(nuovo, adesso)
     if (!EDIZIONE.scelteAllaCoda) nuovo.invioScelte = destinoScelte(nuovo.bot, await caricaBotScelte())
     if (server) nuovo.serverScelto = server
+    const scelta = await caricaLingua()
+    if (scelta) nuovo.linguaScelta = scelta
     nuovo.scelte = await scelteDel(nuovo, conCli && !cli.errore && !cli.parte?.parziale && codaLetta(nuovo, imp), adesso)
     quadro = nuovo
     if (!viva) return nuovo
@@ -299,6 +333,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       }
     }
     await avvisa(nuovo, imp.avvisi)
+    await avvisaViolazioni(nuovo, imp.avvisi)
     orca.panels.post('regia.cambiato', { quando: nuovo.quando })
     return nuovo
   }
@@ -390,6 +425,70 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     orca.log(suo ? 'choices now go to the bot that asked' : nuovo ? `choices now go to ${nuovo.nome}` : 'choices are no longer sent')
     orca.panels.post('regia.cambiato', { quando: q.quando })
     return { invioScelte: q.invioScelte }
+  }
+
+  /**
+   * La lingua scelta per il pannello. Lo storage del plugin si legge una volta; il file condiviso (dove c'è) a ogni
+   * giro, perché lo scrive anche chi mostra il pannello fuori da Orca. Vale la scelta più recente, e chi è rimasto
+   * indietro si mette in pari: lo storage dal file, o il file dallo storage. Null: nessuno ha scelto.
+   */
+  async function caricaLingua(): Promise<LinguaScelta | null> {
+    if (linguaScelta === undefined) {
+      try {
+        linguaScelta = linguaSceltaDa(await orca.storage.get(CHIAVE_LINGUA))
+      } catch {
+        linguaScelta = null
+      }
+    }
+    if (!linguaCondivisa) return linguaScelta
+    try {
+      const altra = linguaSceltaDa(await linguaCondivisa.leggi())
+      const mia = linguaScelta
+      if (altra && (!mia || altra.quando > mia.quando)) {
+        linguaScelta = altra
+        await orca.storage.set(CHIAVE_LINGUA, altra).catch((e) => orca.log('lingua: ' + messaggio(e)))
+      } else if (mia && (!altra || mia.quando > altra.quando)) await linguaCondivisa.scrivi(mia)
+    } catch (e) {
+      orca.log('lingua: ' + messaggio(e))
+    }
+    return linguaScelta
+  }
+
+  /**
+   * L'interruttore «EN / 中文» del pannello. Senza `lingua` dice solo quella scelta finora. Con `lingua` la salva (nello
+   * storage del plugin e, dove c'è, nel file condiviso: basta che uno dei due la tenga) e vale da subito per ogni
+   * pannello aperto, che la trova nel quadro. Non manda niente a nessun bot.
+   */
+  async function sceglieLingua(chiesta: unknown): Promise<{ linguaScelta: LinguaScelta | null } | { errore: string }> {
+    const voluta = chiesta && typeof chiesta === 'object' ? (chiesta as { lingua?: unknown }).lingua : undefined
+    const prima = await caricaLingua()
+    if (voluta === undefined) return { linguaScelta: prima }
+    // Sempre dopo quella di prima, anche con un orologio che non avanza: «la più recente» resta questa.
+    const nuova = linguaSceltaDa({ lingua: voluta, quando: Math.max(dip.adesso(), (prima?.quando ?? 0) + 1) })
+    if (!nuova) return { errore: 'The panel sent an invalid language: nothing changed.' }
+    const guasti: string[] = []
+    let salvata = false
+    try {
+      await orca.storage.set(CHIAVE_LINGUA, nuova)
+      salvata = true
+    } catch (e) {
+      guasti.push(messaggio(e))
+    }
+    if (linguaCondivisa) {
+      try {
+        await linguaCondivisa.scrivi(nuova)
+        salvata = true
+      } catch (e) {
+        guasti.push(messaggio(e))
+      }
+    }
+    if (guasti.length) orca.log('lingua: ' + guasti.join('; '))
+    if (!salvata) return { errore: 'Cannot save the language: ' + guasti.join('; ') }
+    linguaScelta = nuova
+    if (quadro) quadro.linguaScelta = nuova
+    orca.log(`panel language: ${nuova.lingua}`)
+    orca.panels.post('regia.cambiato', { quando: quadro?.quando ?? nuova.quando })
+    return { linguaScelta: nuova }
   }
 
   /** La scelta del menu «Paired servers», letta una volta. Dove il menu non c'è, si leggono tutti. */
@@ -656,6 +755,206 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     return { stato: 'inviata', o: oi, quando }
   }
 
+  // ---------- i team e la gerarchia (la vista Hierarchy) ----------
+
+  /**
+   * I team corretti a mano, i legami già visti e la gerarchia, letti dallo storage una volta. `letta`: la CLI ha
+   * appena risposto per intero, e i legami che si vedono adesso si aggiungono a quelli ricordati (e si salvano se
+   * cambiano). Uno storage che non si legge vale vuoto per questo giro, e si rilegge al prossimo.
+   */
+  async function caricaSquadre(letta = false): Promise<Squadre> {
+    if (!squadre) {
+      try {
+        const [t, l, g] = await Promise.all([orca.storage.get(CHIAVE_TEAM), orca.storage.get(CHIAVE_LEGAMI), orca.storage.get(CHIAVE_GERARCHIA)])
+        squadre = { manuali: teamDa(t) ?? [], legami: legamiDa(l), gerarchia: gerarchiaDa(g) }
+      } catch (e) {
+        orca.log('gerarchia: ' + messaggio(e))
+        return {}
+      }
+    }
+    const bot = cli.parte?.bot
+    if (letta && bot?.length) {
+      const nuovi = unisciLegami(squadre.legami, legamiTra(bot, cli.parte?.messaggi ?? []), new Set(bot.map((b) => b.id)))
+      if (JSON.stringify(nuovi) !== JSON.stringify(squadre.legami)) {
+        squadre.legami = nuovi
+        await orca.storage.set(CHIAVE_LEGAMI, nuovi).catch((e) => orca.log('gerarchia: ' + messaggio(e)))
+      }
+    }
+    return squadre
+  }
+
+  /** Rifà team, gerarchia e violazioni del quadro che c'è, dopo un salvataggio: senza un giro, e il pannello lo sa subito. */
+  async function rifaiSquadre(q: Quadro): Promise<void> {
+    const nuove = squadreDi(q.bot, q.messaggi, squadre ?? {})
+    delete q.team
+    delete q.gerarchia
+    delete q.violazioni
+    Object.assign(q, nuove)
+    await segnaRegole(q, dip.adesso())
+    orca.panels.post('regia.cambiato', { quando: q.quando })
+  }
+
+  async function caricaRegole(): Promise<Record<string, { impronta: string; quando: number }> | null> {
+    if (regole) return regole
+    try {
+      const salvate = await orca.storage.get(CHIAVE_REGOLE)
+      const buone: Record<string, { impronta: string; quando: number }> = {}
+      for (const [id, r] of Object.entries(salvate && typeof salvate === 'object' && !Array.isArray(salvate) ? (salvate as Record<string, any>) : {})) {
+        if (typeof r?.impronta === 'string' && typeof r?.quando === 'number' && Number.isFinite(r.quando)) buone[id] = { impronta: r.impronta, quando: r.quando }
+      }
+      regole = buone
+    } catch (e) {
+      orca.log('gerarchia: ' + messaggio(e))
+    }
+    return regole
+  }
+
+  /** Nel quadro: a quali bot la regola di adesso è già arrivata, e quando. */
+  async function segnaRegole(q: Quadro, adesso: number): Promise<void> {
+    delete q.regoleInviate
+    if (!q.gerarchia) return
+    const mandate = await caricaRegole()
+    if (!mandate) return
+    const gia: Record<string, number> = {}
+    for (const r of regolePerBot(q.gerarchia, q.team ?? [], q.bot, adesso)) if (mandate[r.bot]?.impronta === r.impronta) gia[r.bot] = mandate[r.bot].quando
+    q.regoleInviate = gia
+  }
+
+  /** Un avviso per le violazioni nuove, mai due volte la stessa: come per le attese. */
+  async function avvisaViolazioni(q: Quadro, attivi: boolean): Promise<void> {
+    if (!q.gerarchia) return
+    const chiavi = (q.violazioni ?? []).map((v) => v.chiave).join('\n')
+    if (chiavi === violazioniViste) return
+    try {
+      const salvate = await orca.storage.get(CHIAVE_VIOLAZIONI)
+      const prima = Array.isArray(salvate) ? (salvate as string[]) : null
+      const { nuove, viste } = violazioniNuove(prima, q.violazioni ?? [])
+      if (prima === null || viste.join('\n') !== prima.join('\n')) await orca.storage.set(CHIAVE_VIOLAZIONI, viste)
+      if (nuove.length && attivi) await orca.host.call('notifications.show', testoAvvisoViolazioni(nuove))
+      violazioniViste = chiavi
+    } catch (e) {
+      orca.log('avviso: ' + messaggio(e))
+    }
+  }
+
+  const statoSquadre = (q: Quadro) => ({ team: q.team ?? [], gerarchia: q.gerarchia ?? null, violazioni: q.violazioni ?? [] })
+
+  /**
+   * La gerarchia del costruttore: si controlla, si salva nello storage del plugin e vale da subito. `null` la toglie.
+   * Non manda niente a nessun bot: per quello c'è «Apply to bots». Le violazioni che ci sono già non fanno un avviso.
+   */
+  async function salvaGerarchia(chiesta: unknown): Promise<{ gerarchia: Gerarchia | null; team: Team[]; violazioni: Quadro['violazioni'] } | { errore: string }> {
+    if (!chiesta || typeof chiesta !== 'object' || !('gerarchia' in chiesta)) return { errore: 'The panel sent an invalid hierarchy: nothing changed.' }
+    const grezza = (chiesta as { gerarchia: unknown }).gerarchia
+    const nuova = grezza === null ? null : gerarchiaDa(grezza, dip.adesso())
+    if (grezza !== null && !nuova) return { errore: 'The panel sent an invalid hierarchy: nothing changed.' }
+    const q = quadro ?? (await aggiorna())
+    await caricaSquadre()
+    if (!squadre) return { errore: 'Cannot read the plugin storage: nothing changed.' }
+    try {
+      await orca.storage.set(CHIAVE_GERARCHIA, nuova)
+      // Con una gerarchia nuova si riparte: quello che è fuori regola adesso si annota, senza avvisare.
+      await orca.storage.set(CHIAVE_VIOLAZIONI, null)
+    } catch (e) {
+      return { errore: 'Cannot save the hierarchy: ' + messaggio(e) }
+    }
+    squadre.gerarchia = nuova
+    violazioniViste = null
+    orca.log(nuova ? `hierarchy saved: ${nuova.livelli.length} levels` : 'hierarchy removed')
+    await rifaiSquadre(q)
+    return statoSquadre(q)
+  }
+
+  /**
+   * I team corretti a mano (rinominati, o con un bot spostato): si controllano, si salvano e vincono sulla proposta.
+   * Un elenco vuoto torna alla proposta di adesso, e dimentica anche i legami ricordati. Non manda niente.
+   */
+  async function salvaTeam(chiesta: unknown): Promise<{ team: Team[]; violazioni: Quadro['violazioni'] } | { errore: string }> {
+    const nuovi = chiesta && typeof chiesta === 'object' ? teamDa((chiesta as { team?: unknown }).team) : null
+    if (!nuovi) return { errore: 'The panel sent an invalid list of teams: nothing changed.' }
+    const q = quadro ?? (await aggiorna())
+    await caricaSquadre()
+    if (!squadre) return { errore: 'Cannot read the plugin storage: nothing changed.' }
+    // Solo bot che ci sono: un id inventato non entra nello storage.
+    const veri = new Set(q.bot.map((b) => b.id))
+    if (nuovi.some((t) => t.bot.some((id) => !veri.has(id)))) return { errore: 'One of those is not one of Orca\'s bots: nothing changed.' }
+    try {
+      await orca.storage.set(CHIAVE_TEAM, nuovi)
+      if (!nuovi.length) await orca.storage.set(CHIAVE_LEGAMI, [])
+    } catch (e) {
+      return { errore: 'Cannot save the teams: ' + messaggio(e) }
+    }
+    squadre.manuali = nuovi
+    if (!nuovi.length) squadre.legami = []
+    orca.log(nuovi.length ? `teams corrected by hand: ${nuovi.length}` : 'teams back to the proposal')
+    await rifaiSquadre(q)
+    const { team, violazioni } = statoSquadre(q)
+    return { team, violazioni }
+  }
+
+  /** Le regole di adesso, una per bot della gerarchia, con quello che il pannello deve sapere prima di mandarle. */
+  async function anteprimaRegole(q: Quadro, g: Gerarchia): Promise<{ anteprima: AnteprimaRegole; invii: { bot: string; nome: string; corpo: string; impronta: string; server: string; fermo: boolean }[] }> {
+    const mandate = (await caricaRegole()) ?? {}
+    const letti = await caricaServer()
+    const tutte = regolePerBot(g, q.team ?? [], q.bot, dip.adesso())
+    const invii = tutte.map((r) => {
+      const b = q.bot.find((x) => x.id === r.bot)
+      const computer = b ? computerDi(b.server, letti) : null
+      const motivo = !b || b.soloMotore || !ID_BOT.test(r.bot) ? 'Orca does not list this bot right now: nothing can be sent to it.' : computer === null ? `It is on ${dettoComputer(b.server)}, which Regia is not reading (Paired servers).` : ''
+      const gia = mandate[r.bot]?.impronta === r.impronta ? mandate[r.bot].quando : undefined
+      return { regola: { bot: r.bot, nome: r.nome, oggetto: r.oggetto, corpo: r.corpo, ...(gia === undefined ? {} : { gia }), ...(motivo ? { motivo } : {}) }, bot: r.bot, nome: r.nome, corpo: r.corpo, impronta: r.impronta, server: computer ?? '', fermo: Boolean(motivo) || gia !== undefined }
+    })
+    return { anteprima: { impronta: improntaRegole(tutte), regole: invii.map((x) => x.regola) }, invii: invii.map(({ regola: _, ...resto }) => resto) }
+  }
+
+  /**
+   * «Apply to bots». Senza `conferma`: l'anteprima, e non parte niente. Con `conferma`: deve essere l'impronta
+   * dell'anteprima di adesso (se la gerarchia è cambiata intanto non parte niente), e a ogni bot va la sua regola,
+   * un messaggio solo, uno dopo l'altro. Una regola già arrivata uguale non riparte; ognuna si segna nello storage
+   * appena Orca l'ha presa. Solo da un clic nel pannello, mai da un giro.
+   */
+  async function applica(chiesta: unknown): Promise<AnteprimaRegole | { esiti: EsitoRegola[] } | { errore: string }> {
+    const conferma = chiesta && typeof chiesta === 'object' ? (chiesta as { conferma?: unknown }).conferma : undefined
+    if (conferma !== undefined && typeof conferma !== 'string') return { errore: 'The panel sent an invalid confirmation: nothing was sent.' }
+    const q = quadro ?? (await aggiorna())
+    await caricaSquadre()
+    const g = squadre?.gerarchia
+    if (!g) return { errore: 'No hierarchy is defined yet: nothing was sent.' }
+    const { anteprima, invii } = await anteprimaRegole(q, g)
+    if (conferma === undefined) return anteprima
+    if (conferma !== anteprima.impronta) return { errore: 'The hierarchy or the bots changed since the preview: nothing was sent. Look at the new preview.' }
+    if (!(await caricaRegole())) return { errore: 'Cannot read which rules were already sent: nothing was sent.' }
+    if (applicaInVolo) return applicaInVolo
+    applicaInVolo = (async () => {
+      const imp = await leggiImpostazioni()
+      const eseguibile = eseguibileBuono(dip, imp.orca, memoria)
+      const esiti: EsitoRegola[] = []
+      for (const x of invii) {
+        const prima = anteprima.regole.find((r) => r.bot === x.bot)
+        if (prima?.gia !== undefined) esiti.push({ bot: x.bot, nome: x.nome, stato: 'gia', quando: prima.gia })
+        else if (x.fermo) esiti.push({ bot: x.bot, nome: x.nome, stato: 'saltato', motivo: prima?.motivo ?? '' })
+        else {
+          const motivo = await mandaRegola(dip, eseguibile, { bot: x.bot, corpo: x.corpo, server: x.server })
+          if (motivo) {
+            esiti.push({ bot: x.bot, nome: x.nome, stato: 'errore', motivo })
+            continue
+          }
+          const quando = dip.adesso()
+          regole = { ...(regole ?? {}), [x.bot]: { impronta: x.impronta, quando } }
+          // Segnata subito: se il worker si ferma a metà, a chi l'ha già avuta non riparte.
+          await orca.storage.set(CHIAVE_REGOLE, regole).catch((e) => orca.log('gerarchia: ' + messaggio(e)))
+          orca.log(`hierarchy rule sent to ${x.nome}`)
+          esiti.push({ bot: x.bot, nome: x.nome, stato: 'inviata', quando })
+        }
+      }
+      if (quadro) await rifaiSquadre(quadro)
+      return { esiti }
+    })().finally(() => {
+      applicaInVolo = null
+    })
+    return applicaInVolo
+  }
+
   /** Un giro alla volta: chi chiede mentre uno è in corso aspetta quello. */
   function aggiorna(): Promise<Quadro> {
     if (!inCorso) {
@@ -840,8 +1139,19 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   orca.panels.handle('regia.scelta', (chiesta) => scegli(chiesta))
   // Il menu «Send choices to» della Queue: quale bot riceve le scelte. Non manda niente.
   if (!EDIZIONE.scelteAllaCoda) orca.panels.handle('regia.botScelte', (chiesta) => sceglieBot(chiesta))
+  // L'interruttore «EN / 中文»: la lingua del pannello. Non manda niente.
+  orca.panels.handle('regia.lingua', (chiesta) => sceglieLingua(chiesta))
   // Il menu «Paired servers»: quali server abbinati leggere. Non manda niente.
   if (!EDIZIONE.tuttiIServer) orca.panels.handle('regia.server', (chiesta) => sceglieServer(chiesta))
+  // La vista Hierarchy: leggere e salvare team e gerarchia non manda niente; «Apply to bots» manda le regole solo
+  // con la conferma dell'anteprima vista, da un clic.
+  orca.panels.handle('regia.gerarchia.leggi', async () => {
+    visto()
+    return statoSquadre(quadro ?? (await aggiorna()))
+  })
+  orca.panels.handle('regia.gerarchia.salva', (chiesta) => salvaGerarchia(chiesta))
+  orca.panels.handle('regia.team.salva', (chiesta) => salvaTeam(chiesta))
+  orca.panels.handle('regia.gerarchia.applica', (chiesta) => applica(chiesta))
   // L'immagine caricata di un bot. Il pannello dà solo l'id di un bot del quadro: si cerca tra le
   // foto già lette (dalle case dei bot, e per quelli dei server dall'app di Orca), e da qui non parte nessuna lettura di file.
   orca.panels.handle('regia.foto', async (chiesta) => {

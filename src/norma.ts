@@ -5,7 +5,7 @@
 // messaggio o di un prompt.
 import { EDIZIONE } from './edizione'
 import { NOME, opzioniPredefinite, type Opzioni } from './opzioni'
-import type { Agente, AltraChat, Attesa, Bot, Coda, Domanda, Figlio, Fonti, Messaggio, OffertaBot, Progetto, Prova, Quadro, Scheda, VoceCoda } from './protocol'
+import type { Agente, AltraChat, Attesa, Bot, Coda, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, Team, Violazione, VoceCoda } from './protocol'
 
 type Grezzo = any
 
@@ -437,6 +437,19 @@ export function serverNoti(bots: Grezzo[], risposta: Grezzo, prima: ServerNoto[]
   return [...per.values()]
 }
 
+/** Le lingue del pannello: le stesse di `LINGUE` in panel/testi.js. */
+export const LINGUE_PANNELLO = ['en', 'zh-CN'] as const
+/**
+ * La lingua scelta per il pannello, com'è nello storage del plugin o nel file condiviso, controllata: una delle
+ * lingue del pannello e un istante vero. Qualsiasi altra cosa vale «nessuno ha scelto».
+ */
+export function linguaSceltaDa(x: unknown): import('./protocol').LinguaScelta | null {
+  if (!x || typeof x !== 'object') return null
+  const { lingua, quando } = x as { lingua?: unknown; quando?: unknown }
+  if (typeof quando !== 'number' || !Number.isFinite(quando) || quando <= 0) return null
+  return lingua === 'en' || lingua === 'zh-CN' ? { lingua, quando } : null
+}
+
 /** La scelta del menu «Paired servers», com'è nello storage: `*` (tutti), un server, o niente (spento, il default). */
 export function serverSceltoDa(x: unknown): import('./protocol').ServerScelto | null {
   if (!x || typeof x !== 'object') return null
@@ -790,6 +803,8 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
     const casaBot = schede.find((s) => diQui(s) && s.progetto === 'Bots' && (s.bot === nome || s.nome === nome))
     const sessione = casaBot?.agenti[0]
     const chatHome = chat.find((c) => c?.home === true && c.id)
+    // Le chat di gruppo in cui sta: il titolo è quello del gruppo, uguale per i suoi membri.
+    const gruppi = [...new Set(chat.filter((c) => chatDiGruppo(c) && c.closed !== true).map((c) => rigaPulita(c.title, 40)).filter(Boolean))].slice(0, 8)
     return {
       id: String(b.id),
       nome,
@@ -804,6 +819,7 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
       // Vuota solo se la CLI lo dice (`null` in tutti e due i campi): una che non li dà non toglie niente.
       ...(chatHome ? { chatHome: { id: String(chatHome.id), vuota: chatHome.lastAsked === null && chatHome.lastSaid === null, ultima: ms(chatHome.lastActivityAt), ...(typeof dati.chatAlle === 'number' ? { letta: dati.chatAlle } : {}) } } : {}),
       ...(casaBot?.percorso ? { casaPercorso: casaBot.percorso } : {}),
+      ...(gruppi.length ? { gruppi } : {}),
       chat: chat.slice(0, 1).map((c) => ({
         ultimaAttivita: ms(c.lastActivityAt),
         ultimoDetto: primaRiga(c.lastSaid, 130, casa).replace(/\*\*/g, ''),
@@ -1611,6 +1627,8 @@ export type Ingressi = {
   fermo?: boolean
   /** Le prove della sandbox, vive e appena finite. Null o assente: su questa macchina la sandbox non c'è. */
   sandbox?: { prove: Prova[] } | null
+  /** I team corretti a mano, i legami tra bot già visti e la gerarchia del costruttore, dallo storage del plugin. */
+  squadre?: Squadre
 }
 
 export function componi(x: Ingressi): Quadro {
@@ -1744,6 +1762,7 @@ export function componi(x: Ingressi): Quadro {
   return {
     quando: x.adesso,
     ...(completo?.quadro ?? {}),
+    ...squadreDi(bot, cli?.messaggi ?? [], x.squadre),
     fermo: Boolean(x.fermo),
     ...(x.sandbox ? { sandbox: { prove: x.sandbox.prove } } : {}),
     fonti: {
@@ -1864,6 +1883,423 @@ export function testoAvviso(nuove: Attesa[], nome = NOME): { title: string; body
   const body = nuove
     .slice(0, 3)
     .map((a) => `${a.chi}: ${corto(a.domanda?.chiede || a.titolo, 90)}`)
+    .join('\n')
+  return { title, body }
+}
+
+// ---------- i team e la gerarchia ----------
+// I team si propongono da quello che la Regia già legge, e si correggono a mano; la gerarchia è quella definita nel
+// costruttore del pannello. Tutto qui è puro: lo storage lo legge e lo scrive il worker.
+
+export const MASSIMO_TEAM = 24
+export const MASSIMO_LIVELLI = 8
+const MASSIMO_LEGAMI = 600
+const ID_TEAM = /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/
+/** L'id di un bot dentro un team o un livello: quello di Orca (un UUID) o quello di un bot visto solo dal file di stato. Non entra in nessun comando. */
+const idMembro = (x: unknown): string | null => (typeof x === 'string' && x.length > 0 && x.length <= 120 && !/[\u0000-\u001f\u007f]/.test(x) ? x : null)
+
+/**
+ * Un legame tra due bot, da quello che si legge. `forza`: 0 stanno nella stessa chat di gruppo, 1 si sono scritti,
+ * 2 lavorano sullo stesso progetto. `nome`: il gruppo o il progetto. `a` è sempre l'id che viene prima.
+ */
+export type Legame = { a: string; b: string; forza: 0 | 1 | 2; nome?: string }
+
+/** Quello che il worker tiene nello storage del plugin per i team e la gerarchia. */
+export type Squadre = { manuali?: Team[]; legami?: Legame[]; gerarchia?: Gerarchia | null }
+
+const legame = (x: string, y: string, forza: Legame['forza'], nome = ''): Legame => ({ a: x < y ? x : y, b: x < y ? y : x, forza, ...(nome ? { nome } : {}) })
+
+/**
+ * I legami che si vedono adesso, dal più forte: i bot nella stessa chat di gruppo (`Bot.gruppi`, dalle chat
+ * «bot-group-member-…» di `bot chats`), i bot che si sono scritti (`messaggi`, coi ruoli di `chi()`: contano solo
+ * quelli tra due bot), i bot con una scheda nello stesso progetto (`worktree ps`). `bot list` non dice a che team
+ * o gruppo appartiene un bot (campi: id, name, agent, paused, linked, specialty, chats): se un giorno lo dirà, va qui per primo.
+ */
+export function legamiTra(bot: Bot[], messaggi: Messaggio[]): Legame[] {
+  const fuori: Legame[] = []
+  const aCoppie = (ids: string[], forza: Legame['forza'], nome: string): void => {
+    // Una catena basta a tenerli insieme: non serve una coppia per ogni due.
+    for (let i = 1; i < ids.length; i++) fuori.push(legame(ids[0], ids[i], forza, nome))
+  }
+  const per = (chiavi: (b: Bot) => string[]): Map<string, string[]> => {
+    const m = new Map<string, string[]>()
+    for (const b of bot) for (const k of new Set(chiavi(b))) m.set(k, [...(m.get(k) ?? []), b.id])
+    return m
+  }
+  for (const [nome, ids] of per((b) => b.gruppi ?? [])) aCoppie(ids, 0, nome)
+  const perNome = new Map(bot.map((b) => [b.nome, b.id]))
+  for (const m of messaggi) {
+    if (m.da.ruolo !== 'bot' || m.a.ruolo !== 'bot') continue
+    const x = perNome.get(m.da.nome), y = perNome.get(m.a.nome)
+    if (x && y && x !== y) fuori.push(legame(x, y, 1))
+  }
+  for (const [nome, ids] of per((b) => b.worker.map((w) => w.progetto).filter((p) => p && p !== 'Bots'))) aCoppie(ids, 2, nome)
+  return senzaDoppi(fuori)
+}
+
+const senzaDoppi = (legami: Legame[]): Legame[] => {
+  const per = new Map<string, Legame>()
+  for (const l of legami) {
+    const k = `${l.a}\n${l.b}`, gia = per.get(k)
+    if (!gia || l.forza < gia.forza) per.set(k, l)
+  }
+  return [...per.values()].sort((x, y) => x.forza - y.forza || (x.a < y.a ? -1 : x.a > y.a ? 1 : x.b < y.b ? -1 : x.b > y.b ? 1 : 0))
+}
+
+/** I legami salvati, controllati: quello che non è un legame si scarta. */
+export function legamiDa(x: unknown): Legame[] {
+  if (!Array.isArray(x)) return []
+  const fuori: Legame[] = []
+  for (const l of x.slice(0, MASSIMO_LEGAMI)) {
+    const a = idMembro(l?.a), b = idMembro(l?.b)
+    if (!a || !b || a === b || ![0, 1, 2].includes(l?.forza)) continue
+    fuori.push(legame(a, b, l.forza, typeof l.nome === 'string' ? rigaPulita(l.nome, 40) : ''))
+  }
+  return senzaDoppi(fuori)
+}
+
+/**
+ * I legami da ricordare: quelli già visti più quelli di adesso, solo tra bot che ci sono ancora (`vivi`). La posta
+ * che si legge è l'ultima: senza memoria due bot che ieri si scrivevano oggi tornerebbero ognuno per conto suo, e i
+ * team cambierebbero da soli. Una chat di gruppo invece si rilegge a ogni giro: quando non c'è più, quel legame cade.
+ */
+export function unisciLegami(prima: Legame[], adesso: Legame[], vivi: ReadonlySet<string>): Legame[] {
+  return senzaDoppi([...prima, ...adesso].filter((l) => l.forza !== 0 && vivi.has(l.a) && vivi.has(l.b))).slice(0, MASSIMO_LEGAMI)
+}
+
+const soloLettere = (t: string): string => t.replace(/[^A-Za-z0-9]/g, '')
+
+/**
+ * I team proposti. Si uniscono i legami dal più forte al più debole: stessa chat di gruppo, poi chi si è scritto
+ * (le componenti connesse del grafo dei messaggi), poi lo stesso progetto. A ogni passo i bot ancora liberi che si
+ * legano tra loro fanno un team nuovo, e un bot rimasto solo entra nel team già fatto con cui ha più legami; un
+ * legame più debole non fonde mai due team, né ne allarga uno con un gruppo intero. Chi resta solo alla fine sta
+ * coi soli del suo stesso computer (`Bot.server`). Ogni bot è in un team solo. Si divide solo con un segnale forte
+ * (un gruppo di Orca, o due giri di posta separati): altrimenti il team è uno, come prima che i team ci fossero.
+ */
+export function proponiTeam(bot: Bot[], messaggi: Messaggio[], ricordati: Legame[] = []): Team[] {
+  const posto = new Map(bot.map((b, i) => [b.id, i]))
+  const legami = senzaDoppi([...ricordati, ...legamiTra(bot, messaggi)]).filter((l) => posto.has(l.a) && posto.has(l.b))
+  const capo = new Map(bot.map((b) => [b.id, b.id]))
+  const trova = (x: string): string => {
+    let r = x
+    while (capo.get(r) !== r) r = capo.get(r) as string
+    return r
+  }
+  const fissati = new Set<string>()
+  const nomi = new Map<string, string>()
+  // Da quale legame è nato ogni team: 0 una chat di gruppo, 1 la posta, 2 un progetto.
+  const natoDa = new Map<string, number>()
+  const taglie = (): Map<string, number> => {
+    const quanti = new Map<string, number>()
+    for (const b of bot) quanti.set(trova(b.id), (quanti.get(trova(b.id)) ?? 0) + 1)
+    return quanti
+  }
+  for (const forza of [0, 1, 2] as const) {
+    const suoi = legami.filter((x) => x.forza === forza)
+    // Prima i bot ancora liberi tra loro: chi si lega così fa un team nuovo.
+    for (const l of suoi) {
+      const ra = trova(l.a), rb = trova(l.b)
+      if (ra === rb || fissati.has(ra) || fissati.has(rb)) continue
+      capo.set(rb, ra)
+      const nome = nomi.get(ra) ?? nomi.get(rb) ?? (forza !== 1 ? l.nome : undefined)
+      if (nome) nomi.set(ra, nome)
+    }
+    // Poi chi è rimasto solo e ha un legame con un team già fatto: entra in quello con cui ne ha di più.
+    const quanti = taglie()
+    for (const b of bot) {
+      const r = trova(b.id)
+      if (fissati.has(r) || quanti.get(r) !== 1) continue
+      const verso = new Map<string, number>()
+      for (const l of suoi) {
+        const altro = l.a === b.id ? l.b : l.b === b.id ? l.a : ''
+        if (altro && fissati.has(trova(altro))) verso.set(trova(altro), (verso.get(trova(altro)) ?? 0) + 1)
+      }
+      const meglio = [...verso].sort((x, y) => y[1] - x[1])[0]
+      if (meglio) capo.set(r, meglio[0])
+    }
+    for (const [r, n] of taglie()) {
+      if (n > 1 && !fissati.has(r)) natoDa.set(r, forza)
+      if (n > 1) fissati.add(r)
+    }
+  }
+  // Si divide solo con un segnale forte: almeno un gruppo di Orca, o almeno due team che si scrivono ognuno per
+  // conto suo. Un solo giro di posta (chi orchestra e quelli a cui ha scritto di recente), un progetto in comune o
+  // un altro computer non bastano a separare nessuno: allora il team è uno, con tutti dentro.
+  const forti = [...natoDa.values()]
+  if (!forti.includes(0) && forti.filter((f) => f === 1).length < 2) {
+    return bot.length ? [{ id: `t-${soloLettere([...bot.map((b) => b.id)].sort()[0]).slice(0, 12) || 'x'}`, nome: 'All bots', bot: bot.map((b) => b.id), origine: 'auto' }] : []
+  }
+  // Chi è rimasto solo: insieme agli altri soli dello stesso computer.
+  const gruppi = new Map<string, Bot[]>()
+  const soli = new Map<string, Bot[]>()
+  for (const b of bot) {
+    const r = trova(b.id)
+    if (fissati.has(r)) gruppi.set(r, [...(gruppi.get(r) ?? []), b])
+    else soli.set(b.server?.via ?? b.server?.nome ?? '', [...(soli.get(b.server?.via ?? b.server?.nome ?? '') ?? []), b])
+  }
+  const quantiLegami = (id: string): number => legami.filter((l) => l.a === id || l.b === id).length
+  const team: { nome: string; bot: Bot[] }[] = [...gruppi.entries()].map(([r, suoi]) => {
+    // Senza un gruppo o un progetto che gli dia il nome, il team prende quello del bot con più legami.
+    const centro = [...suoi].sort((x, y) => quantiLegami(y.id) - quantiLegami(x.id) || (posto.get(x.id) as number) - (posto.get(y.id) as number))[0]
+    return { nome: nomi.get(r) ?? `Team ${corto(centro.nome, 32)}`, bot: suoi }
+  })
+  for (const [via, suoi] of soli) team.push({ nome: via ? corto(suoi[0].server?.nome ?? via, 40) : 'Other bots', bot: suoi })
+  team.sort((x, y) => (posto.get(x.bot[0].id) as number) - (posto.get(y.bot[0].id) as number))
+  const usati = new Set<string>(), detti = new Set<string>()
+  return team.slice(0, MASSIMO_TEAM).map((t) => {
+    const ancora = [...t.bot.map((b) => b.id)].sort()[0]
+    const id = unico(`t-${soloLettere(ancora).slice(0, 12) || 'x'}`, usati, '-')
+    return { id, nome: unico(t.nome, detti, ' '), bot: t.bot.map((b) => b.id), origine: 'auto' as const }
+  })
+}
+
+/** `base`, o `base` con un numero dietro se è già preso. */
+function unico(base: string, presi: Set<string>, tra: string): string {
+  let t = base
+  for (let n = 2; presi.has(t); n++) t = `${base}${tra}${n}`
+  presi.add(t)
+  return t
+}
+
+/** I team corretti a mano come sono nello storage del plugin, o come li manda il pannello, controllati. Null: non è un elenco di team. */
+export function teamDa(x: unknown): Team[] | null {
+  if (!Array.isArray(x) || x.length > MASSIMO_TEAM) return null
+  const fuori: Team[] = []
+  const ids = new Set<string>(), presi = new Set<string>()
+  for (const t of x) {
+    const nome = typeof t?.nome === 'string' ? rigaPulita(t.nome, 40) : ''
+    if (typeof t?.id !== 'string' || !ID_TEAM.test(t.id) || ids.has(t.id) || !nome || !Array.isArray(t.bot) || t.bot.length > 200) return null
+    const bot: string[] = []
+    for (const m of t.bot) {
+      const id = idMembro(m)
+      if (!id) return null
+      // Un bot sta in un team solo: vale il primo che lo nomina.
+      if (!presi.has(id)) bot.push(id)
+      presi.add(id)
+    }
+    ids.add(t.id)
+    fuori.push({ id: t.id, nome, bot, origine: 'manuale' })
+  }
+  return fuori
+}
+
+/**
+ * I team del quadro: quelli corretti a mano vincono sempre, e tengono i loro bot; gli altri bot stanno dove li mette
+ * la proposta. Un bot nuovo che la proposta mette insieme a bot già sistemati a mano li segue, se la maggior parte
+ * di loro sta nello stesso team; altrimenti resta in un team proposto. Un team rimasto senza bot non si mostra.
+ */
+export function componiTeam(proposti: Team[], manuali: Team[], bot: Bot[]): Team[] {
+  const posto = new Map(bot.map((b, i) => [b.id, i]))
+  const diChi = new Map<string, string>()
+  const fatti: Team[] = manuali.map((t) => ({ ...t, origine: 'manuale' as const, bot: t.bot.filter((id) => posto.has(id) && !diChi.has(id) && Boolean(diChi.set(id, t.id))) }))
+  const usati = new Set(fatti.map((t) => t.id)), detti = new Set(fatti.map((t) => t.nome))
+  const auto: Team[] = []
+  for (const p of proposti) {
+    const liberi = p.bot.filter((id) => posto.has(id) && !diChi.has(id))
+    if (!liberi.length) continue
+    const conta = new Map<string, number>()
+    for (const id of p.bot) {
+      const t = diChi.get(id)
+      if (t) conta.set(t, (conta.get(t) ?? 0) + 1)
+    }
+    const [meglio, n] = [...conta].sort((x, y) => y[1] - x[1])[0] ?? ['', 0]
+    const casa = n * 2 > p.bot.length - liberi.length ? fatti.find((t) => t.id === meglio) : undefined
+    if (casa) casa.bot.push(...liberi)
+    else auto.push({ id: unico(p.id, usati, '-'), nome: unico(p.nome, detti, ' '), bot: liberi, origine: 'auto' })
+  }
+  const primo = (t: Team): number => Math.min(...t.bot.map((id) => posto.get(id) as number))
+  return [...fatti.filter((t) => t.bot.length), ...auto].map((t) => ({ ...t, bot: [...t.bot].sort((x, y) => (posto.get(x) as number) - (posto.get(y) as number)) })).sort((x, y) => primo(x) - primo(y))
+}
+
+export const REGOLE_PREDEFINITE: RegoleGerarchia = { salti: false, traPari: true, traTeam: 'lead' }
+
+/**
+ * La gerarchia com'è nello storage del plugin, o come la manda il pannello, controllata: da 2 a 8 livelli col nome,
+ * il primo (chi usa il pannello) senza bot, ogni bot in un livello solo, e le tre regole. Null: non è una gerarchia.
+ */
+export function gerarchiaDa(x: unknown, salvata?: number): Gerarchia | null {
+  const g = x as { livelli?: unknown; regole?: Partial<RegoleGerarchia>; salvata?: unknown } | null
+  if (!g || typeof g !== 'object' || !Array.isArray(g.livelli) || g.livelli.length < 2 || g.livelli.length > MASSIMO_LIVELLI) return null
+  const presi = new Set<string>()
+  const livelli: Livello[] = []
+  for (const [i, l] of g.livelli.entries()) {
+    const nome = typeof l?.nome === 'string' ? rigaPulita(l.nome, 30) : ''
+    if (!nome || !Array.isArray(l?.membri) || l.membri.length > 200) return null
+    const membri: string[] = []
+    for (const m of i ? l.membri : []) {
+      const id = idMembro(m)
+      if (!id) return null
+      if (!presi.has(id)) membri.push(id)
+      presi.add(id)
+    }
+    livelli.push({ nome, membri })
+  }
+  const r = g.regole ?? {}
+  const quando = salvata ?? (typeof g.salvata === 'number' && Number.isFinite(g.salvata) ? g.salvata : 0)
+  return { livelli, regole: { salti: r.salti === true, traPari: r.traPari !== false, traTeam: r.traTeam === 'tutti' || r.traTeam === 'nessuno' ? r.traTeam : 'lead' }, salvata: quando }
+}
+
+/** Dove sta ogni bot che ha un posto nella gerarchia: il suo livello (da 1: lo 0 è chi usa il pannello) e il suo team. */
+export function postiDi(g: Gerarchia, team: Team[]): Map<string, { livello: number; team: string }> {
+  const teamDi = new Map(team.flatMap((t) => t.bot.map((id) => [id, t.id] as [string, string])))
+  const posti = new Map<string, { livello: number; team: string }>()
+  g.livelli.forEach((l, i) => {
+    if (i) for (const id of l.membri) if (teamDi.has(id) && !posti.has(id)) posti.set(id, { livello: i, team: teamDi.get(id) as string })
+  })
+  return posti
+}
+
+/**
+ * A chi riporta un bot: ai bot del suo team nel livello subito sopra; se in quel livello il suo team non ha nessuno,
+ * a quelli del primo livello più su che ne ha. `proprietario`: sopra di lui, nel suo team, non c'è nessun bot, e
+ * riporta a chi usa il pannello. Null: il bot non ha un posto nella gerarchia, e le regole non lo riguardano.
+ */
+export function riportaA(g: Gerarchia, team: Team[], id: string, posti = postiDi(g, team)): { proprietario: boolean; bot: string[] } | null {
+  const suo = posti.get(id)
+  if (!suo) return null
+  for (let i = suo.livello - 1; i >= 1; i--) {
+    const sopra = g.livelli[i].membri.filter((m) => posti.get(m)?.team === suo.team)
+    if (sopra.length) return { proprietario: false, bot: sopra }
+  }
+  return { proprietario: true, bot: [] }
+}
+
+/** Due bot si possono scrivere? Sì se uno dei due non ha un posto nella gerarchia: le regole valgono per chi ce l'ha. */
+export function puoScrivere(g: Gerarchia, team: Team[], da: string, a: string, posti = postiDi(g, team)): boolean {
+  const x = posti.get(da), y = posti.get(a)
+  if (!x || !y || da === a) return true
+  if (x.team !== y.team) {
+    if (g.regole.traTeam === 'tutti') return true
+    if (g.regole.traTeam === 'nessuno') return false
+    // Solo tra chi nel suo team non ha nessun bot sopra.
+    return Boolean(riportaA(g, team, da, posti)?.proprietario && riportaA(g, team, a, posti)?.proprietario)
+  }
+  if (x.livello === y.livello) return g.regole.traPari
+  const [giu, su] = x.livello > y.livello ? [da, a] : [a, da]
+  return g.regole.salti || Boolean(riportaA(g, team, giu, posti)?.bot.includes(su))
+}
+
+/**
+ * Quello che adesso è fuori dalle regole. Un bot che ha un bot sopra di sé e un item che aspetta una risposta da chi
+ * usa il pannello gli sta scrivendo direttamente, saltando chi gli sta sopra (`salto`; non con la regola `salti`).
+ * Un messaggio tra due bot che non si potevano scrivere (`messaggio`): conta solo la posta arrivata dopo che la
+ * gerarchia è stata salvata, perché prima la regola non c'era. Dal più recente.
+ */
+export function violazioni(g: Gerarchia, team: Team[], bot: Bot[], messaggi: Messaggio[]): Violazione[] {
+  const posti = postiDi(g, team)
+  const nomeDi = new Map(bot.map((b) => [b.id, b.nome]))
+  const nomi = (ids: string[]): string[] => ids.map((id) => nomeDi.get(id) ?? '').filter(Boolean)
+  const fuori: Violazione[] = []
+  if (!g.regole.salti) {
+    for (const b of bot) {
+      const sopra = riportaA(g, team, b.id, posti)
+      if (!sopra || sopra.proprietario) continue
+      for (const i of b.item) {
+        if (i.stato !== 'needs_you') continue
+        fuori.push({ chiave: `salto:${b.id}:${i.uid}:${i.domanda?.evento ?? ''}`, tipo: 'salto', da: b.nome, daId: b.id, a: '', aId: '', via: nomi(sopra.bot), cosa: corto(i.domanda?.chiede || i.titolo, 110), quando: i.ultimaAttivita })
+      }
+    }
+  }
+  const perNome = new Map(bot.map((b) => [b.nome, b.id]))
+  for (const m of messaggi) {
+    if (m.da.ruolo !== 'bot' || m.a.ruolo !== 'bot' || (m.quando !== null && m.quando < g.salvata)) continue
+    const da = perNome.get(m.da.nome), a = perNome.get(m.a.nome)
+    if (!da || !a || puoScrivere(g, team, da, a, posti)) continue
+    // Chi doveva fare da tramite: chi sta sopra a chi ha scritto.
+    fuori.push({ chiave: `msg:${m.id}`, tipo: 'messaggio', da: m.da.nome, daId: da, a: m.a.nome, aId: a, via: nomi(riportaA(g, team, da, posti)?.bot.filter((id) => id !== a) ?? []), cosa: corto(m.oggetto || m.primaRiga, 110), quando: m.quando })
+  }
+  return fuori.sort((x, y) => (y.quando ?? 0) - (x.quando ?? 0)).slice(0, 60)
+}
+
+/** Team, gerarchia e violazioni del quadro, da quello che c'è nello storage del plugin. Senza bot: niente. */
+export function squadreDi(bot: Bot[], messaggi: Messaggio[], x: Squadre = {}): Pick<Quadro, 'team' | 'gerarchia' | 'violazioni'> {
+  if (!bot.length) return {}
+  const team = componiTeam(proponiTeam(bot, messaggi, x.legami ?? []), x.manuali ?? [], bot)
+  return { team, ...(x.gerarchia ? { gerarchia: x.gerarchia, violazioni: violazioni(x.gerarchia, team, bot, messaggi) } : {}) }
+}
+
+/** L'oggetto del messaggio con la regola di un bot: testo fisso. */
+export const OGGETTO_REGOLA = 'Regia · hierarchy rules'
+
+/** Un'impronta corta di un testo (FNV-1a a 32 bit, due volte): dice solo se due testi sono uguali. */
+export function improntaDi(testo: string): string {
+  let h1 = 0x811c9dc5, h2 = 0x01000193
+  for (let i = 0; i < testo.length; i++) {
+    const c = testo.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0
+    h2 = Math.imul(h2 + c, 0x85ebca6b) >>> 0
+  }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')
+}
+
+const elencoNomi = (nomi: string[]): string => (nomi.length <= 1 ? (nomi[0] ?? '') : `${nomi.slice(0, -1).join(', ')} and ${nomi[nomi.length - 1]}`)
+
+/**
+ * La regola di ogni bot che ha un posto nella gerarchia, in parole, come gliela manda «Apply to bots»: il suo team e
+ * il suo livello, a chi riporta, a chi non deve scrivere direttamente, chi riporta a lui, e cosa vale coi pari e con
+ * gli altri team. I nomi di bot, team e livelli passano da `rigaPulita`: una riga, niente caratteri di controllo.
+ * `impronta`: della regola senza l'ora, così la stessa regola si riconosce e non si rimanda.
+ */
+export function regolePerBot(g: Gerarchia, team: Team[], bot: Bot[], quando: number): (RegolaPerBot & { impronta: string })[] {
+  const posti = postiDi(g, team)
+  const nomeDi = new Map(bot.map((b) => [b.id, rigaPulita(b.nome, 60)]))
+  const nomi = (ids: string[]): string[] => ids.map((id) => nomeDi.get(id) ?? '').filter(Boolean)
+  const livelli = g.livelli.map((l) => rigaPulita(l.nome, 30))
+  const fuori: (RegolaPerBot & { impronta: string })[] = []
+  for (const b of bot) {
+    const suo = posti.get(b.id), sopra = riportaA(g, team, b.id, posti)
+    if (!suo || !sopra) continue
+    const t = team.find((x) => x.id === suo.team) as Team
+    const capi = nomi(sopra.bot), tramite = elencoNomi(capi)
+    const sotto = nomi(bot.filter((x) => x.id !== b.id && riportaA(g, team, x.id, posti)?.bot.includes(b.id)).map((x) => x.id))
+    const pari = nomi(g.livelli[suo.livello].membri.filter((id) => id !== b.id && posti.get(id)?.team === suo.team))
+    const altri = team.filter((x) => x.id !== t.id && x.bot.some((id) => posti.has(id)))
+    const leadAltrui = nomi(altri.flatMap((x) => x.bot.filter((id) => riportaA(g, team, id, posti)?.proprietario)))
+    const righe = [
+      `Your owner set a reporting structure in the Regia hierarchy builder and clicked “Apply to bots”. Please follow it from now on.`,
+      ``,
+      `Team: ${rigaPulita(t.nome, 40)}`,
+      `Your level: ${livelli[suo.livello]} (level ${suo.livello + 1} of ${livelli.length}: ${livelli.join(' › ')})`,
+      sopra.proprietario ? `Report to: your owner, directly.` : `Report to: ${tramite}.`,
+      ...(sopra.proprietario || g.regole.salti ? [] : [`Do not write directly to your owner: questions, results and blockers go through ${tramite}.`]),
+      ...(sotto.length ? [`Reporting to you: ${elencoNomi(sotto)}. What they need from your owner comes through you.`] : []),
+      ...(pari.length ? [g.regole.traPari ? `Same level in your team (${elencoNomi(pari)}): you may write to them.` : `Same level in your team (${elencoNomi(pari)}): do not write to them directly${capi.length ? `, go through ${tramite}` : ''}.`] : []),
+      ...(altri.length
+        ? [
+            g.regole.traTeam === 'tutti'
+              ? `Other teams (${elencoNomi(altri.map((x) => rigaPulita(x.nome, 40)))}): you may write to their bots.`
+              : g.regole.traTeam === 'lead' && sopra.proprietario
+                ? `Other teams: write only to their leads${leadAltrui.length ? ` (${elencoNomi(leadAltrui)})` : ''}.`
+                : `Other teams (${elencoNomi(altri.map((x) => rigaPulita(x.nome, 40)))}): do not write to their bots${capi.length ? `, go through ${tramite}` : ''}.`
+          ]
+        : [])
+    ]
+    const coda = [``, `Regia sent this once, as a message: it changed none of your files. If your owner changes the structure, a new message replaces this one.`]
+    fuori.push({ bot: b.id, nome: b.nome, oggetto: OGGETTO_REGOLA, corpo: [...righe, `Time: ${oraScelta(quando)}`, ...coda].join('\n'), impronta: improntaDi(righe.join('\n')) })
+  }
+  return fuori
+}
+
+/** L'impronta dell'insieme delle regole: la conferma di «Apply to bots» vale solo per l'anteprima che si è vista. */
+export const improntaRegole = (regole: { bot: string; impronta: string }[]): string => improntaDi(regole.map((r) => `${r.bot}:${r.impronta}`).join('\n'))
+
+/**
+ * Le violazioni di cui avvisare: solo quelle non ancora viste, come `attesaNuove`. `prima` null (il primo giro, o una
+ * gerarchia appena salvata): si prende nota di quelle che ci sono, senza avvisare.
+ */
+export function violazioniNuove(prima: readonly string[] | null, adesso: Violazione[]): { nuove: Violazione[]; viste: string[] } {
+  const viste = adesso.map((v) => v.chiave)
+  if (prima === null) return { nuove: [], viste }
+  const gia = new Set(prima)
+  return { nuove: adesso.filter((v) => !gia.has(v.chiave)), viste }
+}
+
+export function testoAvvisoViolazioni(nuove: Violazione[], nome = NOME): { title: string; body: string } {
+  const title = nuove.length === 1 ? `${nome}: something is outside the hierarchy` : `${nome}: ${nuove.length} things are outside the hierarchy`
+  const body = nuove
+    .slice(0, 3)
+    .map((v) => (v.tipo === 'salto' ? `${v.da} asked you directly${v.via.length ? `, not ${elencoNomi(v.via)}` : ''}: ${corto(v.cosa, 70)}` : `${v.da} wrote to ${v.a}${v.via.length ? `, not through ${elencoNomi(v.via)}` : ''}`))
     .join('\n')
   return { title, body }
 }
