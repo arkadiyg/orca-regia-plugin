@@ -719,6 +719,11 @@ const TESTI = {
     showClosed: (n) => `▸ ${n} closed recently`,
     hideClosed: '▾ closed recently',
     via: (bot) => `via ${bot}`,
+    tokens: (n) => `${n} tokens`,
+    prefsHead: 'chats view',
+    prefModel: 'show the model of each chat',
+    prefTokens: 'show the tokens of each chat',
+    prefWhere: 'Off at first. While the Chats view is open, both ask Orca for its agent session history; the model also reads the end of Claude Code’s own transcripts. A chat that Orca’s history does not match by workspace and title shows neither.',
     stati: { 'aspetta te': 'Needs you', 'al lavoro': 'Working', errore: 'Failed', finito: 'Done', fermo: 'Idle' },
     // Why a row has its status: the first rule that held (src/chat.ts).
     perche: {

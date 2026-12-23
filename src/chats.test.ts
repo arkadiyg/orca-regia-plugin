@@ -1,7 +1,8 @@
 // The chats of the bots: opening the very chat that was clicked (`orca bot chats open`), and the Chats view.
 import { assert, mockHost, mountWorker, test, afterEach } from 'orca/testing'
-import { BOTS, CHATS, HOME, demoChats, demoHomes } from '../demo/demo.mjs'
+import { BOTS, CHATS, HOME, demoChats, demoHomes, demoSessioni } from '../demo/demo.mjs'
 import { argomentiChat, argomentiDi, argomentiLegame, ID_CHAT, memoriaCli, apriChatDi, SCADENZA_CHAT_MS, type Dipendenze } from './fonti'
+import { CHIAVE_CAMPI, leggiModello, normaSessioni, sessioneDi, ultimoModello, type MemoriaModelli } from './campi'
 import { componiChat, FINITA_DA_POCO_MS, leggiLegame, oraDelDatabase } from './chat'
 import { avvia, deactivate } from './worker'
 
@@ -39,6 +40,7 @@ function finte(): Finte {
     stato: manca,
     vero: async (percorso) => percorso,
     leggiByte: manca,
+    leggiFondo: manca,
     dopo: (ms, fn) => {
       timer.push({ ms, fn })
       return { annulla() {} }
@@ -343,4 +345,119 @@ test('the keys of the view: which ones it takes, where each one goes, and what N
   const elenco = { quando: NOW, bot: [{ id: '1', nome: 'A', aperte: [{ stato: 'aspetta te' }], chiuse: [] }, { id: '2', nome: 'B', aperte: [{ stato: 'fermo' }], chiuse: [] }], progetti: [] }
   assert.deepEqual(mostraAttese(elenco, { chatPiegate: ['b:1', 'b:2'], chatStati: ['fermo'] }), { chatPiegate: ['b:2'], chatStati: [] })
   assert.deepEqual(mostraAttese(elenco, { chatPiegate: [], chatStati: ['fermo', 'aspetta te'] }).chatStati, ['fermo', 'aspetta te'])
+})
+
+// ---------- the optional fields: model and tokens ----------
+
+const risposta = (model: string, altro = {}) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', model, content: [] }, ...altro })
+/** The transcripts of Claude Code on this machine, by session id; `letti`: which ones were opened. */
+function trascrizioni(f: Finte, file: Record<string, { testo: string; modificato: number }>) {
+  const letti: string[] = [], radice = `${HOME}/.claude/projects`, elenca = f.dip.elenca
+  const di = (p: string) => (p.startsWith(`${radice}/demo-b/`) ? file[p.slice(radice.length + 8).replace('.jsonl', '')] : undefined)
+  f.dip.elenca = async (c) => (c === radice ? ['demo-a', 'demo-b'] : elenca(c))
+  f.dip.stato = async (p) => {
+    const t = di(p)
+    if (!t) throw new Error('ENOENT')
+    return { file: true, byte: t.testo.length, modificato: t.modificato }
+  }
+  f.dip.leggiFondo = async (p) => {
+    letti.push(p)
+    return di(p)!.testo
+  }
+  return letti
+}
+
+test('the model of a transcript is the one of the last reply of the chat itself', () => {
+  const testo = ['"model":"claude-cut-line"}', risposta('claude-sonnet-5-5'), risposta('claude-opus-5-5'), risposta('claude-haiku-5-5', { isSidechain: true }), risposta('<synthetic>'), JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: '{"model":"gpt-9"}' }] }, toolUseResult: { model: 'gpt-9' } })].join('\n')
+  assert.equal(ultimoModello(testo), 'claude-opus-5-5')
+  assert.equal(ultimoModello(risposta('"><img src=x>')), '')
+  assert.equal(ultimoModello(''), '')
+})
+
+test('a session belongs to a chat by workspace and title: the running one first, then the newest', () => {
+  const riga = (sessionId: string, altro = {}) => ({ sessionId, agent: 'claude', title: 'Plan', workspaceId: 'w', updatedAt: 1, totalTokens: 5, running: false, ...altro })
+  const x = normaSessioni({ sessions: [riga('a', { updatedAt: 9 }), riga('b', { running: true }), riga('c', { workspaceId: null }), riga('d', { title: ' ' }), null, riga('e', { workspaceId: 'z', totalTokens: 'many' })] })
+  assert.deepEqual(x.map((s) => s.id), ['a', 'b', 'e'])
+  assert.equal(x[2].token, 0)
+  assert.equal(sessioneDi(x, ['w'], ['Plan'])?.id, 'b')
+  assert.equal(sessioneDi(x.filter((s) => !s.gira), ['w'], [null, 'Plan'])?.id, 'a')
+  assert.equal(sessioneDi(x, ['w'], ['Other', undefined, '']), null)
+  assert.deepEqual(normaSessioni(null), [])
+})
+
+test('a transcript is read again only when it changed; a missing one is looked for again after a minute', async () => {
+  const f = finte(), id = 'd3500000-0000-4000-8000-000000000001', file: Record<string, any> = {}, mem: MemoriaModelli = new Map()
+  const letti = trascrizioni(f, file)
+  assert.equal(await leggiModello(f.dip, mem, '../../secret'), '')
+  assert.equal(mem.size, 0)
+  assert.equal(await leggiModello(f.dip, mem, id), '')
+  file[id] = { testo: risposta('claude-opus-5-5'), modificato: 1 }
+  assert.equal(await leggiModello(f.dip, mem, id), '')
+  f.ora.adesso += 60_000
+  assert.equal(await leggiModello(f.dip, mem, id), 'claude-opus-5-5')
+  await leggiModello(f.dip, mem, id)
+  assert.equal(letti.length, 1)
+  // A tail with no reply in it keeps the model known before.
+  file[id] = { testo: '{"type":"user"}', modificato: 2 }
+  assert.equal(await leggiModello(f.dip, mem, id), 'claude-opus-5-5')
+  assert.equal(letti.length, 2)
+})
+
+test('model and tokens are off until turned on in the prefs: then the history and the transcripts are read, only for the view', async () => {
+  const f = finte(), S = (n: number) => `d3500000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  const letti = trascrizioni(f, { [S(1)]: { testo: risposta('claude-opus-5-5'), modificato: 1 }, [S(2)]: { testo: risposta('claude-sonnet-5-5'), modificato: 1 }, [S(5)]: { testo: risposta('claude-never'), modificato: 1 } })
+  const { host, worker } = await monta(f, {}, { 'agent.listSessions': demoSessioni(NOW) })
+  const spente = righe(await aperta(f, worker))
+  assert.equal(host.callsOf('agent.listSessions').length + letti.length, 0)
+  assert.equal(Object.values(spente).some((r: any) => 'modello' in r || 'token' in r), false)
+
+  // Tokens alone: the history, and no transcript.
+  await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: { token: true } })
+  const soloToken = righe(await worker.request('regia.chat'))
+  assert.equal(soloToken[CHATS.atlas].token, 3_412_000)
+  assert.equal(soloToken[CHATS.pricing].token, 412_300)
+  assert.equal(soloToken[CHATS.web1].token, 187_000)
+  assert.equal('token' in soloToken[CHATS.newsletter], false)
+  assert.equal('modello' in soloToken[CHATS.atlas], false)
+  assert.equal(letti.length, 0)
+
+  await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: { modello: true, token: true } })
+  const tutti = await worker.request('regia.chat'), r = righe(tutti)
+  assert.deepEqual([r[CHATS.atlas].modello, r[CHATS.pricing].modello], ['claude-opus-5-5', 'claude-sonnet-5-5'])
+  // A Codex session has no Claude transcript to look for.
+  assert.equal(letti.some((p) => p.includes(S(5))), false)
+  assert.equal(host.callsOf('agent.listSessions').length, 1)
+  const V = await import('../panel/chat.js'), q = await worker.request('regia.quadro')
+  const html = V.chat(q, NOW, { elenco: tutti })
+  assert.ok(html.includes('Claude · Opus 5.5') && html.includes('3.4M tokens') && html.includes('412k tokens'))
+  assert.equal(/undefined|NaN/.test(html), false)
+  // The number on the tab is counted without them, and other views read none of this.
+  f.ora.adesso += 60_000
+  await avanti(f, worker)
+  assert.equal(host.callsOf('agent.listSessions').length, 1)
+})
+
+test('without the history the rows are still there, and a worker still shows the model Orca started it with', async () => {
+  const f = finte()
+  for (const w of f.cli['orchestration worker-list'].workers) if (w.dispatchId === 'ctx_demo_9') w.agent = 'claude/claude-opus-5-5'
+  const { worker } = await monta(f, { [CHIAVE_CAMPI]: { modello: true, token: true } }, { 'agent.listSessions': () => { throw new Error('permission_denied') } })
+  const r = righe(await aperta(f, worker))
+  assert.equal(r[CHATS.rate].modello, 'claude-opus-5-5')
+  assert.equal(Object.values(r).some((x: any) => 'token' in x), false)
+})
+
+test('the prefs section: both boxes start empty, a tick is saved before the rows are asked for again', async () => {
+  const { sezioneChat, tokenCorti } = await import('../panel/chat.js')
+  const passi: any[] = []
+  const { sezione } = await sezioneChat({ storage: { get: async () => null, set: async (k: string, v: any) => void passi.push([k, v]) }, cambiate: () => passi.push('righe') })
+  assert.equal((sezione.disegna().match(/type="checkbox"/g) || []).length, 2)
+  assert.equal(sezione.disegna().includes(' checked'), false)
+  assert.equal(sezione.cambia({ dataset: { pref: 'vedi' }, checked: true }), false)
+  assert.equal(sezione.cambia({ dataset: { pref: 'chat-token' }, checked: true }), true)
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(passi, [[CHIAVE_CAMPI, { modello: false, token: true }], 'righe'])
+  assert.ok(/ checked data-pref="chat-token"/.test(sezione.disegna()))
+  const rotta = await sezioneChat({ storage: { get: () => { throw new Error('no') } }, cambiate: () => {} })
+  assert.ok(rotta.sezione.disegna().includes('chat-modello'))
+  assert.deepEqual([950, 1000, 12_345, 999_499, 999_500, 1_000_000, 3_412_000, 99_940_000, 99_960_000].map(tokenCorti), ['950', '1k', '12k', '999k', '1M', '1M', '3.4M', '99.9M', '100M'])
 })

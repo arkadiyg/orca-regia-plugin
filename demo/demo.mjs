@@ -417,3 +417,24 @@ export function demoChats(now = Date.now()) {
   }
   return c
 }
+
+/** The agent session history of Orca (`agent.listSessions`) for the chats of `demoChats`: the session ids are made up. */
+export function demoSessioni(now = Date.now()) {
+  const schede = demoChats(now)['worktree ps --limit 300'].worktrees
+  const scheda = (nome) => schede.find((w) => w.bot === nome && w.repo === 'Bots')?.worktreeId
+  const s = (n, workspaceId, title, totalTokens, min, altro = {}) => ({ sessionId: `d3500000-0000-4000-8000-${String(n).padStart(12, '0')}`, agent: 'claude', title, workspaceId, hostId: 'local', branch: null, createdAt: null, updatedAt: now - min * MIN, messageCount: 20, totalTokens, running: false, ...altro })
+  const sync = schede.find((w) => w.agents.some((a) => a.address === 'term_demo_sync')), web = schede.find((w) => w.agents.some((a) => a.address === 'term_demo_web1'))
+  return {
+    sessions: [
+      s(1, scheda('Atlas'), 'Home', 3_412_000, 4, { running: true }),
+      s(2, scheda('Atlas'), 'Pricing page copy', 412_300, 21),
+      // An older session of the same chat: the newest one counts.
+      s(3, scheda('Atlas'), 'Pricing page copy', 9_000, 500),
+      s(4, scheda('Pixel'), 'Offline sync', 98_700, 4),
+      s(5, sync.worktreeId, 'Offline sync: conflict rules', 51_200, 3, { agent: 'codex' }),
+      s(6, web.worktreeId, 'Pricing page copy', 187_000, 14, { running: true }),
+      s(7, null, 'Home', 1, 1)
+    ],
+    truncated: false
+  }
+}

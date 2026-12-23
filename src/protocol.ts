@@ -496,6 +496,9 @@ export type RigaChat = {
   progetto: string
   scheda: string
   server?: string
+  /** I campi in più, solo se accesi in «[ prefs ]» e solo se si sanno: l'id del modello, e i token usati in tutto. */
+  modello?: string
+  token?: number
   apri: Bersaglio
 }
 export type BotConChat = { id: string; nome: string; inPausa: boolean; stato: StatoChat; quando: number | null; aperte: RigaChat[]; chiuse: RigaChat[] }

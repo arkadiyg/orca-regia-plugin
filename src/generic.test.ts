@@ -216,6 +216,9 @@ function finte(file: Record<string, string> = {}, sandbox?: Record<string, strin
       timer.push({ ms, fn })
       return { annulla() {} }
     },
+    leggiFondo: async (percorso) => {
+      throw new Error('ENOENT: ' + percorso)
+    },
     osserva: (cartella) => {
       guardati.push(cartella)
       return { chiudi() {} }
@@ -2124,13 +2127,13 @@ const DODICI = { item: `${ATLAS}:demo-12`, evento: 'ev-12', q: 0, o: 1 }
 /** The «Send choices to» menu set to a bot, as the plugin's storage keeps it. */
 const scelto = (b: { id: string; name: string }) => ({ 'scelte.bot': { id: b.id, nome: b.name } })
 
-test('the manifest adds nothing to what 0.8.4 contributed: same capabilities, execution, settings, commands, panels, events', async () => {
+test('the manifest adds one capability to what 0.8.4 contributed, the session history of the Chats view: same execution, settings, commands, panels, events', async () => {
   // The bot that receives choices is picked in the panel and kept in the plugin's storage, not in a setting:
   // a new setting would count as more access, and Orca would ask everyone to approve the update again.
   const { readFileSync } = await import('node:fs')
   const m = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
   assert.equal(m.execution, 'trusted-worker')
-  assert.deepEqual(m.capabilities.map((c: { kind: string }) => c.kind).sort(), ['agent:read', 'notifications:show', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write'])
+  assert.deepEqual(m.capabilities.map((c: { kind: string }) => c.kind).sort(), ['agent:read', 'history:read', 'notifications:show', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write'])
   assert.deepEqual(m.contributes.settings.map((x: { key: string }) => x.key), ['queueBot', 'titleFormat', 'laneOrder', 'animations', 'notifications', 'refreshSeconds', 'expectedBots', 'stateFile', 'orcaCli'])
   assert.deepEqual(Object.keys(m.contributes).sort(), ['commands', 'events', 'panels', 'settings', 'statusBarItems'])
 })

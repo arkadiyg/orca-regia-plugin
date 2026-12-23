@@ -53,7 +53,7 @@
     }
   ],
   "engines": {
-    "orca": ">=1.4.259"
+    "orca": ">=1.4.291"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -199,6 +199,9 @@
     },
     {
       "kind": "notifications:show"
+    },
+    {
+      "kind": "history:read"
     }
   ]
 }

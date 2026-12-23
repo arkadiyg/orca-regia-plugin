@@ -691,6 +691,11 @@ export const ZH = {
     showClosed: (n) => `▸ 最近关闭的 ${n} 个`,
     hideClosed: '▾ 最近关闭',
     via: (bot) => `由 ${bot} 启动`,
+    tokens: (n) => `${n} token`,
+    prefsHead: '聊天视图',
+    prefModel: '显示每个聊天的模型',
+    prefTokens: '显示每个聊天的 token 用量',
+    prefWhere: '默认关闭。打开聊天视图时，两项都会向 Orca 查询智能体会话历史；模型还会读取 Claude Code 自身会话记录的末尾。如果按工作区和标题在历史中找不到对应的聊天，则两项都不显示。',
     stati: { 'aspetta te': '等你处理', 'al lavoro': '工作中', errore: '失败', finito: '已完成', fermo: '空闲' },
     perche: {
       risposta: '等你回答',

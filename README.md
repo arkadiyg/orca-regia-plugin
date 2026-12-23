@@ -41,7 +41,7 @@ orca plugin install cryptosecco/orca-regia-plugin --json
 
 Orca answers with what the plugin would be granted and a command to approve it. Read that list (it is the one below), then run the command it prints. To try it from a folder while you change it: `orca plugin dev load <folder> --json`.
 
-Needs Orca 1.4.259 or newer. English only, for now.
+Needs Orca 1.4.291 or newer (this fork; it reads Orca's agent session history when you ask for it). English only, for now.
 
 ## With a paired Orca server
 
@@ -73,7 +73,7 @@ Text keeps a contrast of at least 4.5:1 (WCAG AA) in Orca, Terminal and High con
 
 It is a full-access plugin (`trusted-worker`): part of it is Node code that runs with your user account. It has to be, because Orca's plugin API has no way to list bots, their items or the messages between agents; the plugin gets those by running Orca's own CLI (`orca`; on Linux `orca-ide`).
 
-It asks Orca for six capabilities:
+It asks Orca for seven capabilities:
 
 | Capability | Used for |
 |---|---|
@@ -81,8 +81,9 @@ It asks Orca for six capabilities:
 | `agent:read` | hearing when an agent's status changes. The CLI is read on the plugin's own timer, so an event does not start a read of its own |
 | `workspace:write` | the click: show a workspace, focus a terminal, show the right sidebar. Nothing else is written |
 | `notifications:show` | the desktop notification; a setting turns it off |
-| `storage:own` | remembering which waits you were already told about, which lanes you collapsed, which bot receives your choices, which paired servers you read, the colour template and how platform and model show, which choices were already sent, the teams you corrected by hand and which bots were seen writing to each other, the hierarchy, and which bot was already sent which rule |
+| `storage:own` | remembering which waits you were already told about, which lanes you collapsed, which bot receives your choices, which paired servers you read, the colour template and how platform and model show, which optional fields the Chats view shows, which choices were already sent, the teams you corrected by hand and which bots were seen writing to each other, the hierarchy, and which bot was already sent which rule |
 | `settings:own` | reading the settings below |
+| `history:read` | the model and the tokens on the rows of the Chats view, both off at first: while the view is open and one of them is on, the list of the 200 most recent agent sessions of this computer (`agent.listSessions`: title, workspace, tokens, never the conversation) |
 
 ### What it reads
 
@@ -91,6 +92,7 @@ It asks Orca for six capabilities:
 - **Orca's own mascot pictures**, from the Orca app on your machine, for bots that use one. The plugin does not ship them.
 - **Orca's own list of the bots on your paired servers, only when `bot list` shows a bot that lives on one.** The CLI lists those bots without their picture, and the bot's folder is on the server. The Orca app on this computer keeps the list for its sidebar in its local storage (`Local Storage/leveldb` in Orca's data folder, entries named `orca.bots.pairedHostList…`). The plugin reads those files as bytes (only `NNNNNN.log` and `NNNNNN.ldb`, up to 8 MB each), keeps the entries with that name, and takes each bot's id, name and avatar from them. Nothing else in that storage is decoded or kept. With no bot on a paired server, the folder is never opened.
 - **`~/orca/sandbox/`, only if that folder exists**: the status files in `attive/` (only `*.json`, up to 64 kB each, links refused) and, when you open a finished run, its log in `registri/` (only a `.log` file named by that run's status file, up to 512 kB). See "The audit sandbox". If the folder is not there, nothing in it is read or watched.
+- **The end of Claude Code's own transcripts, only with "show the model of each chat" on in [ prefs ] and the Chats view open** (`~/.claude/projects/*/<session>.jsonl`, the last 256 kB, links refused, only the sessions that match a chat on screen, and only when the file changed). Those files hold the conversation; the plugin keeps the model id of the last reply and drops the rest.
 - **Nothing else.** In particular, no file of your projects.
 
 Messages between agents are read whole by the worker and cut to subject and first line before anything is shown or stored. Prompts, tool input and terminal previews are dropped.
@@ -116,6 +118,8 @@ Each chat has one status, the first of these that holds:
 5. **Idle**: everything else.
 
 With the keyboard, in this view only: **N** and **Shift+N** go to the next and the previous chat that needs you (opening a folded group or clearing a filter that hides it), **J** / **K** or the arrows move one by one, **Enter** opens the chat or folds the group, **1** to **5** switch the five status filters, **Esc** clears them. They do nothing while you type in a field, use a menu or have **[ prefs ]** open.
+
+Two more fields per row are off at first, in the **chats view** section of **[ prefs ]**: the **model** (from the chat's Claude Code transcript; for another agent's or an unmatched worker, the one Orca started it with) and the **tokens** it used in all, as Orca's session history counts them. That history does not say which chat a session belongs to, so the plugin matches them by workspace and title: a chat it cannot match shows neither, and of two sessions with the same title in the same workspace it takes the running one, then the newest. Chats of a paired server show neither.
 
 The view has no refresh of its own: it is drawn from the reads the panel already does. When you open it one round starts at once and reads the closed chats of every bot; from then on they come with the rotation (see **Slow refresh**). Leave the view and those reads stop within 15 seconds. The rules come from [Mission Control](https://github.com/sartorijr92/orca-mission-control) by Junior Sartori (MIT, see [NOTICE](NOTICE.md)).
 
@@ -329,6 +333,7 @@ orca plugin test . --json
 | `src/fonti.ts` | the sources outside the plugin API: the CLI's fixed command list, the bot folders, the optional state file, the audit sandbox |
 | `src/norma.ts` | pure functions: from raw data to the picture the panel draws |
 | `src/chat.ts` | pure functions: the rows of the Chats view and their status |
+| `src/campi.ts` | the two optional fields of the Chats view: Orca's session history, the model in a transcript |
 | `src/opzioni.ts` | the settings and their neutral defaults |
 | `src/protocol.ts` | the contract between worker and panel |
 | `panel/viste.js` | the views as pure functions: from the picture to HTML |

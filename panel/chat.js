@@ -1,8 +1,68 @@
 // La vista «Chats»: una riga per chat, raggruppate per bot (richiudibili quando un bot ne ha più d'una aperta), e sotto gli
 // agenti fuori dalle case dei bot, per progetto. Qui c'è solo HTML: dalle righe che dà il worker (`regia.chat`, src/chat.ts)
 // alla pagina. Un clic su una riga apre quella chat in Orca; niente parte da qui.
+import { etichettaModello } from './models.js'
 import { T } from './testi.js'
 import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, plurale, ritratto, segno, suaDi } from './viste.js'
+
+// ---------- i campi in più, spenti in partenza (la sezione «chats view» del riquadro «[ prefs ]») ----------
+/** La chiave nello storage del plugin: la scrive il pannello, e il worker legge modelli e token solo se è accesa (src/campi.ts). */
+export const CHIAVE_CAMPI = 'chat.campi'
+export const campiDa = (x) => ({ modello: x?.modello === true, token: x?.token === true })
+/** Quanti token, in breve: 950, 12k, 3.4M. Mille migliaia si scrivono 1M, mai 1000k. */
+export function tokenCorti(n) {
+  if (n < 1000) return String(Math.round(n))
+  if (n < 999_500) return `${Math.round(n / 1000)}k`
+  const m = n / 1e6
+  return `${m < 99.95 ? m.toFixed(1).replace(/\.0$/, '') : Math.round(m)}M`
+}
+/**
+ * La sezione dei prefs, come `sezioneModelli` (models.js): legge la preferenza, la salva quando cambia e, a cose salvate,
+ * chiama `cambiate`: solo allora ha senso richiedere le righe. Lo storage che non risponde non rompe niente.
+ */
+export async function sezioneChat({ storage, cambiate }) {
+  const leggi = async () => {
+    try {
+      return campiDa(await storage?.get(CHIAVE_CAMPI))
+    } catch {
+      return campiDa(null)
+    }
+  }
+  const salva = async () => {
+    try {
+      await storage?.set(CHIAVE_CAMPI, campi)
+    } catch {
+      // Non si salva: il worker non lo sa, e le righe restano com'erano.
+    }
+    cambiate()
+  }
+  let campi = await leggi()
+  const spunta = (campo, testo) => `<label class="pref-r"><input type="checkbox"${campi[campo] ? ' checked' : ''} data-pref="chat-${campo}"><span>${e(testo)}</span></label>`
+  const sezione = {
+    id: 'chat',
+    disegna: () => `<fieldset class="pref"><legend class="pref-t">${e(T.chat.prefsHead)}</legend>${spunta('modello', T.chat.prefModel)}${spunta('token', T.chat.prefTokens)}</fieldset><p class="pref-n muto">${e(T.chat.prefWhere)}</p>`,
+    cambia: (el) => {
+      const campo = { 'chat-modello': 'modello', 'chat-token': 'token' }[el.dataset.pref]
+      if (!campo) return false
+      campi = { ...campi, [campo]: el.checked }
+      void salva()
+      return true
+    }
+  }
+  try {
+    storage?.onDidChange?.((cambio) => {
+      if (cambio && typeof cambio.key === 'string' && cambio.key !== CHIAVE_CAMPI) return
+      void leggi().then((nuovi) => {
+        if (nuovi.modello === campi.modello && nuovi.token === campi.token) return
+        campi = nuovi
+        cambiate(true)
+      })
+    })
+  } catch {
+    // Un Orca senza questo evento: la scelta fatta altrove arriva alla prossima apertura.
+  }
+  return { sezione }
+}
 
 /** Gli stati, dal più urgente: è l'ordine delle righe, dei filtri e dei tasti 1–5. */
 export const STATI_CHAT = ['aspetta te', 'al lavoro', 'errore', 'finito', 'fermo']
@@ -13,7 +73,7 @@ const perche = (r) => (typeof T.chat.perche[r.perche] === 'function' ? T.chat.pe
 
 function riga(r, ora) {
   const k = chiave(r.stato)
-  const sotto = [perche(r), r.agente, r.via ? T.chat.via(r.via) : '', r.genere === 'agente' && r.scheda !== r.titolo ? r.scheda : ''].filter(Boolean)
+  const sotto = [perche(r), r.modello ? etichettaModello(r) : r.agente, r.token ? T.chat.tokens(tokenCorti(r.token)) : '', r.via ? T.chat.via(r.via) : '', r.genere === 'agente' && r.scheda !== r.titolo ? r.scheda : ''].filter(Boolean)
   return `<li class="ch-r c-${k}"><button type="button" class="ch-apri" data-chat-r="${e(r.stato)}" data-k="chat:${e(r.chiave)}"${azApri(r.apri)} title="${e(r.genere === 'chat' ? T.chat.openChat : T.openInOrca)}">
     <span class="ch-t">${segno(k)}<b class="taglia">${e(titoloDi(r))}</b><span class="ch-q">${r.quando ? fa(r.quando, ora) : ''}</span></span>
     <span class="ch-p"><span class="ch-s">${T.chat.stati[r.stato]}</span>${sotto.map((t) => ` · ${e(t)}`).join('')}</span>

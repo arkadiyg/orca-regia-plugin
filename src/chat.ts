@@ -3,7 +3,7 @@
 //
 // Le regole dello stato (la prima che vale), i gruppi e le chat chiuse di recente vengono da Mission Control 0.2.0 di
 // Junior Sartori (licenza MIT, in NOTICE.md), riscritte sui dati della Regia.
-import { botUnici, corto, ms, nomeAgente, serverDi, type CliGrezza } from './norma'
+import { botUnici, corto, leggiAgente, ms, nomeAgente, serverDi, type CliGrezza } from './norma'
 import type { BotConChat, ElencoChat, PercheChat, ProgettoConChat, RigaChat, StatoChat } from './protocol'
 
 type Grezzo = any
@@ -56,14 +56,18 @@ export const statoPiuUrgente = (stati: StatoChat[]): StatoChat => stati.reduce<S
 const perUrgenza = (a: { stato: StatoChat; quando: number | null; home?: boolean }, b: { stato: StatoChat; quando: number | null; home?: boolean }): number =>
   PESO[b.stato] - PESO[a.stato] || Number(Boolean(b.home)) - Number(Boolean(a.home)) || (b.quando ?? 0) - (a.quando ?? 0)
 
+/** I campi in più di una riga (src/campi.ts): dalla scheda di Orca in cui sta la chat e dai titoli che può avere. `operaio`: il modello che dice `worker-list`. */
+export type Dettagli = (d: { scheda: Grezzo; titoli: unknown[]; operaio: string }) => { modello?: string; token?: number }
+
 /** Un agente di `worktree ps` con la sua scheda. */
 type Pannello = { g: Grezzo; w: Grezzo; server: string }
 
 /**
  * L'elenco della vista Chats. `nomi`: il nome con cui il quadro chiama ogni bot, per id. `legami`: chi ha avviato quale
  * consegna, per id della consegna (solo quelli già arrivati: finché mancano, un worker non conta per la chat che l'ha avviato).
+ * `dettagli`: i campi in più, se ne è acceso uno; mai per una chat di un server abbinato, che la cronologia di qui non ha.
  */
-export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa: string; nomi?: Map<string, string>; legami?: Record<string, LegameWorker> }): ElencoChat {
+export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa: string; nomi?: Map<string, string>; legami?: Record<string, LegameWorker>; dettagli?: Dettagli }): ElencoChat {
   const { adesso, casa } = x
   const legami = x.legami ?? {}
   const bots = botUnici(grezza?.bots ?? [])
@@ -73,12 +77,12 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
 
   // Le consegne, per la chat che le ha avviate e per quella di chi ci lavora: la prima dell'elenco è la più nuova.
   const avviateDa = new Map<string, Grezzo[]>()
-  const consegnaDi = new Map<string, LegameWorker>()
+  const consegnaDi = new Map<string, LegameWorker & { modello: string }>()
   for (const w of grezza?.operai ?? []) {
     const l = legami[String(w?.dispatchId ?? '')]
     if (!l) continue
     if (l.creatore) avviateDa.set(l.creatore, [...(avviateDa.get(l.creatore) ?? []), { ...w, _legame: l }])
-    if (l.incaricato && !consegnaDi.has(l.incaricato)) consegnaDi.set(l.incaricato, l)
+    if (l.incaricato && !consegnaDi.has(l.incaricato)) consegnaDi.set(l.incaricato, { ...l, modello: leggiAgente(w.agent)?.modello ?? '' })
   }
 
   // Di quale bot è ogni chat, e di quale bot è la casa di ogni scheda.
@@ -163,6 +167,8 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
         agente: nomeAgente(g?.agentType ?? b.agent),
         worker,
         item: quanti,
+        // La cronologia dà alla chat Home il suo titolo, o «Home».
+        ...(server || !casaBot ? {} : x.dettagli?.({ scheda: casaBot, titoli: c.home === true ? [c.title, 'Home'] : [c.title], operaio: '' })),
         apri: apri(sessione)
       }
       // Aperta: Orca ne ha il riquadro, o qualcosa che ha avviato va ancora guardato.
@@ -218,6 +224,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
       via,
       progetto: nome,
       scheda: corto(w.displayName, 80),
+      ...(server ? {} : x.dettagli?.({ scheda: w, titoli: [g.conversationName, g.taskTitle], operaio: legame?.modello ?? '' })),
       ...(server ? { server } : {}),
       apri: { percorso: corto(w.path, 300, server ? '' : casa) || null, terminale: typeof g.address === 'string' ? g.address : null, ...(server ? { server } : {}) }
     }
