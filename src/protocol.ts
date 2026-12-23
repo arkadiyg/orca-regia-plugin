@@ -143,6 +143,8 @@ export type Bot = {
     creaBot?: OffertaBot
     /** Il titolo della chat dell'item, solo per una voce con `creaBot`: un indizio nell'avviso. */
     chatTitolo?: string
+    /** L'id della chat da cui viene l'item. Assente: Orca non la dice, e vale la Home. */
+    chat?: string
     /** `agente`, `modello` e `sforzo`: del worker della consegna, da `orchestration worker-list` e `worker-show`. Assenti: non si sa. */
     consegne: { titolo: string; stato: string; inizio: number | null; fine: number | null; esito: string; agente?: string; modello?: string; sforzo?: string }[]
     ultimaAttivita: number | null
@@ -258,8 +260,9 @@ export type Messaggio = {
 /**
  * Dove porta un clic: una cartella di lavoro e, se c'è, il terminale dell'agente. `server`: sta su quel server abbinato.
  * `bot`: l'id di un bot di quel server di cui qui non si sa la casa; la cerca il worker, tra le cartelle del server.
+ * `chat`: l'id di una chat del bot `bot` (anche di questo computer): si apre proprio quella; cartella e terminale restano il ripiego.
  */
-export type Bersaglio = { percorso: string | null; terminale: string | null; server?: string; bot?: string }
+export type Bersaglio = { percorso: string | null; terminale: string | null; server?: string; bot?: string; chat?: string }
 
 export type Attesa = {
   /** Stabile finché la stessa cosa aspetta: serve a non ripetere l'avviso. */
@@ -314,6 +317,8 @@ export type VoceCoda = {
   creaBot?: OffertaBot
   /** Il titolo della chat dell'item, solo per una voce con `creaBot`: un indizio nell'avviso. */
   chatTitolo?: string
+  /** L'id della chat da cui viene l'item: è lì che porta «answer in …'s chat». Assente: la Home del bot. */
+  chat?: string
   /** Il server abbinato di quel bot, e quindi dell'item. Senza: questo computer. */
   server?: ServerDiBot
 }
@@ -528,8 +533,8 @@ declare module 'orca' {
     'regia.quadro': { output: Quadro }
     /** Rilegge adesso tutte le fonti (senza sovrapporsi a un giro in corso). */
     'regia.aggiorna': { output: Quadro }
-    /** Porta Orca su una scheda o su un terminale. Non scrive niente. */
-    'regia.apri': { input: Bersaglio; output: { aperto: boolean; come?: 'terminale' | 'scheda'; motivo?: string } }
+    /** Porta Orca su una chat di un bot, su una scheda o su un terminale. Non scrive a nessuno; una chat chiusa si riapre. */
+    'regia.apri': { input: Bersaglio; output: { aperto: boolean; come?: 'chat' | 'terminale' | 'scheda'; motivo?: string } }
     /** L'immagine caricata di un bot (per id), tra quelle già lette dalle case dei bot. Null: non ne ha. */
     'regia.foto': { input: { bot: string }; output: { impronta: string; url: string } | null }
     /**

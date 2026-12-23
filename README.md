@@ -100,6 +100,10 @@ One command writes, and only when you picked a bot, or "the bot that asked", in 
 
 A second command writes, and only when you click **Apply to bots…** in the Hierarchy view, read the preview and confirm it: `orca orchestration send --from regia --to bot:<id> --type status --subject "Regia · hierarchy rules" --body-file -`, once for each bot that has a level. It sends that bot a status message in its Home chat with its rule: its team and level, who it reports to, who it must not write to directly, who reports to it. The body goes on standard input; the names in it are cut to one line each. A bot that already got the same rule is not sent it again (the plugin keeps a fingerprint of the last rule sent to each bot in its storage). It is a message, not a setting: Regia changes no file of any bot. See "Teams and hierarchy".
 
+### What a click opens
+
+A click on "open chat" or "answer in …'s chat" opens that very chat: `orca bot chats open --chat <id> --bot <id> --focus`. A bot's card opens its Home Chat; an item of the Queue opens the chat it came from, or the Home Chat when Orca does not say. The command writes to nobody; a closed chat gets its tab back. If Orca does not open it, the click shows the bot's home workspace, as before. For a bot on a paired server the command runs there (`--environment <server>`), and its home is shown here too.
+
 ### What it never does
 
 - No network of its own: it makes no request to any server, and Orca's panel frame has no network anyway. Orca's CLI talks to your paired Orca servers when it lists bots; the plugin asks it to read them, or to send them a choice, only for the servers you pick.

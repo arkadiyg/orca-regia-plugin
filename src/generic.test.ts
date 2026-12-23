@@ -2385,7 +2385,9 @@ test('an item that mentions a Create bot card gets a callout whose button opens 
   for (const classe of ['cb-apri', 'va collega']) {
     const tutti = bersagli(html, classe)
     assert.ok(tutti.length > 0, classe)
-    for (const b of tutti) assert.deepEqual(b, atlas)
+    // The chat the item came from; the bot's home stays in the target, as the way out if Orca cannot open that chat.
+    for (const b of tutti) assert.deepEqual({ ...b, chat: '' }, { ...atlas, chat: '' })
+    assert.deepEqual([...new Set(tutti.map((b: any) => b.chat))].filter((c: any) => !/^demo-chat-\d+$/.test(c)), [])
   }
 })
 
@@ -2410,11 +2412,14 @@ test('the callout of a bot whose home is not known says it goes to the bot\'s ca
   const V = await import('../panel/viste.js')
   // On a paired server the home is not needed: the click carries the bot, and the worker finds its home there.
   const suServer = V.coda(q, NOW, {})
-  assert.ok(suServer.includes('class="cb-apri" data-apri="{&quot;percorso&quot;:null,&quot;terminale&quot;:null,&quot;server&quot;:&quot;hub&quot;,&quot;bot&quot;:&quot;bot-atlas&quot;}" data-ripiego="bot:Atlas"'), suServer)
+  assert.ok(suServer.includes('class="cb-apri" data-apri="{&quot;percorso&quot;:null,&quot;terminale&quot;:null,&quot;server&quot;:&quot;hub&quot;,&quot;bot&quot;:&quot;bot-atlas&quot;,&quot;chat&quot;:&quot;demo-chat-3&quot;}" data-ripiego="bot:Atlas"'), suServer)
   assert.ok(suServer.includes('Open Atlas in Orca'))
-  // On this computer there is nowhere to go but the bot's card.
+  // On this computer the chat the item came from is enough to open it.
   for (const b of q.bot as any[]) delete b.server
   for (const v of q.coda.voci as any[]) delete v.server
+  assert.deepEqual(bersagli(V.coda(q, NOW, {}), 'cb-apri')[0], { percorso: null, terminale: null, bot: 'bot-atlas', chat: 'demo-chat-3' })
+  // Without that chat there is nowhere to go but the bot's card.
+  for (const v of q.coda.voci as any[]) delete v.chat
   const html = V.coda(q, NOW, {})
   assert.ok(html.includes('class="crea-bot"'))
   assert.ok(html.includes('<button type="button" class="cb-apri" data-vai="bot:Atlas"'), html)

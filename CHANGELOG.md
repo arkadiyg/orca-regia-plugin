@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.6-ag.1 — 2026-12-22
+
+A fork of Regia 0.9.6 (`arkadiyg/orca-regia-plugin`) with the features of the Mission Control plugin (`sartorijr92/orca-mission-control` 0.2.0, MIT) merged in. The plugin id is still `regia`.
+
+### New
+
+- **A click on a chat opens that chat.** "Open chat" on a bot's card opens its Home Chat, and "answer in …'s chat" in the Queue opens the chat the item came from (the Home Chat when Orca does not say which), with one more command of the fixed list: `orca bot chats open --chat <id> --bot <id> --focus`. Before, both opened the bot's home workspace on whatever tab was last in front. That is still what happens when Orca cannot open the chat (cryptosecco/orca-regia-plugin#33).
+
 ## 0.9.6 — 2026-12-22
 
 It asks for the same capabilities and settings as 0.9.5, so updating needs no new approval. It can now send one more kind of message, and only after you have read it and confirmed: see "Apply to bots" below. What it keeps is in the plugin's own storage.

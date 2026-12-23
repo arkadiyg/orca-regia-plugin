@@ -119,9 +119,9 @@ export function nellaLingua(q) {
 export const comeSiLegge = (testo) => `<details class="nota"><summary>${T.howToRead}</summary><p>${testo}</p></details>`
 
 /** Il bersaglio di un clic: la cartella, il terminale e, se la cosa sta su un server abbinato, quel server. */
-const doveVa = (b) => ({ percorso: b.percorso || null, terminale: b.terminale || null, ...(b.server ? { server: b.server } : {}), ...(b.server && b.bot ? { bot: b.bot } : {}) })
-/** C'è dove andare: una cartella, un terminale, o un bot di un server abbinato (la sua casa la trova il worker). */
-const siApre = (b) => Boolean(b && (b.percorso || b.terminale || (b.server && b.bot)))
+const doveVa = (b) => ({ percorso: b.percorso || null, terminale: b.terminale || null, ...(b.server ? { server: b.server } : {}), ...((b.server || b.chat) && b.bot ? { bot: b.bot } : {}), ...(b.chat && b.bot ? { chat: b.chat } : {}) })
+/** C'è dove andare: una chat di un bot, una cartella, un terminale, o un bot di un server abbinato (la sua casa la trova il worker). */
+const siApre = (b) => Boolean(b && (b.percorso || b.terminale || (b.bot && (b.server || b.chat))))
 /** Attributi di un elemento che, cliccato, porta Orca su una scheda o un terminale. */
 const apri = (bersaglio) =>
   siApre(bersaglio)
@@ -145,14 +145,19 @@ const azVista = (vista, stato) => ` data-vista="${vista}"${stato === undefined ?
 export const info = (...righe) => ` data-info="${e(righe.flat().filter(Boolean).join('\n'))}"`
 /** Un elemento del diagramma che si preme: col mouse, oppure con Tab e Invio. */
 const premibile = (chiaveFuoco, etichetta) => ` role="button" tabindex="0" data-k="${e(chiaveFuoco)}" aria-label="${e(etichetta)}"`
-/** La chat di un bot è la sua casa (~/.orca/bots/<nome>) come spazio di lavoro di Orca. */
-export const chatDi = (b) => {
+/**
+ * La chat di un bot: quella con l'id `quale`, altrimenti la sua Home. Se di nessuna delle due si sa l'id (o se Orca non
+ * la apre) vale la sua casa (~/.orca/bots/<nome>) come spazio di lavoro di Orca.
+ */
+export const chatDi = (b, quale = '') => {
   const percorso = b && ((b.sessione && b.sessione.percorso) || b.casaPercorso)
   // Di un bot di un server abbinato va anche l'id: chi apre da fuori di Orca lo trova con quello, e se le schede del server
   // non si sono lette (nessun percorso) la casa la cerca il worker.
   const suo = b?.server?.via ? { server: b.server.via, ...(b.id ? { bot: b.id } : {}) } : {}
-  if (percorso) return { percorso, terminale: null, ...suo }
-  return suo.bot ? { percorso: null, terminale: null, ...suo } : null
+  const id = quale || (b && b.chatHome && b.chatHome.id)
+  const chat = id && b?.id ? { bot: b.id, chat: id } : {}
+  if (percorso) return { percorso, terminale: null, ...suo, ...chat }
+  return suo.bot || chat.chat ? { percorso: null, terminale: null, ...suo, ...chat } : null
 }
 /** Dove porta un clic su un agente: la chat del suo bot `b`. La casa di un bot senza una sessione aperta vale solo per un agente che non ha un terminale suo. */
 export const versoAgente = (a, b) => (b && (b.sessione || !a.terminale) && chatDi(b)) || { percorso: a.cartella, terminale: a.terminale, ...(a.server ? { server: a.server } : {}) }
@@ -1529,10 +1534,10 @@ function menuScelte(q) {
   return `<div class="invio-scelte"><label class="scegli" title="${e(T.coda.menuHint)}"><span class="suono">${T.coda.sendChoicesTo}</span><select data-bot-scelte data-k="bot-scelte"${scelto ? ' class="scelto"' : ''}><option value=""${scelto ? '' : ' selected'}>${T.coda.sendChoicesTo}: ${T.coda.nobody}</option><option value="${DI_CHI_CHIEDE}"${scelto === DI_CHI_CHIEDE ? ' selected' : ''}>${T.coda.sendChoicesTo}: ${T.coda.theBotThatAsked}</option>${bots.map((b) => `<option value="${e(b.id)}"${b.id.toLowerCase() === scelto ? ' selected' : ''}>${T.coda.sendChoicesTo}: ${e(b.nome)}${b.server && !b.nome.endsWith(`(${b.server.nome})`) ? ` (${e(b.server.nome)})` : ''}</option>`).join('')}</select></label></div>`
 }
 
-/** Dove si risponde a una voce: la chat del bot che ce l'ha. Se Orca non la trova (o non si sa dov'è), la sua scheda nella Panoramica. */
+/** Dove si risponde a una voce: la chat da cui viene, se si sa, altrimenti la Home del bot che ce l'ha. Se Orca non la trova (o non si sa dov'è), la sua scheda nella Panoramica. */
 const versoChat = (q, v) => {
   const nome = (v && v.bot) || q.coda.bot
-  const chat = chatDi(q.bot.find((b) => b.nome === nome && (!v || (b.server?.via ?? '') === (v.server?.via ?? ''))))
+  const chat = chatDi(q.bot.find((b) => b.nome === nome && (!v || (b.server?.via ?? '') === (v.server?.via ?? ''))), v?.chat)
   return { azione: azApri(chat, 'bot:' + nome), dice: chat ? T.coda.answerIn(nome) : T.coda.goCard(nome), inOrca: Boolean(chat) }
 }
 

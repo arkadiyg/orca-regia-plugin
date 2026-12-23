@@ -12,6 +12,9 @@
 // bot della gerarchia un messaggio di stato con la sua regola (`regola`, `mandaRegola`), una volta sola per regola.
 // Non tocca i file dei bot.
 //
+// Una terza, che non scrive a nessuno: aprire la chat di un bot su cui si è premuto (`apriChat`, `apriChatDi`). Mostra
+// la sua scheda in Orca, davanti; una chat chiusa la riapre. Parte solo da un clic.
+//
 // Una sola lettura fuori da lì, e solo se `bot list` dà almeno un bot su un server abbinato: il `localStorage` dell'app
 // di Orca (`depositoOrca`), per la foto profilo di quei bot, che la CLI non dà. Ne escono id, nome e avatar; niente altro.
 //
@@ -43,6 +46,8 @@ export const COMANDI = {
   // `launch.effective` della risposta. In sottofondo, una volta per consegna, solo per le consegne di questo computer che
   // `worker-list` elenca con l'agente (vedi `chiediSforzi`).
   sforzo: ['orchestration', 'worker-show', '--dispatch', '{consegna}', '--full'],
+  // Porta davanti, in Orca, proprio quella chat di quel bot (`{chat}`, un id dato da `bot chats` o da un item): solo su un clic.
+  apriChat: ['bot', 'chats', 'open', '--chat', '{chat}', '--bot', '{bot}', '--focus'],
   // Un item della coda letto un attimo prima di mandare una scelta: la domanda è ancora quella? `{item}` è il suo numero.
   item1: ['bot', 'item', 'show', '{item}'],
   // I soli comandi che scrivono: una scelta della coda, al bot scelto nel menu «Send choices to»
@@ -61,6 +66,8 @@ export type NomeComando = keyof typeof COMANDI
 export const ID_BOT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** L'id di una consegna come lo dà `worker-list` (`ctx_…`): lettere, cifre, `_` e `-`, mai un `-` in testa. Solo così entra in un comando. */
 export const ID_CONSEGNA = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
+/** L'id di una chat come lo dà `bot chats` (un UUID, o `bot-group-member-…` per una chat di gruppo): mai un `-` in testa. Solo così entra in un comando. */
+export const ID_CHAT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/
 /** Dove Orca mette la sua CLI su macOS: solo lì si prova, dopo il percorso delle impostazioni e prima di `orca` nel PATH. */
 export const ORCA_APP = '/Applications/Orca.app/Contents/Resources/bin/orca'
 /** La macchina su cui gira il worker, per quanto serve a trovare la CLI. Le prove ne passano una finta. */
@@ -328,6 +335,7 @@ export function argomentiDi(comando: NomeComando, bot?: string, server?: string)
   // `item1`, `scelta` e `sceltaChat` hanno i loro controlli: passano solo da `argomentiCon`; `sforzo` da `argomentiSforzo`; `regola` da `argomentiRegola`.
   if (modello.includes('{item}') || modello.includes('{oggetto}')) throw new Error(`${comando} needs argomentiCon`)
   if (comando === 'regola') throw new Error('regola needs argomentiRegola')
+  if (modello.includes('{chat}')) throw new Error(`${comando} needs argomentiChat`)
   if (modello.includes('{consegna}')) throw new Error(`${comando} needs argomentiSforzo`)
   if (modello.includes('{bot}')) {
     if (!bot || !ID_BOT.test(bot)) throw new Error(`invalid bot id for ${comando}`)
@@ -340,6 +348,13 @@ export function argomentiDi(comando: NomeComando, bot?: string, server?: string)
 export function argomentiSforzo(consegna: string): string[] {
   if (!ID_CONSEGNA.test(consegna)) throw new Error('invalid dispatch id for sforzo')
   return [...COMANDI.sforzo.map((a) => (a === '{consegna}' ? consegna : a)), '--json']
+}
+
+/** Gli argomenti di `apriChat`: la chat `chat` del bot `bot`. Un id che non è un id li ferma. */
+export function argomentiChat(bot: string, chat: string, server?: string): string[] {
+  if (!ID_BOT.test(bot)) throw new Error('invalid bot id for apriChat')
+  if (!ID_CHAT.test(chat)) throw new Error('invalid chat id for apriChat')
+  return [...COMANDI.apriChat.map((a) => (a === '{chat}' ? chat : a === '{bot}' ? bot : a)), ...aServer('apriChat', server), '--json']
 }
 
 /** Il numero di un item, per i comandi: un intero positivo e basta. */
@@ -896,6 +911,24 @@ export async function leggiSchedeDi(dip: Dipendenze, percorsoOrca: string, mem: 
   }
   if (!(errore as { rifiutato?: boolean })?.rifiutato) mem.muti[server] = dip.adesso()
   return null
+}
+
+/** Quanto si aspetta Orca che apre una chat: c'è chi ha premuto e aspetta, e dopo resta il ripiego. */
+export const SCADENZA_CHAT_MS = 6_000
+
+/**
+ * Per un clic: apre in Orca quella chat di quel bot. Vero se Orca l'ha aperta. Un server che non ha risposto da meno
+ * di un minuto non si richiede, come nei giri; uno che adesso non risponde diventa muto per un minuto.
+ */
+export async function apriChatDi(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli, bot: string, chat: string, server = ''): Promise<boolean> {
+  if (server && mem.muti[server] !== undefined && dip.adesso() - mem.muti[server] < RIPROVA_SERVER_MS) return false
+  try {
+    await chiama(dip, [eseguibileBuono(dip, percorsoOrca, mem)], argomentiChat(bot, chat, server), SCADENZA_CHAT_MS)
+    return true
+  } catch (x) {
+    if (server && fermatoDallaScadenza(x)) mem.muti[server] = dip.adesso()
+    return false
+  }
 }
 
 /** Quanti comandi ha la rotazione, con questi bot e questi posti (questa macchina più i server): serve a spartirli tra i giri. */

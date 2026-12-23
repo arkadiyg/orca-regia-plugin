@@ -786,6 +786,8 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
         domanda,
         ...(creaBot ? { creaBot } : {}),
         ...(chatTitolo ? { chatTitolo } : {}),
+        // La chat in cui l'item è nato: è lì che si risponde. Un id, non un testo.
+        ...(i.chat?.id ? { chat: String(i.chat.id).slice(0, 120) } : {}),
         consegne,
         ultimaAttivita: ms(i.lastActivityAt),
         nato: ms(i.createdAt)
@@ -1480,6 +1482,7 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
         domanda: i.domanda,
         ...(i.creaBot ? { creaBot: i.creaBot } : {}),
         ...(i.chatTitolo ? { chatTitolo: i.chatTitolo } : {}),
+        ...(i.chat ? { chat: i.chat } : {}),
         da: i.ultimaAttivita,
         chi: chiLavora(i, progetti, t.progetto),
         ...lavoraSu(i),
