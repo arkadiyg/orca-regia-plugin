@@ -5,6 +5,7 @@ import * as CTX from './contesto.js'
 import { LINGUE, T, lingua } from './testi.js'
 import { MARCHI as MARCHI_DI_TUTTI, NOMI_CLI } from './marchi/elenco.js'
 import { suCosa, suCosaInfo } from './models.js'
+import { contoInfo, rigaConto } from './conti.js'
 
 /**
  * Le mascotte che il plugin porta con sé: nessuna, di suo. Quella di un bot arriva dal worker, che la legge
@@ -1713,7 +1714,7 @@ function tabellaBot(b, ora, n, q, vista) {
   const perche = s && s.vecchio !== undefined ? '' : q.fonti.ufficioDa !== 'motore' ? T.bot.stateNotUpdated : s ? '' : T.bot.stateNoSession
   // Senza il file di stato facoltativo modello, sforzo, contesto e cache non esistono: si mostra solo la sessione.
   const conSegno = EDIZIONE.segniNelleSchede && s && fornitoreDi(s) !== 'altri'
-  const prime = rigaStat('agente', T.stat.agent, conSegno ? marchio(fornitoreDi(s), { vivo: s.stato === 'al lavoro', loghi: conLoghi(q) }) : e(s ? s.agente : EDIZIONE.segniNelleSchede ? '' : b.agente || '')) + rigaStat('sessione', T.stat.session, sessione)
+  const prime = rigaStat('agente', T.stat.agent, conSegno ? marchio(fornitoreDi(s), { vivo: s.stato === 'al lavoro', loghi: conLoghi(q) }) : e(s ? s.agente : EDIZIONE.segniNelleSchede ? '' : b.agente || '')) + rigaStat('sessione', T.stat.session, sessione) + rigaConto(b.conto, true)
   const scheda = q.fonti.motore.spento ? `<span class="stat">${prime}${q.fonti.trascrizioni ? rigaContesto(s || { ...SCONOSCIUTO, ctxManca: 'noSession' }) : ''}</span>` : `${statistiche(s, ora, prime)}${perche ? `<p class="senza muto">${T.bot.cannotRead(perche)}</p>` : ''}`
   // La scheda del bot che tiene la coda la porta dentro: sotto la scheda nel pannello stretto, accanto in quello largo.
   const eLaCoda = !q.coda.diTutti && b.nome === q.coda.bot
@@ -1886,13 +1887,14 @@ function scrivania(a, ora, n = 0, fotoBot = new Map(), q = null, prove = null) {
   const tipo = cheCosa(a, q)
   const altro = [a.scheda && a.scheda !== a.nome ? T.ufficio.tab(a.scheda) : '', a.inSfondo ? T.ufficio.inBackground : '', !a.inOrca && !a.bot ? T.ufficio.outsideOrca : ''].filter(Boolean)
   const fa = a.stato === 'aspetta te' && a.domanda ? a.domanda : a.dettaglio
+  const conto = rigaConto(a.conto, a.bot)
   return `<li><button type="button" class="scrivania carta c-${k} ${k}${viva ? ' viva' : ' ferma'}${a.insieme ? ' anche-lavoro' : ''}${a.statoVecchio ? ' stato-vecchio' : ''}"${apri({ percorso: a.cartella, terminale: a.terminale, server: a.server })}>
     <span class="tag">${nn(n)} ${e(tipo)}${a.ruolo ? ` · ${e(a.ruolo)}` : ''}</span>
     <span class="chi">${ritratto({ nome: a.nome, bot: a.bot, ...fotoBot.get(a.nome.toLowerCase()), ...cartDi(a, q), sbx: prove, ctx: ctxDi(a) })}
       <span class="nome taglia">${suServer(a)}${e(nomeBreve(a))}</span>${numeroCtx(a)}
       ${a.insieme ? `<span class="s taglia">${dueSegni(a.insieme)}</span>` : `<span class="s taglia">${segno(k)} <span class="da">${e(da)}</span></span>`}${suCosa(a, q)}
       ${fa ? `<span class="fa">${e(fa)}</span>` : ''}</span>
-    ${q && q.fonti.motore.spento ? (q.fonti.trascrizioni ? `<span class="stat">${rigaContesto(a)}</span>` : '') : statistiche(a, ora)}
+    ${q && q.fonti.motore.spento ? (q.fonti.trascrizioni || conto ? `<span class="stat">${conto}${q.fonti.trascrizioni ? rigaContesto(a) : ''}</span>` : '') : statistiche(a, ora, conto)}
     ${altro.length ? `<span class="meta">${altro.map((t) => `<span>${e(t)}</span>`).join('')}</span>` : ''}
   </button>${tastiSandbox(prove, 'lista:' + (a.chiave || a.nome))}</li>`
 }
@@ -2074,7 +2076,7 @@ function avatar(p, stanza, id, dati) {
   const prove = a.esce ? null : a.sbx, pv = prove ? provaInVista(prove) : null
   const bloccati = prove ? prove.reduce((n, pr) => n + pr.bloccati, 0) : 0
   // Su cosa gira (models.js) entra nel fumetto solo con un modello o uno sforzo: la piattaforma da sola è già nella prima riga.
-  const dice = [`${a.nome} · ${tipo}`, nomeServer(a) ? T.server.livesOn(nomeServer(a)) : '', a.esce || a.ospite || !(a.modello || a.sforzo) ? '' : suCosaInfo(a, dati.q), a.esce ? T.figlio.gone : ins ? T.stato.both(ins.lavora, ins.aspetta) : `${dici(a.stato)}${secondi === null ? '' : T.tempo.forDur(durata(secondi))}`, pv ? T.sandbox.hover(pv.comando || pv.nome, bloccati) : '', a.stato === 'aspetta te' && a.domanda ? a.domanda : pv ? '' : a.dettaglio, ctx ? CTX.riga1(ctx, a) : a.esce || a.ospite ? '' : CTX.riga0(a), a.subAttivi ? (a.vecchio !== undefined ? T.fermo.subsThen(plurale(a.subAttivi, ...T.n.subAgent)) : plurale(a.subAttivi, ...T.n.subAgentWorking)) : '', a.vecchio !== undefined && !a.esce ? T.fermo.avatar(Boolean(a.statoVecchio), oraDi(a.vecchio)) : '', a.esce ? '' : a.ospite ? T.sandbox.clickRun : pv ? T.sandbox.clickCardOrLock : T.hover.itsCard]
+  const dice = [`${a.nome} · ${tipo}`, nomeServer(a) ? T.server.livesOn(nomeServer(a)) : '', a.esce || a.ospite || !(a.modello || a.sforzo) ? '' : suCosaInfo(a, dati.q), a.esce || a.ospite ? '' : contoInfo(a.conto, a.bot), a.esce ? T.figlio.gone : ins ? T.stato.both(ins.lavora, ins.aspetta) : `${dici(a.stato)}${secondi === null ? '' : T.tempo.forDur(durata(secondi))}`, pv ? T.sandbox.hover(pv.comando || pv.nome, bloccati) : '', a.stato === 'aspetta te' && a.domanda ? a.domanda : pv ? '' : a.dettaglio, ctx ? CTX.riga1(ctx, a) : a.esce || a.ospite ? '' : CTX.riga0(a), a.subAttivi ? (a.vecchio !== undefined ? T.fermo.subsThen(plurale(a.subAttivi, ...T.n.subAgent)) : plurale(a.subAttivi, ...T.n.subAgentWorking)) : '', a.vecchio !== undefined && !a.esce ? T.fermo.avatar(Boolean(a.statoVecchio), oraDi(a.vecchio)) : '', a.esce ? '' : a.ospite ? T.sandbox.clickRun : pv ? T.sandbox.clickCardOrLock : T.hover.itsCard]
   const mossa = mossaDi(a, dati)
   const presa = `<rect class="presa" x="${x - 3}" y="${y - (p.seduto ? 15 : 2)}" width="${s + 6}" height="${s + (p.seduto ? 28 : 4)}"/>`
   const lucch = pv ? `<g class="lucch-m${bloccati ? ' blk' : ''}" data-prova="${e(pv.id)}"><rect x="${x + s - 6}" y="${y + s - 7}" width="12" height="12"/>${lucchetto(` x="${x + s - 4}" y="${y + s - 5}" width="8" height="8"`)}<rect class="lampo-b" data-blocchi="${e(pv.id)}" x="${x + s - 6}" y="${y + s - 7}" width="12" height="12"/></g>` : ''
@@ -2160,7 +2162,7 @@ function schedaAgente(a, stanza, dati) {
   const va = siApre(bersaglio) ? `<button type="button" class="tasto"${azApri(bersaglio)}>${a.bot ? T.ufficio.openChat : a.terminale ? T.ufficio.openTerminal : T.ufficio.openInOrca} ›</button>` : `<span class="muto">${T.ufficio.noTab}</span>`
   return `<aside class="scheda-agente box c-${k}${SVEGLIO(a) || a.insieme ? ' acceso' : ''}${a.insieme ? ' anche-lavoro' : ''}" id="scheda-agente" aria-label="${e(a.nome)}"><span class="tag">${e(tipo)} · ${e(stanza)}</span><button type="button" class="chiudi" data-scegli="" data-k="scheda:chiudi" aria-label="${T.ufficio.closeCard}" title="${T.ufficio.close}">✕</button>
     <div class="chi">${ritratto({ nome: a.nome, bot: a.bot, ...dati.fotoBot.get(a.nome.toLowerCase()), ...cartDi(a, dati.q), sbx: a.sbx, ctx: ctxDi(a) })}<div><div class="nome taglia">${suServer(a)}${e(nomeBreve(a))}</div>${numeroCtx(a, 'div')}${a.insieme ? `<div class="s">${dueSegni(a.insieme)}</div>` : `<div class="s c-${k}">${segno(k)} ${e(dici(a.stato))}${secondi === null ? '' : T.tempo.forDur(durata(secondi))}${a.statoVecchio ? ` · ${T.fermo.notUpdated}` : ''}</div>`}${suCosa(a, dati.q)}${tastiSandbox(a.sbx, 'scheda')}${fa ? `<div class="fa">${e(fa)}</div>` : `<div class="fa muto">${T.ufficio.nothingToReport}</div>`}</div></div>
-    ${statistiche(a, dati.ora)}${figli}${altro.length ? `<p class="meta">${altro.map((t) => `<span>${e(t)}</span>`).join('')}</p>` : ''}
+    ${statistiche(a, dati.ora, rigaConto(a.conto, a.bot))}${figli}${altro.length ? `<p class="meta">${altro.map((t) => `<span>${e(t)}</span>`).join('')}</p>` : ''}
     <p class="azioni">${va}</p></aside>`
 }
 

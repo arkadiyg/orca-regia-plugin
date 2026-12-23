@@ -596,6 +596,27 @@ export const ZH = {
     how: (q) => 'Bot 和智能体排在一起，上下文窗口最满的在最前。进度条是已用上下文占模型窗口的比例，有 60% 和 80% 两条固定标记；最后一列是该会话在做什么以及持续了多久。' + (q?.fonti.trascrizioni ? 'token 数取自 Claude Code 自身会话记录中的最近一次回复，窗口大小取自其文档对该模型的说明；如果可选的状态文件包含某个会话，则两者都以它为准。Claude Code 可能在窗口远未用满时就压缩聊天。' : '两个数字都来自可选的状态文件，由写入它的程序测得：') + '没有这些数字的会话列在最下面，用一条横线表示，绝不显示编造的数字。Bot 的数字取自它的 Home 聊天，也就是名为“Home”的会话；它的其他聊天各占一行，以聊天名称命名；没有 Home 会话的 Bot 就没有数字。点击某一行会打开对应的聊天或终端。'
   },
 
+  conto: {
+    label: '账号',
+    is: (who) => `Claude 账号：${who}`,
+    ofHome: (who) => `其 Home 聊天的 Claude 账号：${who}`,
+    why: {
+      server: '在已配对的服务器上',
+      cronologia: 'Orca 的会话历史没有响应',
+      sessione: 'Orca 的历史中没有与它对应的会话',
+      ambigua: '有不止一个会话与它对应',
+      trascrizione: '没有找到它的会话记录',
+      titolare: '它的会话记录没有说明',
+      sconosciuto: '不是 Orca 已知的账号',
+      condivisa: '该组织中有不止一个账号',
+      elenco: 'Orca 的账号列表没有响应',
+      attesa: '还没有读取',
+      home: '没有 Home 聊天'
+    },
+    prefShow: '显示 Claude 账号',
+    prefWhere: '默认关闭。面板打开时，会读取每份 Claude Code 会话记录最后写明的组织，并在“orca account list”中找到对应的账号。完整邮箱只显示在悬停提示中。'
+  },
+
   gerarchia: {
     nTeam: due('个团队'),
     nBot: due('个 Bot'),

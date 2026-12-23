@@ -3,6 +3,7 @@ import { assert, mockHost, mountWorker, test, afterEach } from 'orca/testing'
 import { BOTS, CHATS, HOME, demoChats, demoHomes, demoSessioni } from '../demo/demo.mjs'
 import { argomentiChat, argomentiChiudi, argomentiDi, argomentiLegame, argomentiTerminali, COMANDI, ID_CHAT, memoriaCli, apriChatDi, SCADENZA_CHAT_MS, type Dipendenze } from './fonti'
 import { CHIAVE_AGENTI, CHIAVE_CAMPI, dalFondo, finestraDi, FONDO_BYTE, leggiTrascrizione, memoriaTrascrizioni, normaSessioni, sessioneCerta, sessioneDi, type MemoriaTrascrizioni } from './campi'
+import { contiDelle, normaConti, titolareDalFondo } from './conti'
 import { componi, normaCli, normaMotore } from './norma'
 import { componiChat, FINITA_DA_POCO_MS, inUnTerminale, leggiLegame, oraDelDatabase } from './chat'
 import { avvia, deactivate } from './worker'
@@ -821,7 +822,7 @@ test('a state file wins for the agents it covers; the transcript fills only the 
   assert.deepEqual(di(quadro(NOW, false)), { One: [500_000, undefined], Two: [null, undefined], Three: [null, undefined], 'Outside Orca': [null, undefined] })
 })
 
-test('the agents section of the prefs: one box, empty at first, saved under its own key', async () => {
+test('the agents section of the prefs: two boxes, empty at first, saved together under their own key', async () => {
   const { sezioneAgenti, CHIAVE_AGENTI: chiave, ctxDi } = await import('../panel/contesto.js')
   const salvati: any[] = []
   const { sezione } = await sezioneAgenti({ storage: { get: async () => ({ contesto: 1 }), set: async (k: string, v: any) => void salvati.push([k, v]) }, cambiate: () => {} })
@@ -829,9 +830,170 @@ test('the agents section of the prefs: one box, empty at first, saved under its 
   assert.equal(/ checked/.test(sezione.disegna()), false)
   assert.equal(sezione.cambia({ dataset: { pref: 'agenti-contesto' }, checked: true }), true)
   await new Promise((r) => setTimeout(r, 0))
-  assert.deepEqual(salvati, [[CHIAVE_AGENTI, { contesto: true }]])
+  assert.equal(sezione.cambia({ dataset: { pref: 'agenti-conto' }, checked: true }), true)
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(salvati, [[CHIAVE_AGENTI, { contesto: true, conto: false }], [CHIAVE_AGENTI, { contesto: true, conto: true }]])
   assert.equal(ctxDi({ contesto: 5, finestra: 10, vecchio: 1, ctxDa: 'trascrizione' }).vecchio, false)
   assert.equal(ctxDi({ contesto: 5, finestra: 10, vecchio: 1 }).vecchio, true)
+})
+
+// ---------- the Claude account of each chat, from the same transcripts ----------
+
+const ORG = (n: number) => `0a000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const PERSONA = (n: number) => `0b000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const diChi = (sessione: string, org: number, persona = org) => JSON.stringify({ type: 'session-owner', sessionId: sessione, accountUuid: PERSONA(persona), organizationUuid: ORG(org) })
+const account = (n: number, email: string, altro: any = {}) => ({ id: `acc-${n}`, email, organizationUuid: ORG(n), organizationName: `Org ${n}`, authMethod: 'oauth', home: '/home/demo/secret-home', ...altro })
+const ELENCO = 'account list --agent claude'
+/** The transcripts of four sessions and the account list: Atlas's Home is on the first account, its other chat on the second. */
+function conConti(f: Finte, accounts: any[] = [account(1, 'demo.one@example.com'), account(2, 'demo.two@example.org')]) {
+  f.cli[ELENCO] = { accounts, activeAccountId: 'acc-2', systemDefaultEmail: null, systemDefaultOrganizationUuid: null }
+  for (const w of f.cli['worktree ps --limit 300'].worktrees) for (const g of w.agents) if (g.orcaSessionId === CHATS.pricing) g.conversationName = 'Pricing page copy'
+  const file: Record<string, { testo: string; modificato: number }> = Object.fromEntries([[1, 1], [2, 2], [4, 9], [6, 1]].map(([n, org]) => [S(n), { testo: [conUso('claude-opus-5-5', 1000), diChi(S(n), org)].join('\n'), modificato: 1 }]))
+  return { file, letti: trascrizioni(f, file) }
+}
+const quante = (f: Finte) => f.lanci.filter((c) => c.startsWith('account')).length
+
+test('the owner of a session is the last session-owner line of that session; one that cannot be read hides the older ones', () => {
+  const uno = { org: ORG(1), persona: PERSONA(1) }
+  assert.deepEqual(titolareDalFondo([diChi(S(1), 2), diChi(S(1), 1), risposta('claude-opus-5-5')].join('\n'), S(1)), uno)
+  // Another session's line, a cut line and the same words inside a message do not count.
+  assert.deepEqual(titolareDalFondo([diChi(S(1), 1), diChi(S(2), 2), JSON.stringify({ type: 'user', message: { content: diChi(S(1), 3) } }), diChi(S(1), 2).slice(0, 60)].join('\n'), S(1)), uno)
+  assert.equal(titolareDalFondo([diChi(S(1), 1), JSON.stringify({ type: 'session-owner', sessionId: S(1), organizationUuid: 'x' })].join('\n'), S(1)), null)
+  assert.equal(titolareDalFondo(risposta('claude-opus-5-5'), S(1)), undefined)
+})
+
+test('of the account list only organization, name and email are kept, and every short label is different', () => {
+  const conti = normaConti({ accounts: [account(1, 'demo@example.com', { usage: { left: 5 } }), account(2, 'other@example.com')], systemDefaultEmail: 'DEMO@example.com', systemDefaultOrganizationUuid: ORG(1), codex: { accounts: [{ email: 'codex@example.com' }] } })
+  assert.deepEqual(conti, [{ org: ORG(1), email: 'demo@example.com', nome: 'Org 1', etichetta: 'demo' }, { org: ORG(2), email: 'other@example.com', nome: 'Org 2', etichetta: 'other' }])
+  const etichette = (...a: any[]) => normaConti({ claude: { accounts: a } }).map((c) => c.etichetta)
+  assert.deepEqual(etichette(account(1, 'demo@example.com'), account(2, 'demo@sample.org'), account(3, 'x@sample.org')), ['demo · example', 'demo · sample', 'x'])
+  // The same email in two organizations, then with names that do not help. A name with the email in it is never a label.
+  assert.deepEqual(etichette(account(1, 'demo@example.com'), account(2, 'demo@example.com')), ['demo · Org 1', 'demo · Org 2'])
+  assert.deepEqual(etichette(account(1, 'demo@example.com', { organizationName: "demo@example.com's Organization" }), account(2, 'demo@example.com', { organizationName: '' })), ['demo · example', 'demo · example 2'])
+  const lunghe = etichette(account(1, 'a-very-long-invented-name-one@example.com'), account(2, 'a-very-long-invented-name-two@example.com'))
+  assert.equal(new Set(lunghe).size, 2)
+  assert.ok(lunghe.every((t) => t.length <= 40 && !t.includes('@')))
+  // Without an organization or an email it is not an account to match; without a list it is not an answer.
+  assert.deepEqual(etichette({ email: 'demo@example.com' }, { organizationUuid: ORG(1) }), [])
+  assert.throws(() => normaConti({ claude: {} }))
+})
+
+test('the account is off until turned on: no account list, no history, no transcript, no field', async () => {
+  const f = finte(), { letti } = conConti(f)
+  const { host, worker } = await monta(f, { [CHIAVE_AGENTI]: { conto: 'yes' } }, { 'agent.listSessions': demoSessioni(NOW) })
+  const elenco = await aperta(f, worker), q = await avanti(f, worker)
+  assert.equal(quante(f) + letti.length + host.callsOf('agent.listSessions').length, 0)
+  assert.equal(/"conto":|example\.(com|org)/.test(JSON.stringify([elenco, q])), false)
+  // Context use alone does not ask for the accounts either.
+  await host.bridge.call('storage.set', { key: CHIAVE_AGENTI, value: { contesto: true } })
+  const solo = await avanti(f, worker)
+  assert.ok(letti.length > 0)
+  assert.equal(quante(f), 0)
+  assert.equal(JSON.stringify([solo, await worker.request('regia.chat')]).includes('"conto":'), false)
+})
+
+test('with it on each chat has its own account, a bot the one of its Home Chat, and what is not certain says why', async () => {
+  const f = finte(), { letti } = conConti(f)
+  const { host, worker } = await monta(f, { [CHIAVE_AGENTI]: { conto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
+  const elenco = await aperta(f, worker), r = righe(elenco), q = await avanti(f, worker)
+  const uno = { nome: 'demo.one', email: 'demo.one@example.com', org: 'Org 1' }, due = { nome: 'demo.two', email: 'demo.two@example.org', org: 'Org 2' }
+  assert.deepEqual(r[CHATS.atlas].conto, uno)
+  assert.deepEqual(r[CHATS.pricing].conto, due)
+  assert.deepEqual(r[CHATS.web1].conto, uno)
+  // An organization Orca has no account for; a chat the history does not have; another program.
+  assert.deepEqual([r[CHATS.sync].conto, r[CHATS.newsletter].conto, r[CHATS.migration].conto], [{ manca: 'sconosciuto' }, { manca: 'sessione' }, { manca: 'programma' }])
+  assert.ok(Object.values(r).every((x: any) => x.conto))
+  const atlas = tuttiGliAgenti(q).find((a) => a.bot && a.nome === 'Atlas')
+  assert.deepEqual([q.bot.find((b: any) => b.nome === 'Atlas').conto, atlas.conto], [uno, uno])
+  // Context use is off: none of its fields came along.
+  assert.equal(/"(misura|ctxDa|ctxManca|trascrizioni|home)":/.test(JSON.stringify({ p: q.progetti, s: q.schede, f: q.fonti })), false)
+  // The ids, the account in use for new launches and the rest of the list stay in the worker; storage has only the tick.
+  assert.equal(/0a000000-|0b000000-|acc-\d|secret-home|d3500000-/.test(JSON.stringify([elenco, q])), false)
+  assert.equal(/example\.(com|org)/.test(JSON.stringify(host.calls)), false)
+  // Nothing changed: no second list, no second read.
+  const n = letti.length
+  await avanti(f, worker)
+  assert.deepEqual([letti.length], [n])
+
+  const V = await import('../panel/viste.js'), C = await import('../panel/chat.js')
+  const pagine: [string, string][] = [['chat', C.chat(q, NOW, { elenco })], ['panoramica', V.panoramica(q, NOW, {})], ['lista', V.ufficio(q, NOW, { lista: true })], ['mappa', V.ufficio(q, NOW, {})]]
+  for (const [nome, html] of pagine) {
+    assert.ok(html.includes('demo.one@example.com'), nome)
+    assert.equal(/undefined|NaN|\[object/.test(html), false, nome)
+    // The full email only inside an attribute, never as text.
+    assert.equal(html.replace(/<[^>]*>/g, ' ').includes('@example'), false, nome)
+  }
+  assert.ok(pagine[0][1].includes('>demo.two</span>') && pagine[0][1].includes('— not one of the accounts Orca knows'))
+  assert.ok(pagine[1][1].includes('Claude account of its Home chat: demo.one@example.com'))
+
+  // Off again: nothing of it is left in the picture.
+  await host.bridge.call('storage.set', { key: CHIAVE_AGENTI, value: {} })
+  await avanti(f, worker)
+  assert.equal(JSON.stringify([await worker.request('regia.quadro'), await worker.request('regia.chat')]).includes('"conto":'), false)
+})
+
+test('two accounts in one organization, or two people on this computer in it, are never told apart by a guess', async () => {
+  for (const caso of ['elenco', 'persone']) {
+    const f = finte(), { file } = conConti(f, caso === 'elenco' ? [account(1, 'demo.one@example.com'), account(1, 'demo.three@example.com'), account(2, 'demo.two@example.org')] : undefined)
+    if (caso === 'persone') file[S(6)].testo = diChi(S(6), 1, 7)
+    const { worker } = await monta(f, { [CHIAVE_AGENTI]: { conto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
+    const r = righe(await aperta(f, worker))
+    assert.deepEqual([r[CHATS.atlas].conto, r[CHATS.web1].conto, r[CHATS.pricing].conto.nome], [{ manca: 'condivisa' }, { manca: 'condivisa' }, 'demo.two'], caso)
+    await attivo?.deactivate()
+  }
+})
+
+test('a chat that moves to another account shows the new one at the next line that says so', async () => {
+  const f = finte(), { file } = conConti(f)
+  const { worker } = await monta(f, { [CHIAVE_AGENTI]: { conto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
+  assert.equal(righe(await aperta(f, worker))[CHATS.atlas].conto.nome, 'demo.one')
+  file[S(1)] = { testo: file[S(1)].testo + '\n' + diChi(S(1), 2), modificato: 2 }
+  assert.equal(righe(await worker.request('regia.chat'))[CHATS.atlas].conto.nome, 'demo.two')
+})
+
+test('two chats without a pane and with the same title, or two sessions for one, have no account', async () => {
+  const f = finte(), { file } = conConti(f), sessioni = demoSessioni(NOW), scheda = sessioni.sessions[0].workspaceId
+  // Closed chats of Atlas: "Icon set" has one session, "Sprint notes" two; "Status page" shares its title with another chat.
+  sessioni.sessions.push(...[[11, 'Icon set'], [12, 'Sprint notes'], [13, 'Sprint notes'], [14, 'Status page']].map(([n, title]) => ({ ...sessioni.sessions[1], sessionId: S(n as number), title: title as string, workspaceId: scheda })))
+  for (const n of [11, 12, 13, 14]) file[S(n)] = { testo: diChi(S(n), 1), modificato: 1 }
+  const tutte = f.cli[`bot chats --all --bot ${BOTS.atlas.id}`].chats
+  tutte.find((c: any) => c.title === 'Old onboarding').title = 'Status page'
+  const { worker } = await monta(f, { [CHIAVE_AGENTI]: { conto: true } }, { 'agent.listSessions': sessioni })
+  const elenco = await aperta(f, worker), chiuse = elenco.bot.find((b: any) => b.nome === 'Atlas').chiuse
+  const di = (t: string) => chiuse.filter((c: any) => c.titolo === t).map((c: any) => c.conto.nome ?? c.conto.manca)
+  assert.deepEqual([di('Icon set'), di('Sprint notes'), di('Status page')], [['demo.one'], ['ambigua'], ['ambigua', 'ambigua']])
+})
+
+test('an account list that does not answer gives a reason, is asked again after a minute, and its answer is not logged', async () => {
+  const f = finte()
+  conConti(f)
+  f.rifiuta.add('account list')
+  const { host, worker } = await monta(f, { [CHIAVE_AGENTI]: { conto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
+  assert.deepEqual(righe(await aperta(f, worker))[CHATS.atlas].conto, { manca: 'elenco' })
+  const prima = quante(f)
+  await worker.request('regia.chat')
+  assert.equal(quante(f), prima)
+  f.rifiuta.clear()
+  f.ora.adesso += 61_000
+  assert.equal(righe(await worker.request('regia.chat'))[CHATS.atlas].conto.nome, 'demo.one')
+  assert.equal(JSON.stringify(host.calls).includes('example.com'), false)
+  // And only this one command about accounts exists: nothing that selects, adds or removes one.
+  assert.deepEqual(Object.values(COMANDI).filter((c) => (c as readonly string[])[0] === 'account').map((c) => c.join(' ')), [ELENCO])
+  assert.throws(() => argomentiDi('conti', undefined, '--all'))
+})
+
+test('a chat on a paired server has a dash with that reason, and nothing of it is looked up here', () => {
+  const g = { orcaSessionId: 's1', paneKey: 'p1', agentType: 'claude', state: 'done', conversationName: 'Home' }
+  for (const server of [{ on: 'hub', name: 'Hub' }, { name: 'A server Orca gives no name to ask it by' }]) {
+    const bot = { id: BOTS.atlas.id, name: 'Atlas', agent: 'claude', server }
+    const chiesti: any[] = []
+    const grezza: any = { bots: [bot], perBot: { [bot.id]: { chat: { chats: [{ id: 's1', title: 'Home', home: true }, { id: 's2', title: 'Other' }] } } }, schede: [{ worktreeId: 'w', path: '/srv/demo', repo: 'api', displayName: 'main', _server: 'hub', agents: [{ ...g, orcaSessionId: 's9' }] }], operai: [] }
+    const { conto, sessioni } = contiDelle({ schede: grezza.schede, righe: [{ id: S(1), agente: 'claude', titolo: 'Home', scheda: 'w', quando: NOW, gira: true, token: 1 }], idDi: (w) => (chiesti.push(w), ['w']), chat: new Map(), trascrizioni: new Map(), conti: [], aperto: true })
+    const elenco = componiChat(grezza, { adesso: NOW, casa: HOME, conto }), tutte = [...elenco.bot, ...elenco.progetti].flatMap((x) => x.aperte)
+    assert.equal(tutte.length, 3)
+    assert.deepEqual(tutte.map((r) => r.conto), [{ manca: 'server' }, { manca: 'server' }, { manca: 'server' }])
+    assert.deepEqual([sessioni.size, chiesti.length], [0, 0])
+  }
 })
 
 // ---------- closing the terminal of an agent ----------

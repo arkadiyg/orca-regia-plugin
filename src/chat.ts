@@ -4,7 +4,8 @@
 // Le regole dello stato (la prima che vale), i gruppi e le chat chiuse di recente vengono da Mission Control 0.2.0 di
 // Junior Sartori (licenza MIT, in NOTICE.md), riscritte sui dati della Regia.
 import { botUnici, corto, leggiAgente, ms, nomeAgente, serverDi, type CliGrezza } from './norma'
-import type { BotConChat, ElencoChat, PercheChat, ProgettoConChat, RigaChat, StatoChat } from './protocol'
+import type { DiChi } from './conti'
+import type { BotConChat, Conto, ElencoChat, PercheChat, ProgettoConChat, RigaChat, StatoChat } from './protocol'
 
 type Grezzo = any
 
@@ -87,8 +88,9 @@ type Pannello = { g: Grezzo; w: Grezzo; server: string }
  * L'elenco della vista Chats. `nomi`: il nome con cui il quadro chiama ogni bot, per id. `legami`: chi ha avviato quale
  * consegna, per id della consegna (solo quelli già arrivati: finché mancano, un worker non conta per la chat che l'ha avviato).
  * `dettagli`: i campi in più, se ne è acceso uno; mai per una chat di un server abbinato, che la cronologia di qui non ha.
+ * `conto`: l'account di ogni chat, o perché non si sa (src/conti.ts); assente finché la preferenza è spenta.
  */
-export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa: string; nomi?: Map<string, string>; legami?: Record<string, LegameWorker>; anteprime?: boolean; dettagli?: Dettagli }): ElencoChat {
+export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa: string; nomi?: Map<string, string>; legami?: Record<string, LegameWorker>; anteprime?: boolean; dettagli?: Dettagli; conto?: (d: DiChi) => Conto }): ElencoChat {
   const { adesso, casa } = x
   const legami = x.legami ?? {}
   const bots = botUnici(grezza?.bots ?? [])
@@ -159,6 +161,8 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
     return testo ? { anteprima: testo } : {}
   }
 
+  const conto = (d: DiChi): { conto?: Conto } => (x.conto ? { conto: x.conto(d) } : {})
+
   const bot: BotConChat[] = bots.map((b) => {
     const id = String(b.id), dati = grezza?.perBot[id] ?? {}
     const chats: Grezzo[] = (dati.chat?.chats ?? []).filter((c: Grezzo) => c?.id)
@@ -196,6 +200,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
         item: quanti,
         // La cronologia dà alla chat Home il suo titolo, o «Home».
         ...(server || !casaBot ? {} : x.dettagli?.({ scheda: casaBot, titoli: c.home === true ? [c.title, 'Home'] : [c.title], operaio: '' })),
+        ...conto({ chiave: sessione, g, scheda: casaBot, titoli: c.home === true ? [c.title, 'Home'] : [c.title], programma: String(b.agent ?? ''), server: Boolean(serverDi(b)) }),
         apri: apri(sessione)
       }
       // Chiusa solo se lo dice Orca: una chat senza riquadro (Orca riavviato, la sua scheda tolta) è ancora aperta, e la sua riga
@@ -209,7 +214,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
       const g = perSessione.get(sessione)?.g
       if (!g) continue
       const worker = contaWorker(sessione), quando = piuRecente(ms(g.updatedAt))
-      aperte.push({ ...comune, chiave: sessione.slice(0, 120), genere: 'chat', titolo: '', home: false, ...decidi(g, quando, worker, 0), quando, ...anteprima(g.lastAssistantMessage), agente: nomeAgente(g.agentType ?? b.agent), worker, item: 0, apri: apri(sessione) })
+      aperte.push({ ...comune, chiave: sessione.slice(0, 120), genere: 'chat', titolo: '', home: false, ...decidi(g, quando, worker, 0), quando, ...anteprima(g.lastAssistantMessage), agente: nomeAgente(g.agentType ?? b.agent), worker, item: 0, ...conto({ chiave: sessione, g, scheda: casaBot, titoli: [], programma: '', server: Boolean(serverDi(b)) }), apri: apri(sessione) })
     }
     aperte.sort(perUrgenza)
     chiuse.sort((a, z) => (z.quando ?? 0) - (a.quando ?? 0))
@@ -253,6 +258,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
       progetto: nome,
       scheda: corto(w.displayName, 80),
       ...(server ? {} : x.dettagli?.({ scheda: w, titoli: [g.conversationName, g.taskTitle], operaio: legame?.modello ?? '' })),
+      ...conto({ chiave: chiaveAgente(g) || `a${i}`, g, scheda: w, titoli: [], programma: '', server: Boolean(server) }),
       ...(chiaveChiudibile(g) && inUnTerminale(g, w) ? { chiudibile: true as const } : {}),
       ...(server ? { server } : {}),
       apri: { percorso: corto(w.path, 300, server ? '' : casa) || null, terminale: typeof g.address === 'string' ? g.address : null, ...(server ? { server } : {}) }

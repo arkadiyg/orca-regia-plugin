@@ -24,6 +24,7 @@
 // I server Orca abbinati sono spenti finché non si accendono dal menu «Paired servers» del pannello. Accesi, lo stesso
 // elenco di comandi va anche a loro (`--environment <nome>`): quello che riguarda un bot, letture e scelte, va al
 // computer dove quel bot vive, o non parte.
+import { normaConti, type ContoNoto } from './conti'
 import { EDIZIONE } from './edizione'
 import { execFile } from 'node:child_process'
 import { constants, watch } from 'node:fs'
@@ -63,6 +64,9 @@ export const COMANDI = {
   chiudi: ['terminal', 'close', '--terminal', '{terminale}'],
   // Un item della coda letto un attimo prima di mandare una scelta: la domanda è ancora quella? `{item}` è il suo numero.
   item1: ['bot', 'item', 'show', '{item}'],
+  // Gli account di Claude che Orca conosce, per dire su quale gira una chat: solo con «show Claude account» acceso e un
+  // pannello aperto. Mai `account select`, `add` o `rm`.
+  conti: ['account', 'list', '--agent', 'claude'],
   // I soli comandi che scrivono: una scelta della coda, al bot scelto nel menu «Send choices to»
   // (`{bot}`), come messaggio di stato. `scelta` va nella chat dell'item `{item}`, quando l'item è di quel
   // bot; `sceltaChat` nella sua chat Home, quando l'item è di un altro bot (con la coda di tutti i bot).
@@ -1030,6 +1034,15 @@ export async function apriChatDi(dip: Dipendenze, percorsoOrca: string, mem: Mem
   } catch (x) {
     if (server && fermatoDallaScadenza(x)) mem.muti[server] = dip.adesso()
     return false
+  }
+}
+
+/** Gli account di Claude che Orca conosce qui (src/conti.ts tiene solo organizzazione, nome ed email). Null: non ha risposto; l'errore non si riporta, può contenere la risposta. */
+export async function leggiConti(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli): Promise<ContoNoto[] | null> {
+  try {
+    return normaConti(await chiama(dip, [eseguibileBuono(dip, percorsoOrca, mem)], argomentiDi('conti')))
+  } catch {
+    return null
   }
 }
 

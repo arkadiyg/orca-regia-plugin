@@ -15,12 +15,12 @@ export function usa(attrezzi) {
 }
 const ALTRO = EDIZIONE.contesto || {}
 
-// ---------- la preferenza, spenta in partenza (la sezione «agents» del riquadro «[ prefs ]») ----------
-/** La chiave nello storage del plugin: la scrive il pannello, e il worker legge la cronologia e le trascrizioni solo se è accesa (src/campi.ts). */
+// ---------- le preferenze, spente in partenza (la sezione «agents» del riquadro «[ prefs ]») ----------
+/** La chiave nello storage del plugin: la scrive il pannello, e il worker legge la cronologia e le trascrizioni solo se una è accesa (src/campi.ts). */
 export const CHIAVE_AGENTI = 'agenti.campi'
-export const campiAgentiDa = (x) => ({ contesto: x?.contesto === true })
+export const campiAgentiDa = (x) => ({ contesto: x?.contesto === true, conto: x?.conto === true })
 export const sezioneAgenti = ({ storage, cambiate }) =>
-  sezioneSpunte({ storage, cambiate, id: 'agenti', chiave: CHIAVE_AGENTI, da: campiAgentiDa, titolo: () => T.contesto.prefsHead, voci: () => ({ contesto: T.contesto.prefShow }), note: () => [T.contesto.prefWhere] })
+  sezioneSpunte({ storage, cambiate, id: 'agenti', chiave: CHIAVE_AGENTI, da: campiAgentiDa, titolo: () => T.contesto.prefsHead, voci: () => ({ contesto: T.contesto.prefShow, conto: T.conto.prefShow }), note: () => [T.contesto.prefWhere, T.conto.prefWhere] })
 
 /** Quanto contesto ha usato una sessione, in percento (anche con la virgola). Null: il dato non c'è, e non si inventa. */
 export const pctContesto = (a) => {

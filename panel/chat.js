@@ -3,6 +3,7 @@
 // alla pagina. Un clic su una riga apre quella chat in Orca. «close», solo per un agente in un terminale, chiede conferma
 // nella riga stessa: il comando parte dal secondo clic, con la conferma che il worker ha dato al primo (regia.js).
 import { etichettaModello } from './models.js'
+import { contoHtml } from './conti.js'
 import { sezioneSpunte } from './prefs.js'
 import { T } from './testi.js'
 import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, nomeBreve, plurale, ritratto, segno, suaDi, suServer } from './viste.js'
@@ -54,7 +55,7 @@ function riga(r, ora, vista) {
   const sotto = [perche(r), r.modello ? etichettaModello(r) : r.agente, r.token ? T.chat.tokens(tokenCorti(r.token)) : '', r.via ? T.chat.via(r.via) : '', r.genere === 'agente' && r.scheda !== r.titolo ? r.scheda : ''].filter(Boolean)
   return `<li class="ch-r c-${k}"><button type="button" class="ch-apri" data-chat-r="${e(r.stato)}" data-k="chat:${e(r.chiave)}"${azApri(r.apri)} title="${e(r.genere === 'chat' ? T.chat.openChat : T.openInOrca)}">
     <span class="ch-t">${segno(k)}${r.genere === 'agente' ? suServer(r) : ''}<b class="taglia">${e(titoloDi(r))}</b><span class="ch-q">${r.quando ? fa(r.quando, ora) : ''}</span></span>
-    <span class="ch-p"><span class="ch-s">${T.chat.stati[r.stato]}</span>${sotto.map((t) => ` · ${e(t)}`).join('')}</span>
+    <span class="ch-p"><span class="ch-s">${T.chat.stati[r.stato]}</span>${sotto.map((t) => ` · ${e(t)}`).join('')}${r.conto && r.conto.manca !== 'programma' ? ` · ${r.conto.manca ? `${e(T.conto.label)} ` : ''}${contoHtml(r.conto)}` : ''}</span>
     ${r.anteprima ? `<span class="ch-a">${e(r.anteprima)}</span>` : ''}</button>${tastoChiudi}${conferma}</li>`
 }
 

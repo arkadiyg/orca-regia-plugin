@@ -622,6 +622,28 @@ const TESTI = {
     how: (q) => 'Bots and agents together, fullest context window first. The bar is the context used out of the model window, with two fixed marks at 60% and 80%; the last column is what the session is doing and for how long. ' + (q?.fonti.trascrizioni ? 'The tokens are those of the last reply in Claude Code’s own transcript, and the window is the one its documentation gives for that model; for a session the optional state file covers, both come from there. Claude Code may compact a chat well before its window is full. A session' : 'Both numbers come from the optional state file, as whoever writes it measured them: a session') + ' without them is listed at the bottom with a dash, never with a made-up number. A bot’s number is the one of its Home chat, the session named “Home”; its other chats have a row of their own, named after them, and without a Home session the bot has no number. Clicking a row opens that chat or terminal.'
   },
 
+  // The Claude account of each chat (conti.js), with «show Claude account» on.
+  conto: {
+    label: 'account',
+    is: (who) => `Claude account: ${who}`,
+    ofHome: (who) => `Claude account of its Home chat: ${who}`,
+    why: {
+      server: 'on a paired server',
+      cronologia: 'Orca’s session history does not answer',
+      sessione: 'no session in Orca’s history matches it',
+      ambigua: 'more than one session matches it',
+      trascrizione: 'its transcript was not found',
+      titolare: 'its transcript does not say',
+      sconosciuto: 'not one of the accounts Orca knows',
+      condivisa: 'more than one account in that organization',
+      elenco: 'Orca’s account list does not answer',
+      attesa: 'not read yet',
+      home: 'no Home chat'
+    },
+    prefShow: 'show Claude account',
+    prefWhere: 'Off at first. While a panel is open, it reads which organization each Claude Code transcript names last and finds its account in “orca account list”. The full email is only in the tooltip.'
+  },
+
   // Teams and the hierarchy builder (gerarchia.js), and the tree of the diagram when there is more than one team.
   gerarchia: {
     nTeam: ['team', 'teams'],

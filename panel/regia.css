@@ -286,6 +286,7 @@ h2 small.num { margin-left: auto; color: var(--testo); font-weight: 600; font-si
 .stat .ctx .barra-v { flex: 1; min-width: 24px; align-self: center; }
 .stat .ctx.vuota .k { flex: 1; }
 .stat .ctx.vuota .k::after { display: block; }
+.stat .di-conto .k { min-width: 0; }
 .seg { color: var(--spento); letter-spacing: 1px; }
 .seg b { color: var(--menta); font-weight: 400; }
 .conto { color: var(--menta); }
@@ -660,6 +661,8 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .carta.ferma .stat .r:not(.ctx)::before { content: "·"; color: var(--spento); width: var(--sep); text-align: center; flex: none; }
 .carta.ferma .stat .ctx, .carta.ferma .stat .mancanti { padding-left: var(--sep); }
 .carta.ferma .stat .v { color: var(--tenue); }
+.carta.ferma .stat .senza-conto .k { display: inline; flex: none; margin-right: 6px; }
+.carta.ferma .stat .senza-conto .k::after { display: none; }
 .carta.ferma .stat .cache .v::before { content: "cache "; }
 .carta.ferma .stat .sub .v::before { content: "↳ sub "; }
 .carta.ferma .stat .ctx { order: 9; flex: 1 0 100%; gap: 8px; margin-top: 2px; }

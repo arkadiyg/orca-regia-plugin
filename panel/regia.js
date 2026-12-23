@@ -1101,8 +1101,8 @@ const sezModelli = await sezioneModelli({ storage: api.storage, cambiate: (p, da
 prefModelli = sezModelli.pref
 // La sezione «chats view»: i campi in più delle righe li legge il worker, quindi a scelta salvata si richiedono le righe.
 const sezChat = await CHAT.sezioneChat({ storage: api.storage, cambiate: (daFuori) => { void caricaChat(); if (daFuori) prefs?.ridisegna() } })
-// La sezione «agents»: anche questi li legge il worker, che appena la scelta è salvata rifà il quadro.
-const sezAgenti = await sezioneAgenti({ storage: api.storage, cambiate: (daFuori) => { if (daFuori) prefs?.ridisegna() } })
+// La sezione «agents»: anche questi li legge il worker, che appena la scelta è salvata rifà il quadro; l'account sta anche sulle righe delle chat.
+const sezAgenti = await sezioneAgenti({ storage: api.storage, cambiate: (daFuori) => { void caricaChat(); if (daFuori) prefs?.ridisegna() } })
 // La sezione «colors»: il template si vede subito (scegli lo mette su <html> prima di salvarlo), quindi il riquadro si
 // ridisegna col radio nuovo; se il salvataggio non riesce torna quello di prima, il riquadro si rimette a posto e lo
 // si dice.

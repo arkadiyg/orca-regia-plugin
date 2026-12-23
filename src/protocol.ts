@@ -18,7 +18,17 @@ export type AgenteScheda = {
   misura?: Misura
   /** È la Home Chat del suo bot, come dice `bot chats`. Solo insieme a `misura`. */
   home?: true
+  /** L'account di Claude su cui gira. Assente finché «show Claude account» è spento. */
+  conto?: Conto
 }
+
+/**
+ * Perché di una chat non si sa l'account (`T.conto.why`): i primi come `SenzaMisura`; la trascrizione non dice di chi è; Orca
+ * non ha un account di quell'organizzazione; ne ha più d'uno, o ci lavora più d'una persona; l'elenco degli account non arriva.
+ */
+export type SenzaConto = 'programma' | 'server' | 'cronologia' | 'sessione' | 'ambigua' | 'trascrizione' | 'titolare' | 'sconosciuto' | 'condivisa' | 'elenco' | 'attesa' | 'home'
+/** L'account di Claude di una chat: il nome corto, e per il fumetto l'email intera e il nome dell'organizzazione (vuoto: non c'è). O il motivo per cui manca. */
+export type Conto = { nome: string; email: string; org: string } | { manca: SenzaConto }
 
 /**
  * Perché di un agente non c'è il contesto (il pannello lo dice a parole, `T.contesto.why`): è un altro programma; sta su un
@@ -131,6 +141,8 @@ export type Bot = {
   /** In Orca ha un'immagine caricata che da qui non si può leggere (sta su un altro computer, o il file manca): porta le iniziali. */
   fotoManca?: true
   inPausa: boolean
+  /** L'account di Claude della sua Home Chat. Solo con «show Claude account» acceso. */
+  conto?: Conto
   /** Il tipo di agente del bot, in parole («Claude Code»). Vuoto: non si sa. */
   agente: string
   specialita: string
@@ -230,6 +242,8 @@ export type Agente = {
   ctxManca?: SenzaMisura
   /** Solo con «show context use» acceso, e solo sulle sessioni: è la Home del suo bot. L'avatar dell'Office non lo porta. */
   home?: true
+  /** Solo con «show Claude account» acceso. Di un bot è quello della sua Home Chat. */
+  conto?: Conto
   /** Quando scade la cache del prompt (ms). Nel passato: è fredda. Null: manca. */
   cacheScade: number | null
   ruolo: string
@@ -523,6 +537,8 @@ export type RigaChat = {
   token?: number
   /** Anche questo solo se acceso: l'inizio dell'ultima risposta o, in una chat di un bot che non ne ha, dell'ultima richiesta. */
   anteprima?: string
+  /** L'account di Claude su cui gira, o perché non si sa. Solo con «show Claude account» acceso. */
+  conto?: Conto
   /** Un agente con la sua sessione, in un terminale di questo computer: lo si può chiudere (`regia.chiudi`). Mai una chat. */
   chiudibile?: true
   apri: Bersaglio

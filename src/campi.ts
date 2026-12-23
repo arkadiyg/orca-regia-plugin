@@ -6,6 +6,7 @@
 // L'abbinamento per scheda e titolo, e il modello preso dal fondo della trascrizione, vengono da Mission Control 0.2.0 di
 // Junior Sartori (licenza MIT, in NOTICE.md).
 import { datiOrca, stessoPercorso, type Dipendenze } from './fonti'
+import { titolareDalFondo, type Titolare } from './conti'
 import { ms } from './norma'
 import type { Misura, SenzaMisura } from './protocol'
 
@@ -35,13 +36,17 @@ export function normaSessioni(risposta: any): Sessione[] {
  * quella che gira, poi la più nuova. Null: nessuna, e allora non si scrive niente.
  */
 export function sessioneDi(sessioni: Sessione[], schede: string[], titoli: unknown[]): Sessione | null {
-  const nomi = titoli.filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean)
   let migliore: Sessione | null = null
-  for (const s of sessioni) {
-    if (!schede.includes(s.scheda) || !nomi.includes(s.titolo)) continue
+  for (const s of sessioniCon(sessioni, schede, titoli)) {
     if (!migliore || Number(s.gira) > Number(migliore.gira) || (s.gira === migliore.gira && s.quando > migliore.quando)) migliore = s
   }
   return migliore
+}
+
+/** Tutte le sessioni di quella scheda con uno di quei titoli. */
+export function sessioniCon(sessioni: Sessione[], schede: string[], titoli: unknown[]): Sessione[] {
+  const nomi = titoli.filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean)
+  return sessioni.filter((s) => schede.includes(s.scheda) && nomi.includes(s.titolo))
 }
 
 /** Una sessione che non gira in un terminale, ferma da più di così quando l'agente ha cambiato stato, è una di prima con lo stesso titolo. */
@@ -90,12 +95,12 @@ const RICERCA_MS = 60_000
 const ID_SESSIONE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ID_MODELLO = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]+-]{0,79}$/
 
-// ---------- il contesto in uso ----------
+// ---------- il contesto in uso, e l'account ----------
 
-/** La chiave della preferenza «show context use» nello storage: la scrive il pannello (panel/contesto.js), il worker la legge soltanto. */
+/** La chiave delle preferenze «show context use» e «show Claude account» nello storage: la scrive il pannello (panel/contesto.js), il worker la legge soltanto. */
 export const CHIAVE_AGENTI = 'agenti.campi'
-export type CampiAgenti = { contesto: boolean }
-export const campiAgentiDa = (x: any): CampiAgenti => ({ contesto: x?.contesto === true })
+export type CampiAgenti = { contesto: boolean; conto: boolean }
+export const campiAgentiDa = (x: any): CampiAgenti => ({ contesto: x?.contesto === true, conto: x?.conto === true })
 
 /** Quanto contesto usava l'ultima risposta, e con che modello. `compattata`: dopo non c'è ancora una risposta. `nessuna`: non ce n'è. `lontana`: è più su del fondo che si legge. */
 export type Uso = { token: number; modello: string } | 'compattata' | 'nessuna' | 'lontana'
@@ -161,8 +166,8 @@ export const misuraDa = (uso: Uso): Misura => (typeof uso === 'string' ? { manca
 
 // ---------- la lettura ----------
 
-/** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata, com'era l'ultima volta e cosa diceva. */
-export type Trascrizione = { radice: string; percorso: string; cercata: number; modificato: number; byte: number; modello: string; uso: Uso }
+/** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata, com'era l'ultima volta e cosa diceva. `titolare`: di chi è (src/conti.ts); undefined finché non lo si chiede, null se non lo dice. */
+export type Trascrizione = { radice: string; percorso: string; cercata: number; modificato: number; byte: number; modello: string; uso: Uso; titolare?: Titolare | null }
 export type MemoriaTrascrizioni = { sessioni: Map<string, Trascrizione>; radici: { quando: number; elenco: string[] } | null }
 export const memoriaTrascrizioni = (): MemoriaTrascrizioni => ({ sessioni: new Map(), radici: null })
 
@@ -208,8 +213,8 @@ async function comE(dip: Dipendenze, radice: string, percorso: string): Promise<
   return { modificato, byte }
 }
 
-/** Quello che dice la trascrizione di una sessione di Claude Code. Un file che non è cambiato non si rilegge. Non lancia mai errori: null se non c'è o non si può leggere. */
-export async function leggiTrascrizione(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string): Promise<Trascrizione | null> {
+/** Quello che dice la trascrizione di una sessione di Claude Code; di chi è, solo con `conTitolare`. Un file che non è cambiato non si rilegge. Non lancia mai errori: null se non c'è o non si può leggere. */
+export async function leggiTrascrizione(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare = false): Promise<Trascrizione | null> {
   if (!ID_SESSIONE.test(sessione)) return null
   let sua = mem.sessioni.get(sessione)
   if (!sua?.percorso) {
@@ -232,13 +237,17 @@ export async function leggiTrascrizione(dip: Dipendenze, mem: MemoriaTrascrizion
   }
   try {
     const { modificato, byte } = await comE(dip, sua.radice, sua.percorso)
-    if (modificato !== sua.modificato || byte !== sua.byte) {
-      const letto = dalFondo(await dip.leggiFondo(sua.percorso, FONDO_BYTE))
+    if (modificato !== sua.modificato || byte !== sua.byte || (conTitolare && sua.titolare === undefined)) {
+      const testo = await dip.leggiFondo(sua.percorso, FONDO_BYTE), letto = dalFondo(testo)
       // Un turno lungo può riempire il fondo di soli risultati. Il modello di prima vale ancora; il contesto solo se tra una
       // lettura e l'altra non è rimasto un pezzo non letto, dove può esserci stata una compattazione.
       const diSeguito = sua.byte > 0 && byte >= sua.byte && byte - sua.byte <= FONDO_BYTE / 2
       sua.uso = letto.uso ?? (diSeguito ? sua.uso : byte <= FONDO_BYTE ? 'nessuna' : 'lontana')
       sua.modello = letto.modello || sua.modello
+      if (conTitolare) {
+        const titolare = titolareDalFondo(testo, sessione)
+        sua.titolare = titolare !== undefined ? titolare : ((diSeguito && sua.titolare) || null)
+      } else delete sua.titolare
       sua.modificato = modificato
       sua.byte = byte
     }

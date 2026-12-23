@@ -5,7 +5,7 @@
 // messaggio o di un prompt.
 import { EDIZIONE } from './edizione'
 import { NOME, opzioniPredefinite, type Opzioni } from './opzioni'
-import type { Agente, AgenteScheda, AltraChat, Attesa, Bot, Coda, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, Team, Violazione, VoceCoda } from './protocol'
+import type { Agente, AgenteScheda, AltraChat, Attesa, Bot, Coda, Conto, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, Team, Violazione, VoceCoda } from './protocol'
 
 type Grezzo = any
 
@@ -1062,6 +1062,8 @@ export function normaMotore(stato: Grezzo, bots: (string | { nome: string; casa?
 /** Modello, sforzo, contesto e cache li sa solo il Motore: senza di lui mancano, e si dice. */
 const SENZA_MOTORE = { inSfondo: false, modello: '', sforzo: '', contesto: null, finestra: null, contestoPct: null, cacheScade: null } as const
 
+/** L'account di un agente, come lo porta la sua scheda. Niente finché la preferenza è spenta. */
+const contoDi = (g: AgenteScheda): { conto?: Conto } => (g.conto ? { conto: g.conto } : {})
 /** Il contesto di un agente dalla sua trascrizione, nei campi dell'Office. Niente, nemmeno un campo, finché la preferenza è spenta. */
 function misuraDi(g: AgenteScheda): Partial<Agente> {
   const m = g.misura
@@ -1072,12 +1074,12 @@ function misuraDi(g: AgenteScheda): Partial<Agente> {
 }
 
 /**
- * Il contesto dalle trascrizioni per chi viene dal file di stato. Il file vince: chi il contesto ce l'ha non si tocca. Gli
- * altri si ritrovano tra gli agenti della CLI dal terminale; chi non ne ha uno, dalla cartella e dal nome della chat, se è
- * uno solo. Senza la preferenza nessun agente ha una misura, e qui non cambia niente.
+ * Il contesto (`contesto`) e l'account (`conto`) dalle trascrizioni per chi viene dal file di stato. Il file vince: chi il
+ * contesto ce l'ha non si tocca; l'account il file non lo dice mai. Gli altri si ritrovano tra gli agenti della CLI dal terminale; chi non ne ha uno, dalla cartella e dal nome della chat, se è
+ * uno solo.
  */
-function conLeMisure(progetti: Progetto[], schede: Scheda[]): Progetto[] {
-  const vivi = schede.filter((s) => !s.server).flatMap((s) => s.agenti.filter((g) => g.misura).map((g) => ({ g, cartella: s.percorso })))
+function conLeMisure(progetti: Progetto[], schede: Scheda[], vuole: { contesto: boolean; conto: boolean }): Progetto[] {
+  const vivi = schede.filter((s) => !s.server).flatMap((s) => s.agenti.filter((g) => g.misura || g.conto).map((g) => ({ g, cartella: s.percorso })))
   const trova = (a: Agente): AgenteScheda | undefined => {
     if (a.terminale) return vivi.find((v) => v.g.terminale === a.terminale)?.g
     const nome = a.chat ?? a.nome, home = a.bot && NOME_HOME.test(nome)
@@ -1087,9 +1089,10 @@ function conLeMisure(progetti: Progetto[], schede: Scheda[]): Progetto[] {
   return progetti.map((p) => ({
     ...p,
     agenti: p.agenti.map((a) => {
-      if (a.contesto !== null || a.ctxManca || a.server) return a
-      const g = trova(a)
-      return { ...a, ...(g ? misuraDi(g) : { ctxManca: 'sessione' as const }) }
+      const ctx = vuole.contesto && a.contesto === null && !a.ctxManca && !a.server, conto = vuole.conto && !a.conto
+      if (!ctx && !conto) return a
+      const g = a.server ? undefined : trova(a)
+      return { ...a, ...(ctx ? (g ? misuraDi(g) : { ctxManca: 'sessione' as const }) : {}), ...(conto ? { conto: g?.conto ?? { manca: a.server ? ('server' as const) : ('sessione' as const) } } : {}) }
     })
   }))
 }
@@ -1121,6 +1124,7 @@ export function ufficioDaSchede(schede: Scheda[]): Progetto[] {
         // Modello e sforzo di un worker li dice anche la CLI (`orchestration worker-list` e `worker-show`).
         ...suCosaGira(g),
         ...misuraDi(g),
+        ...contoDi(g),
         ruolo: g.worker ? 'worker' : '',
         inOrca: true,
         terminale: g.terminale,
@@ -1671,6 +1675,8 @@ export type Ingressi = {
   motoreSpento?: boolean
   /** «show context use» è acceso: gli agenti delle schede portano la loro `misura`. */
   trascrizioni?: boolean
+  /** «show Claude account» è acceso: l'account della Home Chat di ogni bot, per id. Gli agenti delle schede portano il loro. */
+  contiBot?: Map<string, Conto> | null
   /** Le animazioni sono spente nelle impostazioni. */
   fermo?: boolean
   /** Le prove della sandbox, vive e appena finite. Null o assente: su questa macchina la sandbox non c'è. */
@@ -1748,7 +1754,8 @@ export function componi(x: Ingressi): Quadro {
       })
     }))
   }
-  if (cli && motore && x.trascrizioni && ufficioDa !== 'api') progetti = conLeMisure(progetti, cli.schede)
+  if (cli && motore && (x.trascrizioni || x.contiBot) && ufficioDa !== 'api') progetti = conLeMisure(progetti, cli.schede, { contesto: Boolean(x.trascrizioni), conto: Boolean(x.contiBot) })
+  if (x.contiBot) bot = bot.map((b) => ({ ...b, conto: x.contiBot!.get(b.id) ?? { manca: 'home' as const } }))
   // Gli agenti che ogni bot ha avviato: worker, agenti nei suoi spazi di lavoro, sub-agenti delle sue sessioni.
   bot = bot.map((b) => ({ ...b, ...figliDi(b, progetti, cli?.operai ?? []) }))
   const automazioni = cli?.automazioni ?? (x.api.automazioni ? normaAutomazioni(x.api.automazioni) : [])
@@ -1805,6 +1812,11 @@ export function componi(x: Ingressi): Quadro {
   const veri = new Set(bot.flatMap((b) => [liscio(b.nome), liscio(b.casa ?? '')]).filter(Boolean))
   // L'Office e i suoi conteggi: un avatar per bot. Attese, coda, figli e zone sono già fatti su tutte le sessioni.
   let ufficio = unAvatarPerBot(progetti, bot, x.adesso, motoreVivo ? motore!.aggiornato : null)
+  // Un bot è uno, con più chat: il suo account è quello della Home, come il contesto.
+  if (x.contiBot) {
+    const suoi = new Map(bot.map((b) => [b.nome.toLowerCase(), b.conto]))
+    ufficio = ufficio.map((p) => ({ ...p, agenti: p.agenti.map((a) => (a.bot ? { ...a, conto: suoi.get(a.nome.toLowerCase()) ?? { manca: 'home' as const } } : a)) }))
+  }
   const completo = EDIZIONE.completa?.(x, bot, ufficio)
   if (completo) ({ bot, progetti: ufficio } = completo)
   const agenti = ufficio.flatMap((p) => p.agenti)

@@ -18,13 +18,20 @@
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { randomUUID } from 'node:crypto'
-import { agenteVisto, apriChatDi, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type AgenteVisto, type Dipendenze, type Presa } from './fonti'
+import { agenteVisto, apriChatDi, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiConti, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type AgenteVisto, type Dipendenze, type Presa } from './fonti'
 import { abbina, campiAgentiDa, campiDa, CHIAVE_AGENTI, CHIAVE_CAMPI, leggiTrascrizione, MASSIMO_SESSIONI, memoriaTrascrizioni, misuraDa, normaSessioni, sessioneDi, SESSIONI_VALGONO_MS, type CampiAgenti, type Sessione } from './campi'
+import { contiDelle, type ContoNoto } from './conti'
 import { agenteDaChiudere, chatCheAspettano, chiaveAgente, componiChat, type Dettagli } from './chat'
 import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
-import type { AnteprimaRegole, Bersaglio, BotScelte, EsitoRegola, ElencoChat, EsitoScelta, Gerarchia, LinguaScelta, Misura, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
+import type { AnteprimaRegole, Bersaglio, BotScelte, Conto, EsitoRegola, ElencoChat, EsitoScelta, Gerarchia, LinguaScelta, Misura, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
+
+/** Per quanto vale l'elenco degli account, e dopo quanto si richiede se non è arrivato o se manca quello di una chat. */
+const CONTI_VALGONO_MS = 5 * 60_000
+const CONTI_RIPROVA_MS = 60_000
+/** Chi dà l'account di una riga delle chat. */
+type FonteConto = ReturnType<typeof contiDelle>['conto']
 
 /** L'id della voce nella barra di stato e quello del comando, come nel manifest. */
 const VOCE = EDIZIONE.voce ?? 'status'
@@ -327,7 +334,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     await conMisure(adesso)
     const automazioni = cli.parte ? null : ((await EDIZIONE.automazioni?.(orca)) ?? null)
 
-    const nuovo = componi({ ...inPiu, adesso, cli, trascrizioni: campiAgenti.contesto, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale) })
+    const nuovo = componi({ ...inPiu, adesso, cli, trascrizioni: campiAgenti.contesto, contiBot, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale) })
     await segnaRegole(nuovo, adesso)
     if (!EDIZIONE.scelteAllaCoda) nuovo.invioScelte = destinoScelte(nuovo.bot, await caricaBotScelte())
     if (server) nuovo.serverScelto = server
@@ -356,8 +363,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   }
 
   /** Le righe della vista «Chats», dai dati che ci sono già: non legge niente. */
-  const elencoChat = (q: Quadro, anteprime = false, dettagli?: Dettagli): ElencoChat =>
-    componiChat(memoria.grezza, { adesso: dip.adesso(), casa: dip.casa, nomi: new Map(q.bot.map((b) => [b.id, b.nome])), legami: legamiNoti(memoria), anteprime, dettagli })
+  const elencoChat = (q: Quadro, anteprime = false, dettagli?: Dettagli, conto?: FonteConto): ElencoChat =>
+    componiChat(memoria.grezza, { conto, adesso: dip.adesso(), casa: dip.casa, nomi: new Map(q.bot.map((b) => [b.id, b.nome])), legami: legamiNoti(memoria), anteprime, dettagli })
 
   // La cronologia di Orca e quello che si è già letto delle trascrizioni (campi.ts): per la vista «Chats» e per il contesto.
   let sessioni: { quando: number; righe: Sessione[]; ok: boolean } | null = null
@@ -378,64 +385,118 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       .finally(() => (sessioniInArrivo = null))
     return sessioniInArrivo
   }
+  // Gli account di Claude che Orca conosce, solo in memoria e solo finché la preferenza è accesa. `righe` null: non è arrivato.
+  let conti: { quando: number; righe: ContoNoto[] | null } | null = null
+  let contiInArrivo: Promise<void> | null = null
+  // Si è vista una chat di un account che non è nell'elenco: può essere nuovo, e l'elenco si richiede prima.
+  let contoNuovo = false
+  /** Rilegge l'elenco degli account quando è ora. Uno che non arriva lascia quello di prima; nel log niente di quello che dice. */
+  async function leggiGliAccount(): Promise<void> {
+    if (conti && dip.adesso() - conti.quando < (conti.righe && !contoNuovo ? CONTI_VALGONO_MS : CONTI_RIPROVA_MS)) return
+    contiInArrivo ??= leggiImpostazioni()
+      .then((imp) => leggiConti(dip, imp.orca, memoria))
+      .then((righe) => {
+        if (!righe) orca.log('account list did not answer')
+        conti = { quando: dip.adesso(), righe: righe ?? conti?.righe ?? null }
+      })
+      .finally(() => (contiInArrivo = null))
+    return contiInArrivo
+  }
+  /** Chi dà l'account di ogni riga delle chat, da quello che si è letto finora. */
+  const fonteConti = (aperto: boolean) =>
+    contiDelle({ schede: memoria.grezza?.schede ?? [], righe: sessioni ? (sessioni.ok ? sessioni.righe : null) : 'attesa', idDi: idDiScheda, chat: chatDeiBot(), trascrizioni: trascrizioni.sessioni, conti: conti ? (conti.righe ?? 'elenco') : 'attesa', aperto })
+  /** Le chat dei bot, per id: il titolo, e se è la Home. */
+  function chatDeiBot(): Map<string, { titolo: unknown; home: boolean }> {
+    const chat = new Map<string, { titolo: unknown; home: boolean }>()
+    for (const d of Object.values(memoria.grezza?.perBot ?? {})) for (const c of d.chat?.chats ?? []) if (c?.id) chat.set(String(c.id), { titolo: c.title, home: c.home === true })
+    return chat
+  }
   /** Orca chiama una scheda con l'id di `worktree ps` o con quello del suo elenco: vanno bene tutti e due. */
   const idDiScheda = (w: any): string[] => {
     const suo = w?.path ? schedaPer(schedeApi.filter((s) => !s.host?.startsWith('runtime:')), String(w.path), dip.casa)?.id : undefined
     return [String(w?.worktreeId ?? ''), suo ?? ''].filter(Boolean)
   }
 
-  // I dati in più degli agenti, spenti in partenza: la preferenza, com'era all'ultimo giro.
+  // I dati in più degli agenti, spenti in partenza: la preferenza, com'era all'ultimo giro, e l'account della Home di ogni bot.
   let campiAgenti: CampiAgenti = campiAgentiDa(null)
+  let contiBot: Map<string, Conto> | null = null
   /**
-   * Mette nelle schede della CLI il contesto di ogni agente (`misura`). Con la preferenza spenta non fa niente. Accesa, legge
-   * la cronologia e il fondo delle trascrizioni cambiate, solo se un pannello è aperto: se no vale quello che si sapeva.
+   * Mette nelle schede della CLI il contesto (`misura`) e l'account (`conto`) di ogni agente, quelli accesi. Con le preferenze
+   * spente non fa niente. Se no legge la cronologia, l'elenco degli account e il fondo delle trascrizioni cambiate, solo se un
+   * pannello è aperto: se no vale quello che si sapeva.
    */
   async function conMisure(adesso: number): Promise<void> {
     campiAgenti = campiAgentiDa(await orca.storage.get(CHIAVE_AGENTI).catch(() => null))
+    contiBot = null
+    if (!campiAgenti.conto) dimenticaConti()
     const parte = cli.parte
     if (!parte) return
-    if (!campiAgenti.contesto) {
-      if (parte.schede.some((s) => s.agenti.some((g) => g.misura))) cli = { ...cli, parte: { ...parte, schede: parte.schede.map((s) => ({ ...s, agenti: s.agenti.map(({ misura: _, home: __, ...g }) => g) })) } }
+    const pulite = parte.schede.some((s) => s.agenti.some((g) => g.misura || g.conto)) ? parte.schede.map((s) => ({ ...s, agenti: s.agenti.map(({ misura: _, home: __, conto: ___, ...g }) => g) })) : parte.schede
+    if (!campiAgenti.contesto && !campiAgenti.conto) {
+      if (pulite !== parte.schede) cli = { ...cli, parte: { ...parte, schede: pulite } }
       return
     }
     const aperto = adesso - ultimoPannello < PANNELLO_VIVO_MS
-    if (aperto) await cronologia()
-    const chat = new Map<string, { titolo: unknown; home: boolean }>()
-    for (const d of Object.values(memoria.grezza?.perBot ?? {})) for (const c of d.chat?.chats ?? []) if (c?.id) chat.set(String(c.id), { titolo: c.title, home: c.home === true })
+    if (aperto) await Promise.all([cronologia(), campiAgenti.conto && leggiGliAccount()])
+    const chat = chatDeiBot()
     const esiti = abbina(schedeGrezze, sessioni?.ok ? sessioni.righe : null, idDiScheda, chat)
-    if (aperto) await Promise.all([...esiti.values()].map((x) => 'sessione' in x && leggiTrascrizione(dip, trascrizioni, x.sessione)))
+    const daiConti = campiAgenti.conto ? fonteConti(aperto) : null
+    /** Le righe di tutte le chat servono due volte: per sapere quali trascrizioni leggere, poi per l'account della Home. */
+    const righeChat = () => componiChat(memoria.grezza, { adesso, casa: dip.casa, legami: legamiNoti(memoria), conto: daiConti!.conto }).bot
+    if (daiConti) righeChat()
+    if (aperto) {
+      const servono = new Set([...[...esiti.values()].flatMap((x) => ('sessione' in x ? [x.sessione] : [])), ...(daiConti?.sessioni ?? [])])
+      await Promise.all([...servono].map((id) => leggiTrascrizione(dip, trascrizioni, id, campiAgenti.conto)))
+    }
     const misura = (g: any): Misura => {
       const x = esiti.get(g) ?? { manca: 'sessione' as const }
       if ('manca' in x) return { manca: !sessioni && x.manca === 'cronologia' ? 'attesa' : x.manca }
       const t = trascrizioni.sessioni.get(x.sessione)
       return !t ? { manca: aperto ? 'trascrizione' : 'attesa' } : t.percorso ? misuraDa(t.uso) : { manca: 'trascrizione' }
     }
-    const schede = parte.schede.map((s, i) => ({
+    if (daiConti) {
+      contiBot = new Map(righeChat().flatMap((b) => [...b.aperte, ...b.chiuse].flatMap((r) => (r.home && r.conto ? [[b.id, r.conto] as const] : []))))
+      contoNuovo = [...trascrizioni.sessioni.values()].some((t) => t.titolare && conti?.righe && !conti.righe.some((c) => c.org === t.titolare!.org))
+    }
+    const schede = pulite.map((s, i) => ({
       ...s,
       agenti: s.agenti.map((a, j) => {
         const g = schedeGrezze[i]?.agents?.[j]
-        return { ...a, misura: misura(g), ...(chat.get(String(g?.orcaSessionId ?? ''))?.home ? { home: true as const } : {}) }
+        return {
+          ...a,
+          ...(campiAgenti.contesto ? { misura: misura(g), ...(chat.get(String(g?.orcaSessionId ?? ''))?.home ? { home: true as const } : {}) } : {}),
+          ...(daiConti ? { conto: daiConti.conto({ chiave: '', g, titoli: [], programma: '', server: Boolean(schedeGrezze[i]?._server) }) } : {})
+        }
       })
     }))
     cli = { ...cli, parte: { ...parte, schede } }
+  }
+  /** Con la preferenza spenta non resta in memoria nessun account, né di chi è una trascrizione. */
+  function dimenticaConti(): void {
+    conti = null
+    contoNuovo = false
+    for (const t of trascrizioni.sessioni.values()) delete t.titolare
   }
   /** Le righe con i campi accesi in «[ prefs ]». Tutti spenti, com'è in partenza: non si legge niente di più. */
   async function elencoConCampi(q: Quadro): Promise<ElencoChat> {
     // La preferenza si rilegge ogni volta: così una spunta vale subito, anche dove Orca non dice che lo storage è cambiato.
     const vedi = campiDa(await orca.storage.get(CHIAVE_CAMPI).catch(() => null))
-    if (!vedi.modello && !vedi.token) return elencoChat(q, vedi.anteprima)
-    const righe = await cronologia(), chieste = new Set<string>()
+    const conAccount = campiAgentiDa(await orca.storage.get(CHIAVE_AGENTI).catch(() => null)).conto
+    if (!vedi.modello && !vedi.token && !conAccount) return elencoChat(q, vedi.anteprima)
+    const [righe] = await Promise.all([cronologia(), conAccount && leggiGliAccount()]), chieste = new Set<string>()
     const dettagli: Dettagli = ({ scheda, titoli, operaio }) => {
+      if (!vedi.modello && !vedi.token) return {}
       const s = sessioneDi(righe, idDiScheda(scheda), titoli)
-      if (s?.agente === 'claude') chieste.add(s.id)
+      if (vedi.modello && s?.agente === 'claude') chieste.add(s.id)
       const modello = (s && trascrizioni.sessioni.get(s.id)?.modello) || operaio
       return { ...(vedi.modello && modello ? { modello } : {}), ...(vedi.token && s?.token ? { token: s.token } : {}) }
     }
-    const elenco = elencoChat(q, vedi.anteprima, dettagli)
-    if (!vedi.modello) return elenco
-    // Il primo passaggio ha detto di quali sessioni serve il modello: solo quelle trascrizioni si guardano.
-    await Promise.all([...chieste].map((id) => leggiTrascrizione(dip, trascrizioni, id)))
-    return elencoChat(q, vedi.anteprima, dettagli)
+    const daiConti = conAccount ? fonteConti(true) : null
+    const elenco = elencoChat(q, vedi.anteprima, dettagli, daiConti?.conto)
+    if (!vedi.modello && !daiConti) return elenco
+    // Il primo passaggio ha detto di quali sessioni servono il modello o l'account: solo quelle trascrizioni si guardano.
+    await Promise.all([...new Set([...chieste, ...(daiConti?.sessioni ?? [])])].map((id) => leggiTrascrizione(dip, trascrizioni, id, conAccount)))
+    return elencoChat(q, vedi.anteprima, dettagli, daiConti?.conto)
   }
 
   /** I server abbinati ascoltati nell'ultimo giro sulla CLI. */
