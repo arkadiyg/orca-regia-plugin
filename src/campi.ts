@@ -5,7 +5,6 @@
 //
 // L'abbinamento per scheda e titolo, e il modello preso dal fondo della trascrizione, vengono da Mission Control 0.2.0 di
 // Junior Sartori (licenza MIT, in NOTICE.md).
-import { createHash } from 'node:crypto'
 import { datiOrca, stessoPercorso, type Dipendenze } from './fonti'
 import { titolareDalFondo, type Titolare } from './conti'
 import { ms } from './norma'
@@ -95,6 +94,8 @@ export const FONDO_BYTE = 256 * 1024
 const RICERCA_MS = 60_000
 /** Dopo quanto una che c'è già si ricerca in tutte le cartelle, non solo in quella col nome della sua. */
 const RICERCA_INTERA_MS = 10 * 60_000
+/** Dopo quanto si rilegge il fondo di una trascrizione che sembra non essere cambiata. */
+const RILETTURA_MS = 60_000
 const ID_SESSIONE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ID_MODELLO = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]+-]{0,79}$/
 
@@ -169,8 +170,8 @@ export const misuraDa = (uso: Uso): Misura => (typeof uso === 'string' ? { manca
 
 // ---------- la lettura ----------
 
-/** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata (`cercataTutta`: in ogni cartella), com'era quando la si è letta (`nodo`, `impronta` e `byte`: src/fonti.ts; `coda`: `codaDi`) e cosa diceva. `titolare`: di chi è (src/conti.ts); undefined finché non lo si chiede, null se non lo dice. */
-export type Trascrizione = { radice: string; percorso: string; cercata: number; cercataTutta: number; nodo: string; impronta: string; byte: number; coda: string; modello: string; uso: Uso; titolare?: Titolare | null }
+/** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata (`cercataTutta`: in ogni cartella), quando la si è letta (`letta`) e com'era (`impronta`: src/fonti.ts), e cosa diceva. `titolare`: di chi è (src/conti.ts); undefined finché non lo si chiede, null se non lo dice. */
+export type Trascrizione = { radice: string; percorso: string; cercata: number; cercataTutta: number; letta: number; impronta: string; modello: string; uso: Uso; titolare?: Titolare | null }
 /** `inCorso`: la lettura di una sessione che non è ancora finita. */
 export type MemoriaTrascrizioni = { sessioni: Map<string, Trascrizione>; inCorso: Map<string, Promise<Trascrizione | null>>; radici: { quando: number; elenco: string[] } | null }
 export const memoriaTrascrizioni = (): MemoriaTrascrizioni => ({ sessioni: new Map(), inCorso: new Map(), radici: null })
@@ -211,15 +212,15 @@ async function radiciDi(dip: Dipendenze, mem: MemoriaTrascrizioni): Promise<stri
  * Com'è adesso una trascrizione. Lancia se il file, o la cartella del suo progetto, è un collegamento simbolico: si
  * leggono solo file che stanno davvero lì. La radice invece può esserlo: c'è chi tiene `~/.claude` altrove.
  */
-async function comE(dip: Dipendenze, radice: string, percorso: string): Promise<{ modificato: number; impronta: string }> {
-  const { file, modificato, impronta } = await dip.stato(percorso)
+async function comE(dip: Dipendenze, radice: string, percorso: string): Promise<{ modificato: number; nodo: string; impronta: string }> {
+  const { file, modificato, nodo, impronta } = await dip.stato(percorso)
   if (!file || !stessoPercorso(await dip.vero(percorso), (await dip.vero(radice)) + percorso.slice(radice.length))) throw new Error('not a regular file')
-  return { modificato, impronta }
+  return { modificato, nodo, impronta }
 }
 
-const nuova = (adesso: number): Trascrizione => ({ radice: '', percorso: '', cercata: adesso, cercataTutta: adesso, nodo: '', impronta: '', byte: 0, coda: '', modello: '', uso: 'nessuna' })
+const nuova = (adesso: number): Trascrizione => ({ radice: '', percorso: '', cercata: adesso, cercataTutta: adesso, letta: 0, impronta: '', modello: '', uso: 'nessuna' })
 
-/** Quello che dice la trascrizione di una sessione di Claude Code; di chi è, solo con `conTitolare`. Un file che non è cambiato non si rilegge. Non lancia mai errori: null se non c'è o non si può leggere. */
+/** Quello che dice la trascrizione di una sessione di Claude Code; di chi è, solo con `conTitolare`. Un file che sembra non essere cambiato si rilegge una volta al minuto. Non lancia mai errori: null se non c'è o non si può leggere. */
 export async function leggiTrascrizione(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare = false): Promise<Trascrizione | null> {
   if (!ID_SESSIONE.test(sessione)) return null
   // Una lettura per volta: finché la prima cerca, una seconda (la vista «Chats» durante un giro) direbbe che il file non c'è.
@@ -250,14 +251,6 @@ async function cerca(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string
   return ultima
 }
 
-/** Quanti byte prima della fine si ricordano di una trascrizione, e di quanto può crescere al massimo tra due letture perché si ritrovino nel fondo nuovo. */
-const CODA_BYTE = FONDO_BYTE / 2
-/** L'impronta degli ultimi byte di un file, dal suo fondo, com'era `cresciuto` byte fa. Vuota: qui non ci sono tutti. */
-function codaDi(fondo: Uint8Array, cresciuto = 0): string {
-  const fine = fondo.length - cresciuto
-  return cresciuto < 0 || fine < CODA_BYTE ? '' : createHash('sha256').update(fondo.subarray(fine - CODA_BYTE, fine)).digest('base64')
-}
-
 async function leggiAdesso(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare: boolean): Promise<Trascrizione | null> {
   const adesso = dip.adesso()
   let sua = mem.sessioni.get(sessione)
@@ -276,24 +269,16 @@ async function leggiAdesso(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: 
   }
   if (!sua.percorso) return null
   try {
-    const { impronta } = await comE(dip, sua.radice, sua.percorso)
-    if (impronta !== sua.impronta || (conTitolare && sua.titolare === undefined)) {
-      // Com'era il file lo dice chi l'ha aperto: tra lo sguardo di sopra e la lettura può essere cresciuto.
-      const { fondo, ...ora } = await dip.leggiFondo(sua.percorso, FONDO_BYTE)
-      const testo = new TextDecoder().decode(fondo), letto = dalFondo(testo)
-      // Un file che sta tutto nel fondo dice tutto lui. Di uno più grande, un turno lungo può riempire il fondo di soli
-      // risultati: quello che si sapeva vale ancora solo se è lo stesso file cresciuto in fondo: non uno messo al suo posto
-      // (`nodo`), e con i byte che c'erano prima della vecchia fine ancora lì, uguali e nello stesso punto (`coda`). Così tra una
-      // lettura e l'altra non è nemmeno rimasto un pezzo non letto, dove può esserci stata una compattazione. Nel dubbio, niente.
-      const intero = ora.byte <= FONDO_BYTE
-      const diSeguito = !intero && sua.coda !== '' && ora.nodo === sua.nodo && codaDi(fondo, ora.byte - sua.byte) === sua.coda
-      sua.uso = letto.uso ?? (diSeguito ? sua.uso : intero ? 'nessuna' : 'lontana')
-      sua.modello = letto.modello || (diSeguito ? sua.modello : '')
-      if (conTitolare) {
-        const titolare = titolareDalFondo(testo, sessione)
-        sua.titolare = titolare !== undefined ? titolare : ((diSeguito && sua.titolare) || null)
-      } else delete sua.titolare
-      Object.assign(sua, ora, { coda: codaDi(fondo) })
+    const { impronta, nodo } = await comE(dip, sua.radice, sua.percorso)
+    // Un'impronta uguale di solito vuol dire che il file non è cambiato, ma non lo prova: ogni tanto si guarda dentro lo stesso.
+    if (impronta !== sua.impronta || adesso - sua.letta >= RILETTURA_MS || (conTitolare && sua.titolare === undefined)) {
+      const { fondo, byte, impronta: letto } = await dip.leggiFondo(sua.percorso, FONDO_BYTE, nodo)
+      // Vale solo quello che c'è scritto nel fondo di adesso. Quello che si sapeva da prima, e che ora è più su, non si tiene: che
+      // sia ancora lì lo direbbe solo una rilettura di tutto il file, perché chi lo riscrive può lasciarne uguale la fine.
+      const testo = new TextDecoder().decode(fondo), { modello, uso } = dalFondo(testo)
+      Object.assign(sua, { impronta: letto, letta: adesso, modello, uso: uso ?? (byte <= FONDO_BYTE ? 'nessuna' : 'lontana') })
+      if (conTitolare) sua.titolare = titolareDalFondo(testo, sessione) ?? null
+      else delete sua.titolare
     }
   } catch {
     mem.sessioni.delete(sessione)

@@ -204,14 +204,14 @@ export type Dipendenze = {
   leggiFile: (percorso: string) => Promise<string>
   /** I nomi dentro una cartella. */
   elenca: (cartella: string) => Promise<string[]>
-  /** Cos'è un percorso, senza seguire i collegamenti: un collegamento simbolico non è un file. `impronta`: cambia a ogni scrittura, anche se misura e ora di modifica restano uguali. */
-  stato: (percorso: string) => Promise<{ file: boolean; byte: number; modificato: number; impronta: string }>
+  /** Cos'è un percorso, senza seguire i collegamenti: un collegamento simbolico non è un file. `nodo`: quale file è (un altro messo al suo posto ne ha uno diverso); vuoto se il file system non lo dice. `impronta`: di solito cambia a ogni scrittura, anche se misura e ora di modifica restano uguali; dove l'ora del cambio è grossolana può non cambiare. */
+  stato: (percorso: string) => Promise<{ file: boolean; byte: number; modificato: number; nodo: string; impronta: string }>
   /** Il percorso vero, con i collegamenti risolti. */
   vero: (percorso: string) => Promise<string>
   /** I byte di un file normale, al massimo `massimo`: uno più grande è un errore e non viene letto. */
   leggiByte: (percorso: string, massimo: number) => Promise<Uint8Array>
-  /** Gli ultimi `massimo` byte di un file normale, e com'era il file aperto: quanti byte in tutto, quale file è (`nodo`: un altro messo al suo posto ne ha uno diverso), e la sua `impronta`, la stessa di `stato`. */
-  leggiFondo: (percorso: string, massimo: number) => Promise<{ fondo: Uint8Array; byte: number; nodo: string; impronta: string }>
+  /** Gli ultimi `massimo` byte di un file normale, tutti e della stessa versione, e com'era: quanti byte in tutto, e la sua `impronta`, la stessa di `stato`. `nodo`: quello dato da `stato`; un file aperto che ne ha un altro non si legge. */
+  leggiFondo: (percorso: string, massimo: number, nodo: string) => Promise<Fondo>
   dopo: (ms: number, fn: () => void) => { annulla: () => void }
   /**
    * Tiene d'occhio una cartella (non quelle dentro): `cambia` riceve il nome di quello che è cambiato,
@@ -281,9 +281,48 @@ export function cliDiWindows(
 }
 
 type StatoGrande = { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }
-const nodoDi = (s: StatoGrande): string => `${s.dev}:${s.ino}`
-/** L'ora del cambio (`ctime`) la mette il sistema a ogni scrittura: chi riscrive un file può rimettere l'ora di modifica, non quella. */
+/** Quale file è. Vuoto: un file system che non dà un numero ai file (dà zero) farebbe sembrare lo stesso due file qualunque. */
+const nodoDi = (s: StatoGrande): string => (s.ino === 0n ? '' : `${s.dev}:${s.ino}`)
+/** L'ora del cambio (`ctime`) la mette il sistema: chi riscrive un file può rimettere l'ora di modifica, non quella. Ma non è unica: con un orologio grossolano due scritture vicine hanno la stessa. */
 const improntaDi = (s: StatoGrande): string => `${nodoDi(s)}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
+
+/** Quello che serve di un file aperto: `FileHandle` di Node lo è. */
+export type FileAperto = {
+  stat: (opzioni: { bigint: true }) => Promise<StatoGrande & { isFile: () => boolean }>
+  read: (buffer: Uint8Array, dove: number, quanti: number, da: number) => Promise<{ bytesRead: number }>
+}
+export type Fondo = { fondo: Uint8Array; byte: number; impronta: string }
+
+/** `quanti` byte a partire da `da`: una lettura sola può darne meno. Null: il file finisce prima. */
+async function byteDi(f: Pick<FileAperto, 'read'>, da: number, quanti: number): Promise<Buffer | null> {
+  const buffer = Buffer.alloc(quanti)
+  for (let letti = 0; letti < quanti; ) {
+    const { bytesRead } = await f.read(buffer, letti, quanti - letti, da + letti)
+    if (bytesRead <= 0) return null
+    letti += bytesRead
+  }
+  return buffer
+}
+
+/** Quante volte si rilegge un fondo che cambia mentre lo si legge. */
+const PROVE_FONDO = 3
+/**
+ * Gli ultimi `massimo` byte di un file già aperto (`leggiFondo`). Se durante la lettura il file cambia o si accorcia, quei byte
+ * possono essere metà di prima e metà di dopo: si buttano e si rilegge; se continua a cambiare è un errore.
+ */
+export async function fondoDi(f: FileAperto, massimo: number, nodo: string): Promise<Fondo> {
+  let s = await f.stat({ bigint: true })
+  if (!s.isFile()) throw new Error('not a regular file')
+  // Tra il controllo del percorso e l'apertura una cartella può essere diventata un collegamento: allora questo è un altro file.
+  if (nodo && nodoDi(s) !== nodo) throw new Error('not the file that was checked')
+  for (let prova = 0; prova < PROVE_FONDO; prova++) {
+    const byte = Number(s.size), quanti = Math.min(byte, massimo), impronta = improntaDi(s)
+    const fondo = await byteDi(f, byte - quanti, quanti)
+    s = await f.stat({ bigint: true })
+    if (fondo && improntaDi(s) === impronta) return { fondo, byte, impronta }
+  }
+  throw new Error('the file keeps changing')
+}
 
 /** Aprire una pipe senza nessuno che scrive aspetta per sempre, e tiene fermo un thread: così si apre subito, e poi si vede che non è un file. Windows non ha questo segno. */
 const SENZA_ATTESA = constants.O_NONBLOCK ?? 0
@@ -334,7 +373,7 @@ export function dipendenzeVere(): Dipendenze {
     elenca: (cartella) => readdir(cartella),
     stato: async (percorso) => {
       const s = await lstat(percorso, { bigint: true })
-      return { file: s.isFile(), byte: Number(s.size), modificato: Math.round(Number(s.mtimeNs) / 1e6), impronta: improntaDi(s) }
+      return { file: s.isFile(), byte: Number(s.size), modificato: Math.round(Number(s.mtimeNs) / 1e6), nodo: nodoDi(s), impronta: improntaDi(s) }
     },
     vero: (percorso) => realpath(percorso),
     leggiByte: async (percorso, massimo) => {
@@ -343,21 +382,18 @@ export function dipendenzeVere(): Dipendenze {
         // La misura si rilegge sul file aperto: tra il controllo e la lettura non può cambiare sotto.
         const s = await f.stat()
         if (!s.isFile() || s.size > massimo) throw new Error('file too large or not a regular file')
-        const { bytesRead, buffer } = await f.read(Buffer.alloc(s.size), 0, s.size, 0)
-        return buffer.subarray(0, bytesRead)
+        const byte = await byteDi(f, 0, s.size)
+        if (!byte) throw new Error('the file got shorter while it was read')
+        return byte
       } finally {
         await f.close()
       }
     },
-    leggiFondo: async (percorso, massimo) => {
+    leggiFondo: async (percorso, massimo, nodo) => {
       // Un file che nel frattempo è diventato un collegamento non si apre (Windows non ha questo segno: lì vale il controllo di prima).
       const f = await open(percorso, constants.O_RDONLY | SENZA_ATTESA | (constants.O_NOFOLLOW ?? 0))
       try {
-        const s = await f.stat({ bigint: true })
-        if (!s.isFile()) throw new Error('not a regular file')
-        const byte = Number(s.size), quanti = Math.min(byte, massimo)
-        const { bytesRead, buffer } = await f.read(Buffer.alloc(quanti), 0, quanti, byte - quanti)
-        return { fondo: buffer.subarray(0, bytesRead), byte, nodo: nodoDi(s), impronta: improntaDi(s) }
+        return await fondoDi(f, massimo, nodo)
       } finally {
         await f.close()
       }

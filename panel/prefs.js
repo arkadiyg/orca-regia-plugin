@@ -132,7 +132,7 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, id,
   // `salvati`: quello che c'è nello storage; `campi`: quello che dicono le caselle.
   let salvati = await leggi(da(null)), campi = salvati
   // Una cosa per volta, nell'ordine dei clic: se no un salvataggio lento arriva dopo quello che lo corregge.
-  let coda = Promise.resolve(), ultimo = 0
+  let coda = Promise.resolve(), ultimo = 0, avvisi = 0
   const salva = () => {
     const voluti = campi, mio = ++ultimo
     coda = coda.then(async () => {
@@ -168,12 +168,17 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, id,
     storage?.onDidChange?.((cambio) => {
       if (cambio && typeof cambio.key === 'string' && cambio.key !== chiave) return
       // Preso adesso, non quando tocca a lui: l'avviso aspetta i salvataggi in corso, e un clic arrivato intanto è più nuovo di lui.
-      const visto = ultimo
-      coda = coda.then(async () => {
+      const visto = ultimo, mio = ++avvisi
+      const superato = () => visto !== ultimo || mio !== avvisi
+      // Aspetta i salvataggi, ma nessun salvataggio aspetta lui: una lettura che non finisce terrebbe fermo un campo spento.
+      // Superato da un clic o da un altro avviso non legge, e se lo è mentre legge non tocca niente.
+      coda.then(async () => {
+        if (superato()) return
         const nuovi = await leggi(da(null))
+        if (superato()) return
         const uguali = Object.keys(nuovi).every((k) => nuovi[k] === campi[k] && nuovi[k] === salvati[k])
         salvati = nuovi
-        if (uguali || visto !== ultimo) return
+        if (uguali) return
         campi = nuovi
         cambiate(true)
       })

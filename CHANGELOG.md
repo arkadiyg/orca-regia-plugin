@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.6-ag.5 — 2026-12-23
+
+Fixes from a third review, of 0.9.6-ag.4. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
+
+- **The account, context use and model of a chat are only what the end of its transcript says now.** 0.9.6-ag.4 kept older values when the last 128 kB before the old end were unchanged, and a transcript rewritten further up passed that check. Nothing is kept any more. When a very long tool result pushes the last reply more than 256 kB up, the chat shows a dash until its next reply.
+- **A transcript that looks unchanged is read again once a minute.** On a disk with a coarse clock a rewrite can leave the size and the times as they were.
+- **A transcript is read whole or not at all.** A read that gives fewer bytes than asked is continued. A file that is cut or changes during the read is read again, up to three times. Pictures and the other small files are also read to the end, or refused.
+- **The file opened is the file that was checked.** If a project folder becomes a link between the check and the opening, the file behind it is refused before a byte is read. Where the file system gives no file numbers, only the check of the path applies.
+- **A change notice overtaken by a click does nothing.** It read the storage anyway, and if that failed it switched off the data of boxes still ticked. A storage that does not answer no longer holds up the saving of a box just unticked.
+
 ## 0.9.6-ag.4 — 2026-12-23
 
 Fixes from a second review of 0.9.6-ag.3. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
