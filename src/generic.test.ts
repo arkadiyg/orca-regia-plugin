@@ -2117,6 +2117,11 @@ test('with a state file: an agent that touched a bot\'s files from a project sta
   // One avatar, working (the working chat counts more than an old one in error), with the sub-agents of all its sessions.
   assert.deepEqual(q.progetti.flatMap((p) => p.agenti.filter((a) => a.bot)).map((a) => [a.nome, a.stato, a.subAttivi, a.subConclusi]), [['Bot1', 'al lavoro', 1, 3]])
   assert.equal(q.conteggi.agenti, 2)
+  // It shows "Chat 2" and nobody knows its id: a click must not open the Home Chat instead. Showing the Home, it may.
+  const mostra = (x: typeof q) => x.progetti.flatMap((p) => p.agenti).find((a) => a.bot)!
+  assert.equal(mostra(q).nonHome, true)
+  state.progetti[1].agenti = [s('Home', '~/.orca/bots/bot1', 'al lavoro'), s('Chat 3', '~/.orca/bots/bot1', 'errore')]
+  assert.equal('nonHome' in mostra(componi({ adesso: NOW, cli: { parte: null, quando: null, errore: 'no CLI' }, motore: { parte: normaMotore(state, known, HOME), errore: null }, api: { workspaces: null }, botInArrivo: [], casa: HOME, opzioni: NEUTRE })), false)
 })
 
 // ---------- the queue's options are buttons; a click sends a choice only to a bot the person picked ----------

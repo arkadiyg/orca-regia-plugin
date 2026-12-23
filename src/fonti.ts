@@ -26,7 +26,7 @@
 // computer dove quel bot vive, o non parte.
 import { EDIZIONE } from './edizione'
 import { execFile } from 'node:child_process'
-import { watch } from 'node:fs'
+import { constants, watch } from 'node:fs'
 import { lstat, open, readdir, readFile, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
@@ -323,7 +323,8 @@ export function dipendenzeVere(): Dipendenze {
       }
     },
     leggiFondo: async (percorso, massimo) => {
-      const f = await open(percorso, 'r')
+      // Un file che nel frattempo è diventato un collegamento non si apre (Windows non ha questo segno: lì vale il controllo di prima).
+      const f = await open(percorso, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
       try {
         const s = await f.stat()
         if (!s.isFile()) throw new Error('not a regular file')
@@ -1032,6 +1033,9 @@ export async function apriChatDi(dip: Dipendenze, percorsoOrca: string, mem: Mem
   }
 }
 
+/** Il comando è partito e non si sa com'è finita. */
+export const CHIUSURA_INCERTA = 'Orca did not answer: look at the terminal, it may have closed.'
+
 /**
  * Chiude il terminale dell'agente `chiave` (la chiave della sua riga). Tutto si rilegge adesso: l'agente c'è ancora, è
  * ancora in quel terminale, e il terminale è uno solo; altrimenti non si chiude niente. La chiusura si prova una volta
@@ -1057,7 +1061,7 @@ export async function chiudiTerminaleDi(dip: Dipendenze, percorsoOrca: string, m
     return null
   } catch (x) {
     if ((x as { rifiutato?: boolean })?.rifiutato) return `${motivoCorto((x as Error).message)}. Orca did not close it.`
-    return 'Orca did not answer in time: look at the terminal, it may have closed.'
+    return CHIUSURA_INCERTA
   }
 }
 
@@ -1092,7 +1096,7 @@ export function tipoImmagine(nome: string, b: Uint8Array): { mime: string; inter
   return null
 }
 
-const stessoPercorso = (a: string, b: string): boolean =>
+export const stessoPercorso = (a: string, b: string): boolean =>
   process.platform === 'win32'
     ? a.replace(/\\/g, '/') === b.replace(/\\/g, '/')
     : a === b

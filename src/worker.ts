@@ -17,7 +17,7 @@
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { apriChatDi, CASE_BOT, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
+import { apriChatDi, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
 import { campiDa, CHIAVE_CAMPI, leggiModello, MASSIMO_SESSIONI, normaSessioni, sessioneDi, SESSIONI_VALGONO_MS, type MemoriaModelli, type Sessione } from './campi'
 import { chatCheAspettano, chiaveAgente, componiChat, type Dettagli } from './chat'
 import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
@@ -101,8 +101,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   let ultimoPannello = -Infinity
   let riposo = false
   // L'ultima volta che un pannello ha chiesto le righe della vista «Chats»: finché la mostra, le chiede a ogni quadro nuovo.
+  // `a`: l'ora a cui si guarda.
   let ultimaVistaChat = -Infinity
-  const vistaChat = (): boolean => dip.adesso() - ultimaVistaChat < PANNELLO_VIVO_MS
+  const vistaChat = (a = dip.adesso()): boolean => a - ultimaVistaChat < PANNELLO_VIVO_MS
   let viva = true
   // Cosa deve fare il prossimo giro: i file locali (Motore, case dei bot) si rileggono sempre, la CLI solo
   // se `cli`, e tutta insieme se `tutto` (il primo giro, e quando si preme «refresh»).
@@ -1186,7 +1187,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // La vista «Chats»: si risponde coi dati che ci sono; quando si apre, un giro subito porta anche le chat chiuse.
   orca.panels.handle('regia.chat', async () => {
     visto()
-    const aperta = vistaChat()
+    // Come `riposo`, si misura dall'inizio dell'ultimo giro: il pannello richiede solo quando un giro finisce, e uno lento
+    // non vuol dire che la vista era chiusa.
+    const aperta = vistaChat(ultimoGiro)
     ultimaVistaChat = dip.adesso()
     if (!aperta) chiedi(true)
     return elencoConCampi(quadro ?? (await aggiorna()))
@@ -1203,6 +1206,11 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     inChiusura.add(chiave)
     try {
       const motivo = await chiudiTerminaleDi(dip, (await leggiImpostazioni()).orca, memoria, chiave)
+      if (motivo === CHIUSURA_INCERTA) {
+        // Può essersi chiuso lo stesso: il giro che parte adesso dice com'è andata.
+        chiedi(true)
+        return { chiuso: false, incerto: true as const, motivo }
+      }
       if (motivo) return { chiuso: false, motivo }
       // La riga se ne va subito; il giro che parte adesso rilegge com'è davvero.
       for (const w of memoria.grezza?.schede ?? []) if (!w?._server && Array.isArray(w?.agents)) w.agents = w.agents.filter((g: any) => chiaveAgente(g) !== chiave)

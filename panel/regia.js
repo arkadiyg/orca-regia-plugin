@@ -360,17 +360,18 @@ async function carica(nome = 'regia.quadro') {
 /** Il fuoco su un elemento della vista, per la sua chiave. */
 const fuocoSu = (k) => [...$('vista').querySelectorAll('[data-k]')].find((x) => x.dataset.k === k)?.focus({ preventScroll: true })
 
+/** Quanto si aspetta il worker: tre comandi di Orca, dieci secondi al massimo ciascuno, e un margine. */
+const ATTESA_CHIUDI_MS = 45_000
 /** Chiude il terminale di un agente: solo dal clic sulla conferma, una volta sola. */
 async function chiudiAgente(chiave) {
   if (scelte.chatInChiusura) return
   scelte.chatInChiusura = true
   disegna()
   try {
-    const r = await api.plugin.request('regia.chiudi', { chiave })
-    avviso(r?.chiuso ? T.chat.closed : T.chat.notClosed(r?.motivo || ''))
+    avviso(CHAT.esitoChiusura(await api.plugin.request('regia.chiudi', { chiave }, { timeoutMs: ATTESA_CHIUDI_MS })))
   } catch (errore) {
     console.error('[panel]', errore)
-    avviso(T.chat.notClosed(''))
+    avviso(CHAT.esitoChiusura(null))
   }
   scelte.chatInChiusura = false
   scelte.chatDaChiudere = ''
@@ -860,7 +861,7 @@ function tastiChat(evento) {
     disegna()
   }
   const voci = [...$('vista').querySelectorAll('[data-chat-r], [data-chat-piega], [data-chat-chiuse]')]
-  const k = CHAT.prossima(voci.map((x) => ({ k: x.dataset.k, stato: x.dataset.chatR || '' })), document.activeElement?.dataset?.k || '', t.vai, t.attesa)
+  const k = CHAT.prossima(voci.map((x) => ({ k: x.dataset.k, stato: x.dataset.chatR || '' })), CHAT.voceDi(document.activeElement?.dataset?.k || '', scelte.chatDaChiudere), t.vai, t.attesa)
   const dove = voci.find((x) => x.dataset.k === k)
   dove?.focus({ preventScroll: true })
   dove?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })

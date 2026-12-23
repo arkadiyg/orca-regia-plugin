@@ -731,6 +731,7 @@ const TESTI = {
     closing: 'closing…',
     closed: 'Terminal closed.',
     notClosed: (reason) => `Not closed. ${reason}`.trim(),
+    closeUnknown: 'No answer from Orca: look at the terminal, it may have closed.',
     prefsHead: 'chats view',
     prefModel: 'show the model of each chat',
     prefTokens: 'show the tokens of each chat',
@@ -748,10 +749,10 @@ const TESTI = {
       nonLetto: 'finished, not read yet',
       daPoco: 'finished recently',
       ferma: '',
-      senzaRiquadro: 'not open in Orca',
+      senzaRiquadro: 'no tab in Orca',
       chiusa: 'closed'
     },
-    help: 'One row per chat. The status is the first of these that holds: Needs you (it asks you something, one of its workers does, or one of its queue items is waiting), Working (it is replying, or a worker it started is running), Failed (its last turn, or a worker in the last half hour), Done (finished in the last half hour, or not read yet), Idle. A click opens that chat in Orca; a closed one is opened again. Under each bot are its five most recently closed chats. Agents outside the bots’ homes are grouped by project, with the bot that started them.'
+    help: 'One row per chat. The status is the first of these that holds: Needs you (it asks you something, one of its workers does, or one of its queue items is waiting), Working (it is replying, or a worker it started is running), Failed (its last turn, or a worker in the last half hour), Done (finished in the last half hour, or not read yet), Idle. A click opens that chat in Orca; one with no tab, or a closed one, gets its tab back. Under each bot are its five most recently closed chats. Agents outside the bots’ homes are grouped by project, with the bot that started them.'
   },
 
   // Messages of the glue (regia.js), and the fixed words of the page (index.html).

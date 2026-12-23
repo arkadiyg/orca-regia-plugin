@@ -148,20 +148,22 @@ export const info = (...righe) => ` data-info="${e(righe.flat().filter(Boolean).
 const premibile = (chiaveFuoco, etichetta) => ` role="button" tabindex="0" data-k="${e(chiaveFuoco)}" aria-label="${e(etichetta)}"`
 /**
  * La chat di un bot: quella con l'id `quale`, altrimenti la sua Home. Se di nessuna delle due si sa l'id (o se Orca non
- * la apre) vale la sua casa (~/.orca/bots/<nome>) come spazio di lavoro di Orca.
+ * la apre) vale la sua casa (~/.orca/bots/<nome>) come spazio di lavoro di Orca. `quale` null: solo la casa.
  */
 export const chatDi = (b, quale = '') => {
   const percorso = b && ((b.sessione && b.sessione.percorso) || b.casaPercorso)
   // Di un bot di un server abbinato va anche l'id: chi apre da fuori di Orca lo trova con quello, e se le schede del server
   // non si sono lette (nessun percorso) la casa la cerca il worker.
   const suo = b?.server?.via ? { server: b.server.via, ...(b.id ? { bot: b.id } : {}) } : {}
-  const id = quale || (b && b.chatHome && b.chatHome.id)
+  const id = quale === null ? '' : quale || (b && b.chatHome && b.chatHome.id)
   const chat = id && b?.id ? { bot: b.id, chat: id } : {}
   if (percorso) return { percorso, terminale: null, ...suo, ...chat }
   return suo.bot || chat.chat ? { percorso: null, terminale: null, ...suo, ...chat } : null
 }
-/** Dove porta un clic su un agente: la chat del suo bot `b`. La casa di un bot senza una sessione aperta vale solo per un agente che non ha un terminale suo. */
-export const versoAgente = (a, b) => (b && (b.sessione || !a.terminale) && chatDi(b)) || { percorso: a.cartella, terminale: a.terminale, ...(a.server ? { server: a.server } : {}) }
+/** L'id della chat che un agente di Orca ha come indirizzo; vuoto per un terminale. */
+const chatDaIndirizzo = (terminale) => /^orca_session_id:([\w.-]+)$/.exec(terminale || '')?.[1] ?? ''
+/** Dove porta un clic su un agente: la chat del suo bot `b`, quella che l'agente mostra (non sempre la Home). La casa di un bot senza una sessione aperta vale solo per un agente che non ha un terminale suo. */
+export const versoAgente = (a, b) => (b && (b.sessione || !a.terminale) && chatDi(b, a.nonHome ? null : chatDaIndirizzo(a.terminale))) || { percorso: a.cartella, terminale: a.terminale, ...(a.server ? { server: a.server } : {}) }
 
 // ---------- intestazione: un avviso solo quando una fonte è ferma ----------
 /**

@@ -147,6 +147,29 @@ test('a chat of a bot on a paired server is opened there, then its home here; a 
   assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'folder:there' }])
 })
 
+test('"open chat" on a bot in the Office opens the chat it is showing, not always the Home Chat', async () => {
+  const f = finte()
+  const casa = (f.cli['worktree ps --limit 300'].worktrees as any[]).find((w) => w.bot === 'Atlas' && w.botHome)
+  // The Office shows the most urgent chat of a bot: here the one that waits for you.
+  casa.agents.find((g: any) => g.orcaSessionId === CHATS.pricing).state = 'waiting'
+  const { worker } = await monta(f)
+  const q = await worker.request('regia.aggiorna')
+  const V = await import('../panel/viste.js')
+  const bot = q.bot.find((b: any) => b.id === BOTS.atlas.id), avatar = q.progetti.flatMap((p: any) => p.agenti).find((a: any) => a.bot && a.nome === 'Atlas')
+  assert.deepEqual([avatar.stato, avatar.terminale], ['aspetta te', `orca_session_id:${CHATS.pricing}`])
+  const bersaglio = V.versoAgente(avatar, bot)
+  assert.deepEqual([bersaglio.bot, bersaglio.chat], [BOTS.atlas.id, CHATS.pricing])
+  f.lanci.length = 0
+  assert.deepEqual(await worker.request('regia.apri', bersaglio), { aperto: true, come: 'chat' })
+  assert.deepEqual(f.lanci, [`bot chats open --chat ${CHATS.pricing} --bot ${BOTS.atlas.id} --focus`])
+  // The bot itself (its card) still opens the Home Chat; so does an agent whose chat is not known.
+  assert.equal(V.chatDi(bot).chat, CHATS.atlas)
+  assert.equal(V.versoAgente({ ...avatar, terminale: null }, bot).chat, CHATS.atlas)
+  // The state file knows a chat by its name only: one that is not the Home opens the bot's workspace, as before.
+  const daMotore = V.versoAgente({ ...avatar, terminale: null, nonHome: true }, bot)
+  assert.deepEqual(['chat' in daMotore, daMotore.percorso], [false, '~/.orca/bots/atlas'])
+})
+
 // ---------- the Chats view: the rows ----------
 
 /** The next timed round: the clock moves on and the last timer fires. Then the replies in the background get to land. */
@@ -277,6 +300,59 @@ test('the rows: one per open chat, the workers under their projects with the bot
   assert.deepEqual(f.lanci, [`bot chats open --chat ${atlas.chiuse[0].chiave} --bot ${BOTS.atlas.id} --focus`])
 })
 
+test('every chat that is not closed has its row, with or without a tab in Orca; only closed chats are cut to five', () => {
+  const chat = (id: string, min: number, altro = {}) => ({ id, title: id, home: false, closed: false, lastActivityAt: NOW - min * 60_000, ...altro })
+  const senzaScheda = Array.from({ length: 11 }, (_, i) => chat(`open-${i}`, 100 + i)), chiuse = Array.from({ length: 7 }, (_, i) => chat(`closed-${i}`, i, { closed: true }))
+  const g = { orcaSessionId: 'home', paneKey: 'structured-agent-session-home:home', agentType: 'claude', state: 'done', updatedAt: NOW - 200 * 60_000 }
+  // An Orca that does not say whether a chat is closed: it is not.
+  const muta = { id: 'old-cli', title: 'old-cli', lastActivityAt: NOW - 300 * 60_000 }
+  const grezza: any = {
+    bots: [{ id: BOTS.atlas.id, name: 'Atlas' }],
+    perBot: { [BOTS.atlas.id]: { chat: { chats: [chat('home', 200, { home: true }), ...chiuse, ...senzaScheda, muta] }, item: { items: [] } } },
+    schede: [{ repo: 'Bots', botHome: true, bot: 'Atlas', path: `${HOME}/.orca/bots/atlas`, agents: [g] }],
+    operai: [], automazioni: [], posta: []
+  }
+  const [atlas] = componiChat(grezza, { adesso: NOW, casa: HOME, legami: {} }).bot
+  assert.deepEqual(atlas.aperte.map((r) => r.chiave), ['home', ...senzaScheda.map((c) => c.id), 'old-cli'])
+  assert.ok(atlas.aperte.filter((r) => r.chiave !== 'home').every((r) => r.stato === 'fermo' && r.perche === 'senzaRiquadro'))
+  assert.deepEqual(atlas.chiuse.map((r) => [r.chiave, r.perche]), [0, 1, 2, 3, 4].map((i) => [`closed-${i}`, 'chiusa']))
+})
+
+test('with slow rounds the open view adds no round of its own; closing it still stops the extra reads', async () => {
+  const f = finte(), lancia = f.dip.lancia
+  let lento = 0
+  // A round takes `lento` ms: the clock moves on during its `worktree ps`.
+  f.dip.lancia = async (...a) => {
+    if (a[1].includes('ps')) f.ora.adesso += lento
+    return lancia(...a)
+  }
+  const { worker } = await monta(f)
+  await worker.request('regia.aggiorna')
+  /** The next round, after the pause the worker asked for; then the panel asks what it asks after each round. */
+  const giro = async (vista: boolean) => {
+    const t = f.timer.at(-1)!
+    f.ora.adesso += t.ms
+    t.fn()
+    await worker.request('regia.quadro')
+    for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r))
+    await worker.request('regia.quadro')
+    if (vista) await worker.request('regia.chat')
+    return t.ms
+  }
+  for (lento of [1000, 12_000, 40_000]) {
+    // The view is closed long enough, then opens: one round at once, and no other but the timed ones.
+    for (let i = 0; i < 6; i++) await giro(false)
+    f.lanci.length = 0
+    for (let i = 0; i < 6; i++) await giro(false)
+    assert.equal(f.lanci.some((c) => c.includes('--all')), false, `closed, ${lento}`)
+    await worker.request('regia.chat')
+    const pause: number[] = []
+    for (let i = 0; i < 6; i++) pause.push(await giro(true))
+    assert.deepEqual(pause, [400, 4000, 4000, 4000, 4000, 4000], `open, ${lento}`)
+    assert.ok(f.lanci.some((c) => c.includes('--all')))
+  }
+})
+
 test('a chat Orca shows in a bot\'s home before `bot chats` names it is a new chat of that bot; a terminal there is an agent', async () => {
   const f = finte()
   const casa = (f.cli['worktree ps --limit 300'].worktrees as any[]).find((w) => w.bot === 'Atlas' && w.botHome)
@@ -345,6 +421,32 @@ test('the keys of the view: which ones it takes, where each one goes, and what N
   const elenco = { quando: NOW, bot: [{ id: '1', nome: 'A', aperte: [{ stato: 'aspetta te' }], chiuse: [] }, { id: '2', nome: 'B', aperte: [{ stato: 'fermo' }], chiuse: [] }], progetti: [] }
   assert.deepEqual(mostraAttese(elenco, { chatPiegate: ['b:1', 'b:2'], chatStati: ['fermo'] }), { chatPiegate: ['b:2'], chatStati: [] })
   assert.deepEqual(mostraAttese(elenco, { chatPiegate: [], chatStati: ['fermo', 'aspetta te'] }).chatStati, ['fermo', 'aspetta te'])
+})
+
+test('J and K from a button inside a row start from that row', async () => {
+  const { prossima, voceDi } = await import('../panel/chat.js')
+  const voci = [{ k: 'piega:b:1', stato: '' }, { k: 'chat:a', stato: 'fermo' }, { k: 'chat:b', stato: 'fermo' }, { k: 'chat:c', stato: 'fermo' }]
+  for (const k of ['chat:b', 'chiudi:b', 'conferma:b']) assert.deepEqual([prossima(voci, voceDi(k), 1), prossima(voci, voceDi(k), -1)], ['chat:c', 'chat:a'], k)
+  // "cancel" has no row in its key: it belongs to the one that asks.
+  assert.equal(prossima(voci, voceDi('annulla-chiusura', 'b'), 1), 'chat:c')
+  assert.deepEqual([voceDi('piega:b:1'), voceDi(''), voceDi('annulla-chiusura')], ['piega:b:1', '', ''])
+})
+
+test('an agent on a paired server says so on its row, and so does the group of a bot that lives there', async () => {
+  const f = finte()
+  const { worker } = await monta(f)
+  const elenco = await aperta(f, worker), q = await worker.request('regia.quadro')
+  const { chat } = await import('../panel/chat.js')
+  const segni = (h: string) => (h.match(/class="su-server"/g) || []).length
+  assert.equal(segni(chat(q, NOW, { elenco })), 0)
+  const p = elenco.progetti[0], riga = p.aperte[0]
+  const misto = { ...elenco, progetti: [{ ...p, aperte: [riga, { ...riga, chiave: 'there', server: 'hub', chiudibile: undefined }] }] }
+  const html = chat(q, NOW, { elenco: misto })
+  assert.equal(segni(html), 1)
+  assert.ok(html.includes('hub'))
+  const lontano = { ...q, bot: q.bot.map((b: any) => (b.id === BOTS.nova.id ? { ...b, nome: 'Nova (hub)', server: { via: 'hub', nome: 'hub' } } : b)) }
+  const gruppo = chat(lontano, NOW, { elenco })
+  assert.equal(segni(gruppo), 1)
 })
 
 // ---------- the optional fields: model and tokens ----------
@@ -462,6 +564,25 @@ test('the prefs section: both boxes start empty, a tick is saved before the rows
   assert.deepEqual([950, 1000, 12_345, 999_499, 999_500, 1_000_000, 3_412_000, 99_940_000, 99_960_000].map(tokenCorti), ['950', '1k', '12k', '999k', '1M', '1M', '3.4M', '99.9M', '100M'])
 })
 
+test('a transcript behind a link is never opened: neither its folder nor the file, not even when it becomes one later', async () => {
+  const f = finte(), id = 'd3500000-0000-4000-8000-000000000001', radice = `${HOME}/.claude/projects`, file: Record<string, any> = { [id]: { testo: risposta('claude-opus-5-5'), modificato: 1 } }
+  const letti = trascrizioni(f, file), stato = f.dip.stato
+  // The project folder is a link to somewhere else.
+  f.dip.vero = async (p) => p.replace(`${radice}/demo-b`, '/elsewhere')
+  assert.equal(await leggiModello(f.dip, new Map(), id), '')
+  assert.deepEqual(letti, [])
+  // `~/.claude/projects` itself may be one: people keep it elsewhere.
+  f.dip.vero = async (p) => p.replace(radice, '/moved/projects')
+  const mem: MemoriaModelli = new Map()
+  assert.equal(await leggiModello(f.dip, mem, id), 'claude-opus-5-5')
+  assert.equal(letti.length, 1)
+  // The file is replaced by a link after the first read.
+  file[id] = { testo: risposta('claude-haiku-5-5'), modificato: 2 }
+  f.dip.stato = async (p) => ({ ...(await stato(p)), file: false })
+  assert.equal(await leggiModello(f.dip, mem, id), '')
+  assert.equal(letti.length, 1)
+})
+
 // ---------- closing the terminal of an agent ----------
 
 /** The terminals Orca lists for the workspace of an agent: its own and another one. */
@@ -542,6 +663,31 @@ test('nothing is closed when the agent has moved, its terminal is gone or is not
   assert.match((await chiudi()).motivo, /Orca did not close it/)
   assert.equal(chiusure(f).length, 1)
   assert.equal(CHATS.web2 in righe(await worker.request('regia.chat')), true)
+})
+
+test('when nobody knows how a close ended, the panel says so instead of "Not closed"', async () => {
+  const f = finte()
+  const { worker } = await monta(f)
+  await aperta(f, worker)
+  const t = terminali(f, CHATS.web2), lancia = f.dip.lancia
+  f.dip.lancia = async (...a) => {
+    if (a[1].includes('close')) throw Object.assign(new Error('Command failed'), { killed: true })
+    return lancia(...a)
+  }
+  const r = await worker.request('regia.chiudi', { chiave: CHATS.web2 })
+  assert.deepEqual([r.chiuso, r.incerto], [false, true])
+  assert.ok(f.lanci.includes(t.elenco))
+  const { esitoChiusura } = await import('../panel/chat.js'), { impostaLingua } = await import('../panel/testi.js')
+  // No reply at all (the panel's own timeout, or a worker that died): the same words.
+  for (const x of [r, null, undefined]) assert.match(esitoChiusura(x), /^No answer.*it may have closed/)
+  assert.equal(esitoChiusura({ chiuso: true }), 'Terminal closed.')
+  assert.equal(esitoChiusura({ chiuso: false, motivo: 'Already closing it.' }), 'Not closed. Already closing it.')
+  impostaLingua('zh-CN')
+  try {
+    assert.ok(!esitoChiusura(null).includes('未关闭') && !/No answer/.test(esitoChiusura(null)))
+  } finally {
+    impostaLingua('en')
+  }
 })
 
 test('the page asks before closing: the first click only opens the question, and a chat has no button', async () => {

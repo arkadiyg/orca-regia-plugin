@@ -4,7 +4,7 @@
 //
 // L'abbinamento per scheda e titolo, e il modello preso dal fondo della trascrizione, vengono da Mission Control 0.2.0 di
 // Junior Sartori (licenza MIT, in NOTICE.md).
-import type { Dipendenze } from './fonti'
+import { stessoPercorso, type Dipendenze } from './fonti'
 
 /** La chiave della preferenza nello storage: la scrive il pannello (panel/chat.js), il worker la legge soltanto. */
 export const CHIAVE_CAMPI = 'chat.campi'
@@ -72,6 +72,17 @@ export function ultimoModello(testo: string): string {
 /** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata, com'era l'ultima volta e cosa diceva. */
 export type MemoriaModelli = Map<string, { percorso: string; cercata: number; modificato: number; modello: string }>
 
+/**
+ * Quando è cambiata una trascrizione. Lancia se il file, o la cartella del suo progetto, è un collegamento simbolico: si
+ * leggono solo file che stanno davvero lì. La radice invece può esserlo: c'è chi tiene `~/.claude` altrove.
+ */
+async function modificata(dip: Dipendenze, percorso: string): Promise<number> {
+  const radice = `${dip.casa}/${TRASCRIZIONI}`
+  const { file, modificato } = await dip.stato(percorso)
+  if (!file || !stessoPercorso(await dip.vero(percorso), (await dip.vero(radice)) + percorso.slice(radice.length))) throw new Error('not a regular file')
+  return modificato
+}
+
 /** Il modello di una sessione di Claude Code. Un file che non è cambiato non si rilegge. Non lancia mai errori: vuoto se non si sa. */
 export async function leggiModello(dip: Dipendenze, mem: MemoriaModelli, sessione: string): Promise<string> {
   if (!ID_SESSIONE.test(sessione)) return ''
@@ -83,15 +94,14 @@ export async function leggiModello(dip: Dipendenze, mem: MemoriaModelli, session
     const radice = `${dip.casa}/${TRASCRIZIONI}`
     for (const cartella of await dip.elenca(radice).catch(() => [])) {
       const percorso = `${radice}/${cartella}/${sessione}.jsonl`
-      // Un collegamento simbolico non è un file: `stato` non lo segue.
-      if (!(await dip.stato(percorso).catch(() => null))?.file) continue
+      if ((await modificata(dip, percorso).catch(() => null)) === null) continue
       sua.percorso = percorso
       break
     }
     if (!sua.percorso) return ''
   }
   try {
-    const { modificato } = await dip.stato(sua.percorso)
+    const modificato = await modificata(dip, sua.percorso)
     if (modificato !== sua.modificato) {
       // Un turno lungo può riempire il fondo di soli risultati: allora vale il modello di prima.
       sua.modello = ultimoModello(await dip.leggiFondo(sua.percorso, FONDO_BYTE)) || sua.modello
@@ -99,6 +109,7 @@ export async function leggiModello(dip: Dipendenze, mem: MemoriaModelli, session
     }
   } catch {
     mem.delete(sessione)
+    return ''
   }
   return sua.modello
 }

@@ -4,7 +4,7 @@
 // nella riga stessa: il comando parte dal secondo clic (regia.js).
 import { etichettaModello } from './models.js'
 import { T } from './testi.js'
-import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, plurale, ritratto, segno, suaDi } from './viste.js'
+import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, nomeBreve, plurale, ritratto, segno, suaDi, suServer } from './viste.js'
 
 // ---------- i campi in più, spenti in partenza (la sezione «chats view» del riquadro «[ prefs ]») ----------
 /** La chiave nello storage del plugin: la scrive il pannello, e il worker legge modelli e token solo se è accesa (src/campi.ts). */
@@ -85,10 +85,13 @@ function riga(r, ora, vista) {
   const k = chiave(r.stato)
   const sotto = [perche(r), r.modello ? etichettaModello(r) : r.agente, r.token ? T.chat.tokens(tokenCorti(r.token)) : '', r.via ? T.chat.via(r.via) : '', r.genere === 'agente' && r.scheda !== r.titolo ? r.scheda : ''].filter(Boolean)
   return `<li class="ch-r c-${k}"><button type="button" class="ch-apri" data-chat-r="${e(r.stato)}" data-k="chat:${e(r.chiave)}"${azApri(r.apri)} title="${e(r.genere === 'chat' ? T.chat.openChat : T.openInOrca)}">
-    <span class="ch-t">${segno(k)}<b class="taglia">${e(titoloDi(r))}</b><span class="ch-q">${r.quando ? fa(r.quando, ora) : ''}</span></span>
+    <span class="ch-t">${segno(k)}${r.genere === 'agente' ? suServer(r) : ''}<b class="taglia">${e(titoloDi(r))}</b><span class="ch-q">${r.quando ? fa(r.quando, ora) : ''}</span></span>
     <span class="ch-p"><span class="ch-s">${T.chat.stati[r.stato]}</span>${sotto.map((t) => ` · ${e(t)}`).join('')}</span>
     ${r.anteprima ? `<span class="ch-a">${e(r.anteprima)}</span>` : ''}</button>${tastoChiudi}${conferma}</li>`
 }
+
+/** Cosa dire dopo una chiusura. Senza risposta (la richiesta è scaduta, il worker si è fermato) non si sa com'è finita, e si dice quello. */
+export const esitoChiusura = (r) => (r?.chiuso ? T.chat.closed : !r || r.incerto ? T.chat.closeUnknown : T.chat.notClosed(r.motivo || ''))
 
 /** Un gruppo: la testata (un tasto che lo richiude, se ha più di una riga), le sue righe e, per un bot, le chat chiuse. */
 function gruppo(g, q, ora, vista) {
@@ -101,7 +104,7 @@ function gruppo(g, q, ora, vista) {
   // Con un filtro si vede sempre quello che ha trovato.
   const piegato = molte && !stati.length && (vista.chatPiegate || []).includes(g.id)
   const conti = STATI_CHAT.map((s) => [s, g.aperte.filter((r) => r.stato === s).length]).filter(([, n]) => n)
-  const nome = `${faccia}<b class="taglia">${e(g.nome || T.chat.elsewhere)}</b>${g.inPausa ? `<span class="muto">${T.stato.paused}</span>` : ''}<span class="ch-conti">${conti.map(([s, n]) => `<span class="c-${chiave(s)}" title="${e(T.chat.stati[s])}">${segno(chiave(s))}<span class="num">${n}</span></span>`).join('')}</span>`
+  const nome = `${faccia}${suServer(b)}<b class="taglia">${e((b?.server ? nomeBreve(b) : g.nome) || T.chat.elsewhere)}</b>${g.inPausa ? `<span class="muto">${T.stato.paused}</span>` : ''}<span class="ch-conti">${conti.map(([s, n]) => `<span class="c-${chiave(s)}" title="${e(T.chat.stati[s])}">${segno(chiave(s))}<span class="num">${n}</span></span>`).join('')}</span>`
   const testa = molte
     ? `<button type="button" class="ch-testa" data-chat-piega="${e(g.id)}" data-k="piega:${e(g.id)}" aria-expanded="${!piegato}" title="${piegato ? T.chat.unfold : T.chat.fold}"><span class="ch-f" aria-hidden="true">${piegato ? '▸' : '▾'}</span>${nome}</button>`
     : `<div class="ch-testa">${nome}</div>`
@@ -146,6 +149,9 @@ export function prossima(voci, fuoco, verso, attesa = false) {
   }
   return ''
 }
+
+/** La voce da cui parte un tasto: con il fuoco su un tasto dentro una riga (chiudi, conferma, annulla) è quella riga. `daChiudere`: la riga che chiede conferma. */
+export const voceDi = (fuoco, daChiudere = '') => (fuoco === 'annulla-chiusura' ? daChiudere && `chat:${daChiudere}` : fuoco.replace(/^(chiudi|conferma):/, 'chat:'))
 
 /** Cosa chiede un tasto: `{ vai: 1 | -1, attesa? }`, `{ stato }` (accende o spegne un filtro). Null: non è un tasto di questa vista. */
 export function tasto(evento) {

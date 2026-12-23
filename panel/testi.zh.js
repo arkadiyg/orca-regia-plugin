@@ -702,6 +702,7 @@ export const ZH = {
     closing: '正在关闭…',
     closed: '终端已关闭。',
     notClosed: (reason) => `未关闭。${reason}`,
+    closeUnknown: 'Orca 没有回应：请查看该终端，它可能已经关闭。',
     prefsHead: '聊天视图',
     prefModel: '显示每个聊天的模型',
     prefTokens: '显示每个聊天的 token 用量',
@@ -718,10 +719,10 @@ export const ZH = {
       nonLetto: '已完成，尚未阅读',
       daPoco: '刚刚完成',
       ferma: '',
-      senzaRiquadro: '未在 Orca 中打开',
+      senzaRiquadro: '在 Orca 中没有标签页',
       chiusa: '已关闭'
     },
-    help: '每个聊天一行。状态取以下第一个成立的：等你处理（它在问你、它的某个 Worker 在问你，或它的某个队列事项在等你）、工作中（正在回复，或它启动的 Worker 正在运行）、失败（上一轮失败，或半小时内有 Worker 失败）、已完成（半小时内完成，或尚未阅读）、空闲。点击会在 Orca 中打开该聊天；已关闭的会重新打开。每个 Bot 下方是它最近关闭的五个聊天。不在 Bot 主目录中的智能体按项目分组，并标出启动它们的 Bot。'
+    help: '每个聊天一行。状态取以下第一个成立的：等你处理（它在问你、它的某个 Worker 在问你，或它的某个队列事项在等你）、工作中（正在回复，或它启动的 Worker 正在运行）、失败（上一轮失败，或半小时内有 Worker 失败）、已完成（半小时内完成，或尚未阅读）、空闲。点击会在 Orca 中打开该聊天；没有标签页或已关闭的会重新打开标签页。每个 Bot 下方是它最近关闭的五个聊天。不在 Bot 主目录中的智能体按项目分组，并标出启动它们的 Bot。'
   },
 
   pannello: {

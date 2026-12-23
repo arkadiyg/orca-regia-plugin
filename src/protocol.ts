@@ -237,6 +237,8 @@ export type Agente = {
    * `contestoPct` dell'avatar sono invece quelli della sua Home, o mancano se non si sa quale sia.
    */
   altreChat?: AltraChat[]
+  /** Solo sull'avatar di un bot che mostra una chat di cui si sa il nome (non è la Home) ma non l'indirizzo: un clic non apre la Home. */
+  nonHome?: true
 }
 
 /** Una sessione di un bot che non è la sua Home (o che non si sa se lo sia), per leggerne la finestra a parte. */
@@ -587,9 +589,10 @@ declare module 'orca' {
     'regia.chat': { output: ElencoChat }
     /**
      * Chiude il terminale di un agente della vista «Chats», per la `chiave` della sua riga: solo dopo la conferma nel
-     * pannello. Il terminale lo ritrova il worker, da Orca, in quel momento; una chat non si chiude mai.
+     * pannello. Il terminale lo ritrova il worker, da Orca, in quel momento; una chat non si chiude mai. `incerto`: il
+     * comando è partito e Orca non ha risposto, quindi il terminale può essersi chiuso o no.
      */
-    'regia.chiudi': { input: { chiave: string }; output: { chiuso: boolean; motivo?: string } }
+    'regia.chiudi': { input: { chiave: string }; output: { chiuso: boolean; incerto?: true; motivo?: string } }
     /** L'immagine caricata di un bot (per id), tra quelle già lette dalle case dei bot. Null: non ne ha. */
     'regia.foto': { input: { bot: string }; output: { impronta: string; url: string } | null }
     /**

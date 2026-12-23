@@ -182,9 +182,10 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
         ...(server || !casaBot ? {} : x.dettagli?.({ scheda: casaBot, titoli: c.home === true ? [c.title, 'Home'] : [c.title], operaio: '' })),
         apri: apri(sessione)
       }
-      // Aperta: Orca ne ha il riquadro, o qualcosa che ha avviato va ancora guardato.
-      if (g || worker.lavorano + worker.aspettano + quanti) aperte.push(riga)
-      else chiuse.push({ ...riga, stato: 'fermo', perche: c.closed === true ? 'chiusa' : 'senzaRiquadro', n: 0 })
+      // Chiusa solo se lo dice Orca: una chat senza riquadro (Orca riavviato, la sua scheda tolta) è ancora aperta, e la sua riga
+      // lo scrive. Una chiusa resta tra le aperte se ha un riquadro, o se qualcosa che ha avviato va ancora guardato.
+      if (c.closed !== true || g || worker.lavorano + worker.aspettano + quanti) aperte.push(riga)
+      else chiuse.push({ ...riga, stato: 'fermo', perche: 'chiusa', n: 0 })
     }
     // Le chat nella casa del bot che `bot chats` non ha ancora nominato (nate un attimo fa).
     for (const [sessione, suo] of botDi) {

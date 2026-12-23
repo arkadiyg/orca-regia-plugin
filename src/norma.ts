@@ -1159,7 +1159,8 @@ function conLaHome(avatar: Agente, sessioni: Agente[], chat: Bot['chatHome'], sc
     contestoPct: home?.contestoPct ?? null,
     // Il numero di una Home non più aggiornata resta segnato anche se l'avatar è una chat che il file di stato non ha.
     ...(home?.vecchio !== undefined ? { vecchio: home.vecchio } : {}),
-    ...(altre.length ? { altreChat: altre } : {})
+    ...(altre.length ? { altreChat: altre } : {}),
+    ...(avatar.terminale === null && avatar.chat && !NOME_HOME.test(avatar.chat) ? { nonHome: true as const } : {})
   }
 }
 
