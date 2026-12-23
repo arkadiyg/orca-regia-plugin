@@ -597,9 +597,12 @@ export const ZH = {
   },
 
   conto: {
-    label: '账号',
-    is: (who) => `Claude 账号：${who}`,
-    ofHome: (who) => `其 Home 聊天的 Claude 账号：${who}`,
+    label: '最后记录的账号',
+    is: (who) => `最后记录的账号：${who}`,
+    ofHome: (who) => `其 Home 聊天最后记录的账号：${who}`,
+    org: (name) => `组织 ${name}`,
+    orgOf: (name) => `${name} 的组织`,
+    who: (email, org) => `${org ? `组织 ${org}，Orca 在其中只知道 ${email}` : `${email} 的组织`}；具体是谁未经确认`,
     why: {
       server: '在已配对的服务器上',
       cronologia: 'Orca 的会话历史没有响应',
@@ -613,8 +616,8 @@ export const ZH = {
       attesa: '还没有读取',
       home: '没有 Home 聊天'
     },
-    prefShow: '显示 Claude 账号',
-    prefWhere: '默认关闭。面板打开时，会读取每份 Claude Code 会话记录最后写明的组织，并在“orca account list”中找到对应的账号。完整邮箱只显示在悬停提示中。'
+    prefShow: '显示最后记录的账号',
+    prefWhere: '默认关闭。面板打开时，会读取每份 Claude Code 会话记录最后写明的组织，并在“orca account list”中找到它。显示的是该组织：由其中哪个人运行未经确认，而且切换到其他账号可能没有被记录。完整邮箱只显示在悬停提示中。'
   },
 
   gerarchia: {

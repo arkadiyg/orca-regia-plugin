@@ -1,7 +1,11 @@
 // The chats of the bots: opening the very chat that was clicked (`orca bot chats open`), and the Chats view.
+import { execFileSync } from 'node:child_process'
+import { closeSync, constants, mkdtempSync, openSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test, afterEach } from 'orca/testing'
 import { BOTS, CHATS, HOME, demoChats, demoHomes, demoSessioni } from '../demo/demo.mjs'
-import { argomentiChat, argomentiChiudi, argomentiDi, argomentiLegame, argomentiTerminali, COMANDI, ID_CHAT, memoriaCli, apriChatDi, SCADENZA_CHAT_MS, type Dipendenze } from './fonti'
+import { argomentiChat, argomentiChiudi, argomentiDi, argomentiLegame, argomentiTerminali, COMANDI, dipendenzeVere, ID_CHAT, memoriaCli, apriChatDi, SCADENZA_CHAT_MS, type Dipendenze } from './fonti'
 import { CHIAVE_AGENTI, CHIAVE_CAMPI, dalFondo, finestraDi, FONDO_BYTE, leggiTrascrizione, memoriaTrascrizioni, normaSessioni, sessioneCerta, sessioneDi, type MemoriaTrascrizioni } from './campi'
 import { contiDelle, normaConti, titolareDalFondo } from './conti'
 import { componi, normaCli, normaMotore } from './norma'
@@ -609,6 +613,55 @@ test('a transcript behind a link is never opened: neither its folder nor the fil
   assert.equal(letti.length, 1)
 })
 
+test('two first reads of one transcript at the same time get the same answer', async () => {
+  const f = finte(), id = S(1), mem = memoriaTrascrizioni()
+  const letti = trascrizioni(f, { [id]: { testo: [risposta('claude-opus-5-5'), diChi(id, 1)].join('\n'), modificato: 1 } })
+  // The Chats view asks while a refresh is still searching; one of the two wants the owner as well.
+  const [a, b, c] = await Promise.all([leggiTrascrizione(f.dip, mem, id), leggiTrascrizione(f.dip, mem, id, true), leggiTrascrizione(f.dip, mem, id, true)])
+  assert.deepEqual([a, b, c].map((x) => x?.modello), Array(3).fill('claude-opus-5-5'))
+  assert.equal(b?.titolare?.org, ORG(1))
+  // The second read is for the owner, which the first did not ask for; the third finds it there.
+  assert.equal(letti.length, 2)
+  assert.equal(mem.inCorso.size, 0)
+})
+
+// The two below use the real file layer, on a temporary folder. Windows has neither named pipes in folders nor these two flags.
+const conCartella = async (fai: (cartella: string) => Promise<void>) => {
+  const cartella = mkdtempSync(join(tmpdir(), 'regia-'))
+  try {
+    await fai(cartella)
+  } finally {
+    rmSync(cartella, { recursive: true, force: true })
+  }
+}
+
+test('a file that has become a link by the time it is opened is not read', () =>
+  conCartella(async (cartella) => {
+    if (process.platform === 'win32') return
+    const dip = dipendenzeVere(), vero = join(cartella, 'real.jsonl'), link = join(cartella, 'link.jsonl')
+    writeFileSync(vero, 'the tail')
+    symlinkSync(vero, link)
+    assert.equal(await dip.leggiFondo(vero, 4), 'tail')
+    await assert.rejects(dip.leggiFondo(link, 4), (e: any) => e.code === 'ELOOP')
+  }))
+
+test('a named pipe in place of a file is refused at once: the open does not wait for a writer', () =>
+  conCartella(async (cartella) => {
+    if (process.platform === 'win32') return
+    const dip = dipendenzeVere(), pipe = join(cartella, 'pipe.jsonl')
+    execFileSync('mkfifo', [pipe])
+    for (const leggi of [dip.leggiFondo, dip.leggiByte]) {
+      const esito = leggi(pipe, 100).then(() => 'read', (e: Error) => e.message)
+      const primo = await Promise.race([esito, new Promise((ok) => setTimeout(ok, 1500, 'still waiting'))])
+      // An open that waits holds a thread until somebody writes: let it go, or the test run never ends.
+      if (primo === 'still waiting') {
+        closeSync(openSync(pipe, constants.O_RDWR | constants.O_NONBLOCK))
+        await esito
+      }
+      assert.match(String(primo), /not a regular file/)
+    }
+  }))
+
 // ---------- the context in use, from the same transcripts ----------
 
 /** A reply with its usage: `token` is what was in the context, split as Claude Code writes it. */
@@ -898,7 +951,7 @@ test('with it on each chat has its own account, a bot the one of its Home Chat, 
   const f = finte(), { letti } = conConti(f)
   const { host, worker } = await monta(f, { [CHIAVE_AGENTI]: { conto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
   const elenco = await aperta(f, worker), r = righe(elenco), q = await avanti(f, worker)
-  const uno = { nome: 'demo.one', email: 'demo.one@example.com', org: 'Org 1' }, due = { nome: 'demo.two', email: 'demo.two@example.org', org: 'Org 2' }
+  const uno = { sigla: 'Org 1', nome: 'demo.one', email: 'demo.one@example.com', org: 'Org 1' }, due = { sigla: 'Org 2', nome: 'demo.two', email: 'demo.two@example.org', org: 'Org 2' }
   assert.deepEqual(r[CHATS.atlas].conto, uno)
   assert.deepEqual(r[CHATS.pricing].conto, due)
   assert.deepEqual(r[CHATS.web1].conto, uno)
@@ -925,8 +978,8 @@ test('with it on each chat has its own account, a bot the one of its Home Chat, 
     // The full email only inside an attribute, never as text.
     assert.equal(html.replace(/<[^>]*>/g, ' ').includes('@example'), false, nome)
   }
-  assert.ok(pagine[0][1].includes('>demo.two</span>') && pagine[0][1].includes('— not one of the accounts Orca knows'))
-  assert.ok(pagine[1][1].includes('Claude account of its Home chat: demo.one@example.com'))
+  assert.ok(pagine[0][1].includes('>org Org 2</span>') && pagine[0][1].includes('— not one of the accounts Orca knows'))
+  assert.ok(pagine[1][1].includes('Last recorded account of its Home chat: organization Org 1, where Orca knows only demo.one@example.com; the person is not confirmed'))
 
   // Off again: nothing of it is left in the picture.
   await host.bridge.call('storage.set', { key: CHIAVE_AGENTI, value: {} })
@@ -943,6 +996,54 @@ test('two accounts in one organization, or two people on this computer in it, ar
     assert.deepEqual([r[CHATS.atlas].conto, r[CHATS.web1].conto, r[CHATS.pricing].conto.nome], [{ manca: 'condivisa' }, { manca: 'condivisa' }, 'demo.two'], caso)
     await attivo?.deactivate()
   }
+})
+
+test('one account in an organization, and a transcript of somebody else in it: only the organization is claimed, never that person', async () => {
+  const f = finte(), { file } = conConti(f)
+  // The only transcript of that organization names a person Orca has no account for: `account list` gives no person id to see it by.
+  file[S(2)].testo = diChi(S(2), 2, 7)
+  const { worker } = await monta(f, { [CHIAVE_AGENTI]: { conto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
+  const elenco = await aperta(f, worker), q = await avanti(f, worker), conto = righe(elenco)[CHATS.pricing].conto
+  assert.equal(conto.sigla, 'Org 2')
+  const C = await import('../panel/chat.js'), { contoHtml, contoInfo, rigaConto } = await import('../panel/conti.js'), { T, impostaLingua } = await import('../panel/testi.js')
+  const html = C.chat(q, NOW, { elenco })
+  assert.ok(html.includes('last recorded account: <span class="chi-conto" title="Last recorded account: organization Org 2, where Orca knows only demo.two@example.org; the person is not confirmed">org Org 2</span>'))
+  // With no name to show (it holds an email), it is still the organization that is named, and the same words are on every form of it.
+  const senza = { sigla: '', nome: 'demo', email: 'demo@example.com', org: '' }
+  assert.equal(contoHtml(senza).replace(/<[^>]*>/g, ''), 'org of demo')
+  assert.equal(contoInfo(senza), 'Last recorded account: the organization of demo@example.com; the person is not confirmed')
+  try {
+    for (const lingua of ['en', 'zh-CN']) {
+      impostaLingua(lingua)
+      assert.equal(T.conto.label, lingua === 'en' ? 'last recorded account' : '最后记录的账号')
+      for (const c of [conto, senza, { manca: 'titolare' }]) for (const diBot of [false, true]) {
+        assert.ok(rigaConto(c, diBot).includes(`<span class="k">${T.conto.label}</span>`))
+        assert.ok(contoInfo(c, diBot).toLowerCase().includes(lingua === 'en' ? 'last recorded account' : '最后记录的账号'))
+      }
+      assert.ok(contoInfo(conto).includes(lingua === 'en' ? 'not confirmed' : '未经确认'))
+    }
+  } finally {
+    impostaLingua('en')
+  }
+})
+
+test('two organizations with the same name are told apart by their account', () => {
+  const g = { orcaSessionId: 's1', agentType: 'claude' }
+  const di = (accounts: any[]) => contiDelle({ schede: [{ agents: [g] }], righe: [{ id: S(1), agente: 'claude', titolo: 'A', scheda: 'w', quando: NOW, gira: true, token: 1 }], idDi: () => ['w'], chat: new Map([['s1', { titolo: 'A', home: false }]]), trascrizioni: new Map([[S(1), { percorso: 'x', titolare: { org: ORG(1), persona: PERSONA(1) } } as any]]), conti: normaConti({ accounts }), aperto: true }).conto({ chiave: 's1', g, titoli: [], programma: '', server: false })
+  assert.deepEqual(di([account(1, 'demo.one@example.com', { organizationName: 'Acme' }), account(2, 'demo.two@example.com')]), { sigla: 'Acme', nome: 'demo.one', email: 'demo.one@example.com', org: 'Acme' })
+  assert.deepEqual(di([account(1, 'demo.one@example.com', { organizationName: 'Acme' }), account(2, 'demo.two@example.com', { organizationName: 'ACME' })]), { sigla: '', nome: 'demo.one', email: 'demo.one@example.com', org: 'Acme' })
+})
+
+test('names in an account come out escaped, as text and in the tooltip', async () => {
+  const { contoHtml, rigaConto } = await import('../panel/conti.js')
+  const cattivo = `"><img src=x onerror=alert(1)>'&`, buono = '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&#39;&amp;'
+  for (const c of [{ sigla: cattivo, nome: 'n', email: 'e', org: 'o' }, { sigla: '', nome: cattivo, email: 'e', org: '' }, { sigla: 's', nome: 'n', email: cattivo, org: 'o' }, { sigla: 's', nome: 'n', email: 'e', org: cattivo }])
+    for (const html of [contoHtml(c), rigaConto(c, true)]) {
+      assert.equal(html.includes('<img'), false)
+      assert.ok(html.includes(buono))
+      // One title, closed where it should be: nothing in the names ends it early.
+      assert.match(html, /<span class="chi-conto" title="[^"<>]*">[^<>]*<\/span>/)
+    }
 })
 
 test('a chat that moves to another account shows the new one at the next line that says so', async () => {

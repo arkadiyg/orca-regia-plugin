@@ -64,7 +64,7 @@ export const COMANDI = {
   chiudi: ['terminal', 'close', '--terminal', '{terminale}'],
   // Un item della coda letto un attimo prima di mandare una scelta: la domanda è ancora quella? `{item}` è il suo numero.
   item1: ['bot', 'item', 'show', '{item}'],
-  // Gli account di Claude che Orca conosce, per dire su quale gira una chat: solo con «show Claude account» acceso e un
+  // Gli account di Claude che Orca conosce, per dire su quale gira una chat: solo con «show last recorded account» acceso e un
   // pannello aperto. Mai `account select`, `add` o `rm`.
   conti: ['account', 'list', '--agent', 'claude'],
   // I soli comandi che scrivono: una scelta della coda, al bot scelto nel menu «Send choices to»
@@ -274,6 +274,9 @@ export function cliDiWindows(
   return [...new Set(basi.filter((b): b is string => Boolean(b)).map((b) => win32.join(b, 'bin', 'orca.exe')))]
 }
 
+/** Aprire una pipe senza nessuno che scrive aspetta per sempre, e tiene fermo un thread: così si apre subito, e poi si vede che non è un file. Windows non ha questo segno. */
+const SENZA_ATTESA = constants.O_NONBLOCK ?? 0
+
 export function dipendenzeVere(): Dipendenze {
   return {
     casa: homedir(),
@@ -315,7 +318,7 @@ export function dipendenzeVere(): Dipendenze {
     },
     vero: (percorso) => realpath(percorso),
     leggiByte: async (percorso, massimo) => {
-      const f = await open(percorso, 'r')
+      const f = await open(percorso, constants.O_RDONLY | SENZA_ATTESA)
       try {
         // La misura si rilegge sul file aperto: tra il controllo e la lettura non può cambiare sotto.
         const s = await f.stat()
@@ -328,7 +331,7 @@ export function dipendenzeVere(): Dipendenze {
     },
     leggiFondo: async (percorso, massimo) => {
       // Un file che nel frattempo è diventato un collegamento non si apre (Windows non ha questo segno: lì vale il controllo di prima).
-      const f = await open(percorso, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      const f = await open(percorso, constants.O_RDONLY | SENZA_ATTESA | (constants.O_NOFOLLOW ?? 0))
       try {
         const s = await f.stat()
         if (!s.isFile()) throw new Error('not a regular file')

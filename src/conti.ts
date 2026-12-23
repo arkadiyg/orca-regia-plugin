@@ -1,6 +1,7 @@
-// L'account di Claude su cui gira ogni chat, spento finché non si accende «show Claude account» nel riquadro «[ prefs ]».
+// L'ultimo account di Claude registrato per ogni chat, spento finché non si accende «show last recorded account» in «[ prefs ]».
 // Claude Code scrive nella trascrizione, più volte, di chi è la sessione (righe `session-owner`: l'id dell'organizzazione e
-// quello della persona, nessun nome). L'ultima vale; il nome viene da `orca account list`. L'account scelto in Orca per i
+// quello della persona, nessun nome). L'ultima vale; il nome viene da `orca account list`, che la persona non la dice: quello
+// che si sa è l'organizzazione, e così si scrive. Una chat spostata su un altro account può non averlo ancora registrato. L'account scelto in Orca per i
 // prossimi avvii non c'entra e non si guarda: non dice su cosa gira una chat già aperta. Funzioni pure, niente letture qui.
 import { abbina, sessioniCon, type Sessione, type Trascrizione } from './campi'
 import type { Conto, SenzaConto } from './protocol'
@@ -131,7 +132,10 @@ export function contiDelle(x: FonteConti): { sessioni: Set<string>; conto: (d: D
     // Due account nella stessa organizzazione: l'elenco di Orca non dice quale è quale persona.
     const persone = new Set([...x.trascrizioni.values()].flatMap((y) => (y.titolare?.org === org ? [y.titolare.persona] : [])))
     if (noti.length > 1 || persone.size > 1) return manca('condivisa')
-    return { nome: noti[0].etichetta, email: noti[0].email, org: noti[0].nome }
+    // L'account è l'unico che Orca ha lì, ma nell'organizzazione può esserci chi Orca non conosce: a schermo va l'organizzazione.
+    const { nome: suo, email, etichetta } = noti[0], sigla = corta(suo)
+    const unica = !x.conti.some((c) => c.org !== org && corta(c.nome).toLowerCase() === sigla.toLowerCase())
+    return { sigla: unica ? sigla : '', nome: etichetta, email, org: suo }
   }
   return { sessioni, conto }
 }

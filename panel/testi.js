@@ -622,11 +622,15 @@ const TESTI = {
     how: (q) => 'Bots and agents together, fullest context window first. The bar is the context used out of the model window, with two fixed marks at 60% and 80%; the last column is what the session is doing and for how long. ' + (q?.fonti.trascrizioni ? 'The tokens are those of the last reply in Claude Code’s own transcript, and the window is the one its documentation gives for that model; for a session the optional state file covers, both come from there. Claude Code may compact a chat well before its window is full. A session' : 'Both numbers come from the optional state file, as whoever writes it measured them: a session') + ' without them is listed at the bottom with a dash, never with a made-up number. A bot’s number is the one of its Home chat, the session named “Home”; its other chats have a row of their own, named after them, and without a Home session the bot has no number. Clicking a row opens that chat or terminal.'
   },
 
-  // The Claude account of each chat (conti.js), with «show Claude account» on.
+  // The last recorded Claude account of each chat (conti.js), with «show last recorded account» on.
   conto: {
-    label: 'account',
-    is: (who) => `Claude account: ${who}`,
-    ofHome: (who) => `Claude account of its Home chat: ${who}`,
+    label: 'last recorded account',
+    is: (who) => `Last recorded account: ${who}`,
+    ofHome: (who) => `Last recorded account of its Home chat: ${who}`,
+    // What is known is the organization; the email is of the one account Orca has there.
+    org: (name) => `org ${name}`,
+    orgOf: (name) => `org of ${name}`,
+    who: (email, org) => `${org ? `organization ${org}, where Orca knows only ${email}` : `the organization of ${email}`}; the person is not confirmed`,
     why: {
       server: 'on a paired server',
       cronologia: 'Orca’s session history does not answer',
@@ -640,8 +644,8 @@ const TESTI = {
       attesa: 'not read yet',
       home: 'no Home chat'
     },
-    prefShow: 'show Claude account',
-    prefWhere: 'Off at first. While a panel is open, it reads which organization each Claude Code transcript names last and finds its account in “orca account list”. The full email is only in the tooltip.'
+    prefShow: 'show last recorded account',
+    prefWhere: 'Off at first. While a panel is open, it reads which organization each Claude Code transcript names last and finds it in “orca account list”. It shows that organization: which person in it ran the chat is not confirmed, and a move to another account may not be recorded. The full email is only in the tooltip.'
   },
 
   // Teams and the hierarchy builder (gerarchia.js), and the tree of the diagram when there is more than one team.

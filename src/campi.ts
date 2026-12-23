@@ -97,7 +97,7 @@ const ID_MODELLO = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]+-]{0,79}$/
 
 // ---------- il contesto in uso, e l'account ----------
 
-/** La chiave delle preferenze «show context use» e «show Claude account» nello storage: la scrive il pannello (panel/contesto.js), il worker la legge soltanto. */
+/** La chiave delle preferenze «show context use» e «show last recorded account» nello storage: la scrive il pannello (panel/contesto.js), il worker la legge soltanto. */
 export const CHIAVE_AGENTI = 'agenti.campi'
 export type CampiAgenti = { contesto: boolean; conto: boolean }
 export const campiAgentiDa = (x: any): CampiAgenti => ({ contesto: x?.contesto === true, conto: x?.conto === true })
@@ -168,8 +168,9 @@ export const misuraDa = (uso: Uso): Misura => (typeof uso === 'string' ? { manca
 
 /** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata, com'era l'ultima volta e cosa diceva. `titolare`: di chi è (src/conti.ts); undefined finché non lo si chiede, null se non lo dice. */
 export type Trascrizione = { radice: string; percorso: string; cercata: number; modificato: number; byte: number; modello: string; uso: Uso; titolare?: Titolare | null }
-export type MemoriaTrascrizioni = { sessioni: Map<string, Trascrizione>; radici: { quando: number; elenco: string[] } | null }
-export const memoriaTrascrizioni = (): MemoriaTrascrizioni => ({ sessioni: new Map(), radici: null })
+/** `inCorso`: la lettura di una sessione che non è ancora finita. */
+export type MemoriaTrascrizioni = { sessioni: Map<string, Trascrizione>; inCorso: Map<string, Promise<Trascrizione | null>>; radici: { quando: number; elenco: string[] } | null }
+export const memoriaTrascrizioni = (): MemoriaTrascrizioni => ({ sessioni: new Map(), inCorso: new Map(), radici: null })
 
 /** Quante cartelle di Claude Code si guardano al massimo, e quanto può essere grande l'elenco che ne tiene Orca. */
 const MASSIMO_RADICI = 20
@@ -216,6 +217,18 @@ async function comE(dip: Dipendenze, radice: string, percorso: string): Promise<
 /** Quello che dice la trascrizione di una sessione di Claude Code; di chi è, solo con `conTitolare`. Un file che non è cambiato non si rilegge. Non lancia mai errori: null se non c'è o non si può leggere. */
 export async function leggiTrascrizione(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare = false): Promise<Trascrizione | null> {
   if (!ID_SESSIONE.test(sessione)) return null
+  // Una lettura per volta: finché la prima cerca, una seconda (la vista «Chats» durante un giro) direbbe che il file non c'è.
+  // Dopo, riparte da quello che la prima ha trovato: di solito le basta vedere che il file non è cambiato.
+  const prima = mem.inCorso.get(sessione)
+  const mia = (prima ?? Promise.resolve()).then(() => leggiAdesso(dip, mem, sessione, conTitolare))
+  mem.inCorso.set(sessione, mia)
+  try {
+    return await mia
+  } finally {
+    if (mem.inCorso.get(sessione) === mia) mem.inCorso.delete(sessione)
+  }
+}
+async function leggiAdesso(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare: boolean): Promise<Trascrizione | null> {
   let sua = mem.sessioni.get(sessione)
   if (!sua?.percorso) {
     if (sua && dip.adesso() - sua.cercata < RICERCA_MS) return null

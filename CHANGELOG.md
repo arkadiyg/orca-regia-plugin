@@ -2,17 +2,18 @@
 
 ## 0.9.6-ag.3 — 2026-12-23
 
-Same capabilities and settings as 0.9.6-ag.2, so updating needs no new approval.
+Same capabilities and settings as 0.9.6-ag.2. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
 
 ### New
 
 - **Context use without a state file.** "Show context use", in the new **agents** section of **[ prefs ]**, off at first, fills the Context view, the rings and the scoreboard from the last reply in each Claude Code chat's own transcript. Only numbers reach the panel, never text. The percentage shows only when the model's window is documented; otherwise the panel gives the tokens and "window unknown". An agent with no number has a dash with the reason. A state file, if set, wins for the agents it covers. While the box is off nothing more is read.
-- **The Claude account of each chat.** "Show Claude account", in the same section and off at first, shows which account each Claude Code chat on this computer runs under: on the rows of the Chats view, on the bots' cards (the account of the Home Chat) and in the Office. It comes from the last line of the chat's transcript that names its organization, matched to one more read command, `orca account list --agent claude`. The label is short, the full email is in the tooltip, and an account that is not certain is a dash with the reason.
+- **The last recorded account of each chat.** "Show last recorded account", in the same section and off at first, shows the Claude account last recorded in each Claude Code chat's transcript on this computer: on the rows of the Chats view, on the bots' cards (the one of the Home Chat) and in the Office. The transcript's organization is matched to one more read command, `orca account list --agent claude`. That list does not say which person is which, so the panel shows the organization, and the tooltip gives the email of the account Orca has there and says the person is not confirmed. A move to another account may not be recorded. What cannot be told is a dash with the reason.
 - **The server's name on a bot's tiles.** A bot on a paired server had only the small mark, with the name on hover. The name is now written beside it on the bot's cards, in the diagram and the team tree, in the Hierarchy, the Office, the Queue by bot and the Chats view. It is on for everyone and reads nothing more. Bots on this computer look the same as before.
 
 ### Changed
 
 - **Transcripts are found in every Claude Code folder Orca uses**, not only in `~/.claude`: also Orca's Claude profiles and the configuration folders it has seen in use. Before, "show the model of each chat" missed those chats.
+- **A named pipe is never waited on.** Files are opened so that a pipe put in place of one between the check and the read is refused at once.
 
 ## 0.9.6-ag.2 — 2026-12-23
 

@@ -1675,7 +1675,7 @@ export type Ingressi = {
   motoreSpento?: boolean
   /** «show context use» è acceso: gli agenti delle schede portano la loro `misura`. */
   trascrizioni?: boolean
-  /** «show Claude account» è acceso: l'account della Home Chat di ogni bot, per id. Gli agenti delle schede portano il loro. */
+  /** «show last recorded account» è acceso: l'account della Home Chat di ogni bot, per id. Gli agenti delle schede portano il loro. */
   contiBot?: Map<string, Conto> | null
   /** Le animazioni sono spente nelle impostazioni. */
   fermo?: boolean
