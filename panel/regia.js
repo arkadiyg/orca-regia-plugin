@@ -811,12 +811,40 @@ document.addEventListener('change', async (evento) => {
   disegna()
 })
 
+/**
+ * I tasti della vista «Chats» (chat.js: `tasto`): N, J, K, le frecce e 1–5. Valgono solo in quella vista, e mai mentre si
+ * scrive in un campo, si usa un menu o il riquadro «[ prefs ]» è aperto. Invio non serve: ogni riga è un tasto col fuoco.
+ */
+function tastiChat(evento) {
+  const da = evento.target instanceof Element ? evento.target : null
+  if (vista !== 'chat' || !elencoChat || evento.defaultPrevented || !$('pref-riquadro').hidden || da?.closest('input, select, textarea, [contenteditable]')) return
+  const t = CHAT.tasto(evento)
+  if (!t) return
+  evento.preventDefault()
+  if (t.stato) {
+    scelte.chatStati = alterna(scelte.chatStati, t.stato)
+    return disegna()
+  }
+  if (t.attesa) {
+    Object.assign(scelte, CHAT.mostraAttese(elencoChat, scelte))
+    disegna()
+  }
+  const voci = [...$('vista').querySelectorAll('[data-chat-r], [data-chat-piega], [data-chat-chiuse]')]
+  const k = CHAT.prossima(voci.map((x) => ({ k: x.dataset.k, stato: x.dataset.chatR || '' })), document.activeElement?.dataset?.k || '', t.vai, t.attesa)
+  const dove = voci.find((x) => x.dataset.k === k)
+  dove?.focus({ preventScroll: true })
+  dove?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+}
+document.addEventListener('keydown', tastiChat)
+
 // Da tastiera: i nodi del diagramma non sono <button>, quindi Invio e Spazio li premono qui.
 document.addEventListener('keydown', (evento) => {
   if (evento.key === 'Escape') {
     if (tab.fisso || tab.sopra) { chiudiTab(); disegna() }
     else if (scelte.prova) { scelte.prova = ''; disegna() }
     else if (scelte.scavalco) { scelte.scavalco = ''; disegna() }
+    // Un Esc che chiude il riquadro «[ prefs ]» (lo fa prefs.js) non toglie anche i filtri.
+    else if (vista === 'chat' && scelte.chatStati.length && $('pref-riquadro').hidden) { scelte.chatStati = []; disegna() }
     return nascondiFumetto()
   }
   if (evento.key !== 'Enter' && evento.key !== ' ') return

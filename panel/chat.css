@@ -1,9 +1,12 @@
 /* La vista «Chats» (chat.js): i filtri per stato, i gruppi per bot e per progetto, una riga per chat.
    Solo i token di regia.css: segue il tema chiaro e quello scuro e il template di colore scelto. */
 
-.ch-filtri { margin-bottom: 10px; }
+.ch-filtri { margin-bottom: 5px; }
+.ch-tasti { font-size: 10.5px; margin-bottom: 10px; }
 .ch-filtri button[aria-pressed="true"] { border-color: var(--c, var(--menta)); color: var(--testo); background: color-mix(in srgb, var(--c, var(--menta)) 12%, transparent); }
 .ch-filtri .segno { color: var(--c); }
+/* Col fuoco da tastiera una riga si porta in vista: non sotto la testata, né sotto la riga in fondo, che restano ferme. */
+.ch-apri, .ch-testa, .ch-chiuse { scroll-margin: 130px 0 48px; }
 .ch-gruppi { display: grid; gap: 10px; align-items: start; }
 .ch-g { border: 1px solid var(--riga); background: var(--carta); padding: 6px 8px 8px; min-width: 0; }
 .ch-g.c-aspetta, .ch-g.c-errore { border-color: var(--c); }

@@ -327,3 +327,20 @@ test('the view: a fold for a bot with two or more open chats, filters that add u
   assert.equal(sporca.includes('<img src=x'), false)
   assert.ok(sporca.includes('&lt;img src=x'))
 })
+
+test('the keys of the view: which ones it takes, where each one goes, and what N opens up to get there', async () => {
+  const { tasto, prossima, mostraAttese } = await import('../panel/chat.js')
+  const premi = (key: string, altro = {}) => tasto({ key, ...altro })
+  assert.deepEqual([premi('n'), premi('N', { shiftKey: true })], [{ vai: 1, attesa: true }, { vai: -1, attesa: true }])
+  assert.deepEqual([premi('j'), premi('ArrowDown'), premi('k'), premi('ArrowUp')], [{ vai: 1 }, { vai: 1 }, { vai: -1 }, { vai: -1 }])
+  assert.deepEqual([premi('1'), premi('5')], [{ stato: 'aspetta te' }, { stato: 'fermo' }])
+  // Shortcuts of Orca and of the system, and the keys the panel already uses, are left alone.
+  for (const [k, altro] of [['n', { metaKey: true }], ['n', { ctrlKey: true }], ['j', { altKey: true }], ['ArrowDown', { shiftKey: true }], ['Enter', {}], [' ', {}], ['Escape', {}], ['Tab', {}], ['6', {}], ['0', {}], ['n', { isComposing: true }]] as const) assert.equal(premi(k, altro), null, k)
+  const voci = [{ k: 'a', stato: '' }, { k: 'b', stato: 'aspetta te' }, { k: 'c', stato: 'fermo' }, { k: 'd', stato: 'aspetta te' }]
+  assert.deepEqual([prossima(voci, '', 1), prossima(voci, '', -1), prossima(voci, 'a', 1), prossima(voci, 'a', -1), prossima(voci, 'd', 1)], ['a', 'd', 'b', 'a', 'd'])
+  assert.deepEqual([prossima(voci, '', 1, true), prossima(voci, 'b', 1, true), prossima(voci, 'd', 1, true), prossima(voci, 'b', -1, true), prossima(voci, '', -1, true), prossima(voci, 'c', 1, true)], ['b', 'd', 'b', 'd', 'd', 'd'])
+  assert.deepEqual([prossima([], '', 1), prossima([voci[0]], 'a', 1, true)], ['', ''])
+  const elenco = { quando: NOW, bot: [{ id: '1', nome: 'A', aperte: [{ stato: 'aspetta te' }], chiuse: [] }, { id: '2', nome: 'B', aperte: [{ stato: 'fermo' }], chiuse: [] }], progetti: [] }
+  assert.deepEqual(mostraAttese(elenco, { chatPiegate: ['b:1', 'b:2'], chatStati: ['fermo'] }), { chatPiegate: ['b:2'], chatStati: [] })
+  assert.deepEqual(mostraAttese(elenco, { chatPiegate: [], chatStati: ['fermo', 'aspetta te'] }).chatStati, ['fermo', 'aspetta te'])
+})

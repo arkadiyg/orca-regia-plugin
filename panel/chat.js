@@ -53,8 +53,46 @@ export function chat(q, ora, vista = {}) {
   const altri = gruppi.filter((g) => !g.bot).map((g) => gruppo(g, q, ora, vista)).join('')
   const n = (y) => y.reduce((s, g) => s + g.aperte.length, 0)
   return `${filtri}
+    <p class="ch-tasti muto">${T.chat.keys}</p>
     ${dei ? `<h2>${T.chat.ofBots} <small class="num">${plurale(n(x.bot), ...T.chat.nOpen)}</small></h2><div class="ch-gruppi">${dei}</div>` : ''}
     ${altri ? `<h2>${T.chat.agents} <small class="num">${n(x.progetti)}</small></h2><div class="ch-gruppi">${altri}</div>` : ''}
     ${dei || altri ? '' : `<p class="niente">${T.chat.noneMatch}</p>`}
     ${comeSiLegge(T.chat.help)}`
+}
+
+// ---------- la tastiera (regia.js la ascolta solo mentre questa vista è aperta) ----------
+/**
+ * Dove va il fuoco: `voci` sono gli elementi della vista in ordine, `{ k, stato }` (`stato` vuoto: non è una riga); `fuoco`
+ * la chiave di quello che ce l'ha. J e K vanno avanti e indietro e si fermano in fondo; `attesa` (N) salta alla prossima
+ * riga che aspetta chi usa il pannello, e dopo l'ultima ricomincia. Vuoto: non c'è dove andare.
+ */
+export function prossima(voci, fuoco, verso, attesa = false) {
+  const n = voci.length, da = voci.findIndex((v) => v.k === fuoco)
+  if (!n) return ''
+  if (!attesa) return da < 0 ? voci[verso > 0 ? 0 : n - 1].k : voci[Math.max(0, Math.min(n - 1, da + verso))].k
+  for (let i = 1; i <= n; i++) {
+    const v = voci[((da < 0 ? (verso > 0 ? -1 : n) : da) + verso * i + n * 2) % n]
+    if (v.stato === STATI_CHAT[0]) return v.k
+  }
+  return ''
+}
+
+/** Cosa chiede un tasto: `{ vai: 1 | -1, attesa? }`, `{ stato }` (accende o spegne un filtro). Null: non è un tasto di questa vista. */
+export function tasto(evento) {
+  if (evento.ctrlKey || evento.metaKey || evento.altKey || evento.isComposing) return null
+  const t = evento.key
+  if (t === 'n' || t === 'N') return { vai: evento.shiftKey ? -1 : 1, attesa: true }
+  if (evento.shiftKey) return null
+  if (t === 'j' || t === 'ArrowDown') return { vai: 1 }
+  if (t === 'k' || t === 'ArrowUp') return { vai: -1 }
+  return /^[1-5]$/.test(t) ? { stato: STATI_CHAT[Number(t) - 1] } : null
+}
+
+/** Le scelte che lasciano vedere ogni riga che aspetta: i suoi gruppi aperti, e nessun filtro che la nasconda. */
+export function mostraAttese(elenco, scelte) {
+  const suoi = gruppiDi(elenco).filter((g) => g.aperte.some((r) => r.stato === STATI_CHAT[0])).map((g) => g.id)
+  return {
+    chatPiegate: scelte.chatPiegate.filter((id) => !suoi.includes(id)),
+    chatStati: scelte.chatStati.length && !scelte.chatStati.includes(STATI_CHAT[0]) && suoi.length ? [] : scelte.chatStati
+  }
 }

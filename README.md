@@ -115,6 +115,8 @@ Each chat has one status, the first of these that holds:
 4. **Done**: it finished in the last half hour; for an agent in a workspace, also when you have not read it yet.
 5. **Idle**: everything else.
 
+With the keyboard, in this view only: **N** and **Shift+N** go to the next and the previous chat that needs you (opening a folded group or clearing a filter that hides it), **J** / **K** or the arrows move one by one, **Enter** opens the chat or folds the group, **1** to **5** switch the five status filters, **Esc** clears them. They do nothing while you type in a field, use a menu or have **[ prefs ]** open.
+
 The view has no refresh of its own: it is drawn from the reads the panel already does. When you open it one round starts at once and reads the closed chats of every bot; from then on they come with the rotation (see **Slow refresh**). Leave the view and those reads stop within 15 seconds. The rules come from [Mission Control](https://github.com/sartorijr92/orca-mission-control) by Junior Sartori (MIT, see [NOTICE](NOTICE.md)).
 
 Until Orca has answered who started a worker, and always for workers of a paired server, that worker does not count for the chat that started it, and its "via" is the bot Orca gives to its workspace.

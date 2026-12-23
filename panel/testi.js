@@ -712,6 +712,7 @@ const TESTI = {
     unfold: 'unfold',
     filterBy: 'Show only these chats',
     filterKey: (n) => `show only these, or stop (key ${n})`,
+    keys: 'N / Shift+N next that needs you · J K or ↑ ↓ move · Enter open or fold · 1–5 filter · Esc clear',
     none: 'No bot and no agent yet.',
     noneOpen: 'no open chat',
     noneMatch: 'No open chat is in these states.',

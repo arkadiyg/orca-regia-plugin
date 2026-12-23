@@ -8,6 +8,7 @@ A fork of Regia 0.9.6 (`arkadiyg/orca-regia-plugin`) with the features of the Mi
 
 - **A click on a chat opens that chat.** "Open chat" on a bot's card opens its Home Chat, and "answer in …'s chat" in the Queue opens the chat the item came from (the Home Chat when Orca does not say which), with one more command of the fixed list: `orca bot chats open --chat <id> --bot <id> --focus`. Before, both opened the bot's home workspace on whatever tab was last in front. That is still what happens when Orca cannot open the chat (cryptosecco/orca-regia-plugin#33).
 - **A Chats view**, next to the Overview: one row per chat, with one status (Needs you, Working, Failed, Done, Idle) and the reason for it. Bots with two or more open chats fold, the status buttons filter and add up, each bot has its five most recently closed chats to open again, and agents outside the bots' homes are grouped by project, with the bot that started them. It uses the reads the panel already does; the closed chats (`orca bot chats --all`) and who started each worker (`orca orchestration dispatch-show`) are read only while the view is on screen. In English and Simplified Chinese.
+- **The Chats view with the keyboard.** N and Shift+N: next and previous chat that needs you. J, K and the arrows: move. Enter: open or fold. 1–5: status filters. Esc: clear them. Only in that view, never while typing in a field.
 
 ## 0.9.6 — 2026-12-22
 

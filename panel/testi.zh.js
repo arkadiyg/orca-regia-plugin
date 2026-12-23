@@ -684,6 +684,7 @@ export const ZH = {
     unfold: '展开',
     filterBy: '只显示这些聊天',
     filterKey: (n) => `只显示这些，再按一次取消（按键 ${n}）`,
+    keys: 'N / Shift+N 下一个等你处理的 · J K 或 ↑ ↓ 移动 · Enter 打开或收起 · 1–5 筛选 · Esc 清除',
     none: '还没有 Bot 或智能体。',
     noneOpen: '没有打开的聊天',
     noneMatch: '没有处于这些状态的已打开聊天。',
