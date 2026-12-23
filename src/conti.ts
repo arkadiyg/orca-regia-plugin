@@ -85,8 +85,8 @@ export type FonteConti = {
   conti: ContoNoto[] | 'attesa' | 'elenco'
   aperto: boolean
 }
-/** Una chat o un agente di cui dire l'account: `g` e `scheda` come li dà `worktree ps` (`g` manca se la chat non ha un riquadro), `programma` il tipo di agente. */
-export type DiChi = { chiave: string; g?: any; scheda?: any; titoli: unknown[]; programma: string; server: boolean }
+/** Una chat o un agente di cui dire l'account: `g` e `scheda` come li dà `worktree ps` (`g` manca se la chat non ha un riquadro), `programma` il tipo di agente. `doppia`: un'altra chat dello stesso bot, che non è tra le righe, ha lo stesso titolo. */
+export type DiChi = { chiave: string; g?: any; scheda?: any; titoli: unknown[]; programma: string; server: boolean; doppia?: boolean }
 
 /**
  * Chi dà l'account di ogni chat. Si passa due volte su tutte le chat: la prima dice in `sessioni` quali trascrizioni
@@ -109,7 +109,7 @@ export function contiDelle(x: FonteConti): { sessioni: Set<string>; conto: (d: D
     // Una chat senza riquadro non ha niente che dica quale sessione è la sua, oltre al titolo: vale solo se è una.
     const sue = d.scheda ? sessioniCon(righe, x.idDi(d.scheda), d.titoli) : []
     if (sue.length !== 1 || sue[0].agente !== 'claude') return { manca: sue.length > 1 ? 'ambigua' : 'sessione' }
-    return { sessione: sue[0].id }
+    return d.doppia ? { manca: 'ambigua' } : { sessione: sue[0].id }
   }
 
   const conto = (d: DiChi): Conto => {

@@ -5,7 +5,7 @@ import * as GER from './gerarchia.js'
 import * as CHAT from './chat.js'
 import { T } from './testi.js'
 import { avviaColori, sezioneColori } from './colors.js'
-import { sezioneAgenti } from './contesto.js'
+import { conDatiScelti, sezioneAgenti } from './contesto.js'
 import { sezioneModelli, PREF_MODELLI } from './models.js'
 import { montaPrefs } from './prefs.js'
 import { avviaLingua, interruttore } from './lingua.js'
@@ -39,7 +39,13 @@ let vista = 'panoramica'
 // esiti dell'ultimo invio, e se una richiesta è in corso.
 const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, chatStati: [], chatPiegate: [], chatChiuse: [], chatDaChiudere: '', chatGettone: '', chatLavora: false, chatInChiusura: false }
 // Le righe della vista «Chats» (`regia.chat`): si chiedono solo mentre la si guarda, e a ogni quadro nuovo.
-let elencoChat = null
+const chatTenute = CHAT.tieniRighe({ chiedi: () => api.plugin.request('regia.chat'), vedi: campiVisti })
+// Le due sezioni di «[ prefs ]» che accendono dati di chi guarda: finché non sono lette, quei dati non si mostrano.
+let sezChat = null, sezAgenti = null
+/** I campi in più che si possono mostrare adesso. */
+function campiVisti() {
+  return { ...sezChat?.visti(), ...sezAgenti?.visti() }
+}
 const CHIAVE_CHIUSE = 'coda.corsieChiuse'
 // Piattaforma e modello sulle schede: mostrarli o no, in breve o per intero (models.js; nello storage del pannello).
 let prefModelli = { ...PREF_MODELLI }
@@ -191,7 +197,7 @@ document.addEventListener('error', (evento) => {
 function disegna() {
   if (!quadro) return
   // Le poche frasi fisse che il worker scrive nei dati vanno nella lingua scelta; i clic lavorano sul quadro com'è.
-  disegnaQuadro(V.nellaLingua(quadro), Date.now())
+  disegnaQuadro(V.nellaLingua(conDatiScelti(quadro, campiVisti())), Date.now())
 }
 function disegnaQuadro(quadro, ora) {
   // Se il file di stato è stato tolto, una vista che non ha più la sua scheda torna alla Overview. Se per un giro non si
@@ -221,7 +227,7 @@ function disegnaQuadro(quadro, ora) {
     void el.offsetWidth
     el.classList.add(Number(el.textContent) > Number(prima) ? 'sale' : 'scende')
   }
-  metti($('vista'), VISTE[vista](q, ora, { ...scelte, elenco: elencoChat, nati: [...mosse.nati.keys()], spenti: [...mosse.spenti.keys()], usciti: mosse.usciti, entrati: [...mosse.entrati.keys()], partiti: mosse.partiti, passati: [...mosse.passati.keys()] }), 'vista')
+  metti($('vista'), VISTE[vista](q, ora, { ...scelte, elenco: chatTenute.righe(), nati: [...mosse.nati.keys()], spenti: [...mosse.spenti.keys()], usciti: mosse.usciti, entrati: [...mosse.entrati.keys()], partiti: mosse.partiti, passati: [...mosse.passati.keys()] }), 'vista')
   // La scheda della prova scelta sta sotto ogni vista: dal vivo finché gira, col registro quando è finita.
   const prova = scelte.prova ? (quadro.sandbox?.prove ?? []).find((p) => p.id === scelte.prova) : null
   if (prova) copiaProva = prova
@@ -407,10 +413,7 @@ async function chiudiAgente(chiave) {
 async function caricaChat() {
   if (vista !== 'chat') return
   try {
-    const r = await api.plugin.request('regia.chat')
-    if (!r || !Array.isArray(r.bot)) return
-    elencoChat = r
-    if (vista === 'chat') disegna()
+    if ((await chatTenute.carica()) && vista === 'chat') disegna()
   } catch (errore) {
     console.error('[panel]', errore)
   }
@@ -874,7 +877,7 @@ document.addEventListener('change', async (evento) => {
  */
 function tastiChat(evento) {
   const da = evento.target instanceof Element ? evento.target : null
-  if (vista !== 'chat' || !elencoChat || evento.defaultPrevented || !$('pref-riquadro').hidden || da?.closest('input, select, textarea, [contenteditable]')) return
+  if (vista !== 'chat' || !chatTenute.righe() || evento.defaultPrevented || !$('pref-riquadro').hidden || da?.closest('input, select, textarea, [contenteditable]')) return
   const t = CHAT.tasto(evento)
   if (!t) return
   evento.preventDefault()
@@ -883,7 +886,7 @@ function tastiChat(evento) {
     return disegna()
   }
   if (t.attesa) {
-    Object.assign(scelte, CHAT.mostraAttese(elencoChat, scelte))
+    Object.assign(scelte, CHAT.mostraAttese(chatTenute.righe(), scelte))
     disegna()
   }
   const voci = [...$('vista').querySelectorAll('[data-chat-r], [data-chat-piega], [data-chat-chiuse]')]
@@ -1099,10 +1102,21 @@ try {
 // Il tasto «[ prefs ]» della barra: una sezione per argomento (prefs.js), ognuna con le sue preferenze salvate.
 const sezModelli = await sezioneModelli({ storage: api.storage, cambiate: (p, daFuori) => { prefModelli = p; disegna(); if (daFuori) prefs?.ridisegna() } })
 prefModelli = sezModelli.pref
+/** Una casella è cambiata, o il suo salvataggio è finito: quello che è spento sparisce adesso, il resto si richiede. */
+function campiCambiati(daFuori) {
+  chatTenute.scelta()
+  disegna()
+  void caricaChat()
+  if (daFuori) prefs?.ridisegna()
+}
+function nonSalvata(motivo) {
+  avviso(T.prefs.failed(motivo || T.pannello.errorWord))
+  prefs?.ridisegna()
+}
 // La sezione «chats view»: i campi in più delle righe li legge il worker, quindi a scelta salvata si richiedono le righe.
-const sezChat = await CHAT.sezioneChat({ storage: api.storage, cambiate: (daFuori) => { void caricaChat(); if (daFuori) prefs?.ridisegna() } })
+sezChat = await CHAT.sezioneChat({ storage: api.storage, cambiate: campiCambiati, fallita: nonSalvata })
 // La sezione «agents»: anche questi li legge il worker, che appena la scelta è salvata rifà il quadro; l'account sta anche sulle righe delle chat.
-const sezAgenti = await sezioneAgenti({ storage: api.storage, cambiate: (daFuori) => { void caricaChat(); if (daFuori) prefs?.ridisegna() } })
+sezAgenti = await sezioneAgenti({ storage: api.storage, cambiate: campiCambiati, fallita: nonSalvata })
 // La sezione «colors»: il template si vede subito (scegli lo mette su <html> prima di salvarlo), quindi il riquadro si
 // ridisegna col radio nuovo; se il salvataggio non riesce torna quello di prima, il riquadro si rimette a posto e lo
 // si dice.

@@ -113,27 +113,45 @@ export function montaPrefs({ tasto, riquadro, sezioni }) {
 
 /**
  * Una sezione fatta di caselle, spente finché non si accendono, salvate insieme sotto `chiave`. `da`: quello che c'è nello
- * storage, un sì o un no per campo; `voci`: le parole di ogni casella; `note`: le righe sotto. Legge la preferenza, la salva
- * quando cambia e, a cose salvate, chiama `cambiate`: chi legge lo storage è il worker, e prima non lo sa. `cambiate(true)`:
- * la scelta è cambiata altrove. Lo storage che non risponde non rompe niente.
+ * storage, un sì o un no per campo; `voci`: le parole di ogni casella; `note`: le righe sotto.
+ *
+ * Le caselle accendono dati di chi guarda, quindi quello che si vede segue sempre la scelta più prudente. `visti()`: i campi che
+ * si possono mostrare adesso, cioè quelli accesi e salvati; uno appena spento non c'è più, anche se il salvataggio è in corso.
+ * `cambiate()` si chiama subito al clic (`visti` è già cambiato) e di nuovo a cose salvate, perché chi legge lo storage è il
+ * worker e prima non lo sa; `cambiate(true)`: la scelta è cambiata altrove. Se il salvataggio non riesce, le caselle tornano a
+ * quello che lo storage ha davvero, e `fallita(motivo)` lo dice.
  */
-export async function sezioneSpunte({ storage, cambiate, id, chiave, da, titolo, voci, note }) {
-  const leggi = async () => {
+export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, id, chiave, da, titolo, voci, note }) {
+  const leggi = async (seNo) => {
     try {
       return da(await storage?.get(chiave))
     } catch {
-      return da(null)
+      return seNo
     }
   }
-  const salva = async () => {
-    try {
-      await storage?.set(chiave, campi)
-    } catch {
-      // Non si salva: il worker non lo sa, e resta tutto com'era.
-    }
-    cambiate()
+  // `salvati`: quello che c'è nello storage; `campi`: quello che dicono le caselle.
+  let salvati = await leggi(da(null)), campi = salvati
+  // Una cosa per volta, nell'ordine dei clic: se no un salvataggio lento arriva dopo quello che lo corregge.
+  let coda = Promise.resolve(), ultimo = 0
+  const salva = () => {
+    const voluti = campi, mio = ++ultimo
+    coda = coda.then(async () => {
+      let motivo = null
+      try {
+        if (!storage) throw new Error('no storage')
+        await storage.set(chiave, voluti)
+        salvati = voluti
+      } catch (errore) {
+        motivo = String(errore?.message || errore?.code || '')
+        salvati = await leggi(salvati)
+      }
+      // Intanto si è cliccato ancora: decide quel salvataggio, che porta tutte le caselle.
+      if (mio !== ultimo) return
+      campi = salvati
+      cambiate()
+      if (motivo !== null) fallita(motivo)
+    })
   }
-  let campi = await leggi()
   const sezione = {
     id,
     disegna: () => `<fieldset class="pref"><legend class="pref-t">${e(titolo())}</legend>${Object.entries(voci()).map(([campo, testo]) => `<label class="pref-r"><input type="checkbox"${campi[campo] ? ' checked' : ''} data-pref="${id}-${campo}"><span>${e(testo)}</span></label>`).join('')}</fieldset>${note().map((t) => `<p class="pref-n muto">${e(t)}</p>`).join('')}`,
@@ -141,15 +159,19 @@ export async function sezioneSpunte({ storage, cambiate, id, chiave, da, titolo,
       const campo = Object.keys(voci()).find((c) => el.dataset.pref === `${id}-${c}`)
       if (!campo) return false
       campi = { ...campi, [campo]: el.checked }
-      void salva()
+      salva()
+      cambiate()
       return true
     }
   }
   try {
     storage?.onDidChange?.((cambio) => {
       if (cambio && typeof cambio.key === 'string' && cambio.key !== chiave) return
-      void leggi().then((nuovi) => {
-        if (Object.keys(nuovi).every((k) => nuovi[k] === campi[k])) return
+      coda = coda.then(async () => {
+        const visto = ultimo, nuovi = await leggi(da(null))
+        const uguali = Object.keys(nuovi).every((k) => nuovi[k] === campi[k] && nuovi[k] === salvati[k])
+        salvati = nuovi
+        if (uguali || visto !== ultimo) return
         campi = nuovi
         cambiate(true)
       })
@@ -157,5 +179,5 @@ export async function sezioneSpunte({ storage, cambiate, id, chiave, da, titolo,
   } catch {
     // Un Orca senza questo evento: la scelta fatta altrove arriva alla prossima apertura.
   }
-  return { sezione }
+  return { sezione, visti: () => Object.fromEntries(Object.keys(campi).map((k) => [k, campi[k] && salvati[k]])) }
 }

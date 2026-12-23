@@ -20,10 +20,11 @@ export function tokenCorti(n) {
   return `${m < 99.95 ? m.toFixed(1).replace(/\.0$/, '') : Math.round(m)}M`
 }
 /** La sezione «chats view» dei prefs. */
-export const sezioneChat = ({ storage, cambiate }) =>
+export const sezioneChat = ({ storage, cambiate, fallita }) =>
   sezioneSpunte({
     storage,
     cambiate,
+    fallita,
     id: 'chat',
     chiave: CHIAVE_CAMPI,
     da: campiDa,
@@ -31,6 +32,36 @@ export const sezioneChat = ({ storage, cambiate }) =>
     voci: () => ({ modello: T.chat.prefModel, token: T.chat.prefTokens, anteprima: T.chat.prefPreview }),
     note: () => [T.chat.prefWhere, T.chat.prefPreviewWhat]
   })
+
+/** Le righe con i soli campi in più che si vogliono vedere (`vedi`: `modello`, `token`, `anteprima`, `conto`), qualunque cosa abbia mandato il worker. */
+export function conCampi(elenco, vedi) {
+  const via = ['modello', 'token', 'anteprima', 'conto'].filter((k) => !vedi[k])
+  if (!elenco || !via.length) return elenco
+  const pulite = (righe) => righe.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !via.includes(k))))
+  return { ...elenco, bot: elenco.bot.map((b) => ({ ...b, aperte: pulite(b.aperte), chiuse: pulite(b.chiuse) })), progetti: elenco.progetti.map((p) => ({ ...p, aperte: pulite(p.aperte) })) }
+}
+/**
+ * Le righe che il pannello tiene. `chiedi`: la richiesta al worker; `vedi`: i campi che si possono mostrare adesso. Un campo
+ * spento sparisce subito anche da quello che si tiene (`scelta`, da chiamare a ogni cambio di preferenza), e non torna con una
+ * risposta partita prima del cambio, né con una arrivata dopo una più nuova. `carica` dice se c'è qualcosa di nuovo.
+ */
+export function tieniRighe({ chiedi, vedi }) {
+  let righe = null, scelte = 0, partite = 0, arrivata = 0
+  return {
+    righe: () => conCampi(righe, vedi()),
+    scelta: () => {
+      scelte++
+      righe = conCampi(righe, vedi())
+    },
+    carica: async () => {
+      const mia = ++partite, prima = scelte, r = await chiedi()
+      if (!r || !Array.isArray(r.bot) || prima !== scelte || mia < arrivata) return false
+      arrivata = mia
+      righe = conCampi(r, vedi())
+      return true
+    }
+  }
+}
 
 /** Gli stati, dal più urgente: è l'ordine delle righe, dei filtri e dei tasti 1–5. */
 export const STATI_CHAT = ['aspetta te', 'al lavoro', 'errore', 'finito', 'fermo']

@@ -828,7 +828,8 @@ const TESTI = {
   // The «[ prefs ]» button in the top bar and its box (prefs.js): one section per subject.
   prefs: {
     button: '[ prefs ]',
-    title: 'Panel preferences'
+    title: 'Panel preferences',
+    failed: (reason) => `The preference was not saved: ${reason}. The boxes show what is saved.`
   },
   // The language of the panel: the «EN / 中文» switch in the top bar (lingua.js).
   lingua: {

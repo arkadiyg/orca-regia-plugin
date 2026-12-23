@@ -19,8 +19,32 @@ const ALTRO = EDIZIONE.contesto || {}
 /** La chiave nello storage del plugin: la scrive il pannello, e il worker legge la cronologia e le trascrizioni solo se una è accesa (src/campi.ts). */
 export const CHIAVE_AGENTI = 'agenti.campi'
 export const campiAgentiDa = (x) => ({ contesto: x?.contesto === true, conto: x?.conto === true })
-export const sezioneAgenti = ({ storage, cambiate }) =>
-  sezioneSpunte({ storage, cambiate, id: 'agenti', chiave: CHIAVE_AGENTI, da: campiAgentiDa, titolo: () => T.contesto.prefsHead, voci: () => ({ contesto: T.contesto.prefShow, conto: T.conto.prefShow }), note: () => [T.contesto.prefWhere, T.conto.prefWhere] })
+export const sezioneAgenti = ({ storage, cambiate, fallita }) =>
+  sezioneSpunte({ storage, cambiate, fallita, id: 'agenti', chiave: CHIAVE_AGENTI, da: campiAgentiDa, titolo: () => T.contesto.prefsHead, voci: () => ({ contesto: T.contesto.prefShow, conto: T.conto.prefShow }), note: () => [T.contesto.prefWhere, T.conto.prefWhere] })
+
+/**
+ * Il quadro con i soli dati delle trascrizioni che si vogliono vedere (`vedi`: `contesto`, `conto`): una casella appena spenta
+ * vale da subito, prima che il worker rifaccia il quadro. Il contesto che viene dal file di stato resta.
+ */
+export function conDatiScelti(q, vedi) {
+  if (!q || (vedi.contesto && vedi.conto)) return q
+  const daTrascrizione = (a) => a.ctxDa || a.ctxManca
+  const agente = (a) => {
+    const { conto, ctxDa, ctxManca, altreChat, ...resto } = a
+    if (vedi.contesto) return { ...resto, ...(ctxDa ? { ctxDa } : {}), ...(ctxManca ? { ctxManca } : {}), ...(altreChat ? { altreChat } : {}) }
+    const altre = (altreChat || []).filter((c) => !daTrascrizione(c))
+    return { ...resto, ...(ctxDa ? { contesto: null, finestra: null, contestoPct: null } : {}), ...(altre.length ? { altreChat: altre } : {}), ...(vedi.conto && conto ? { conto } : {}) }
+  }
+  const gruppi = (elenco) => elenco.map((p) => ({ ...p, agenti: p.agenti.map(agente) }))
+  const { trascrizioni, ...fonti } = q.fonti
+  return {
+    ...q,
+    fonti: vedi.contesto ? q.fonti : fonti,
+    ...(q.progetti ? { progetti: gruppi(q.progetti) } : {}),
+    ...(q.ufficio ? { ufficio: gruppi(q.ufficio) } : {}),
+    ...(q.bot && !vedi.conto ? { bot: q.bot.map(({ conto, ...b }) => b) } : {})
+  }
+}
 
 /** Quanto contesto ha usato una sessione, in percento (anche con la virgola). Null: il dato non c'è, e non si inventa. */
 export const pctContesto = (a) => {

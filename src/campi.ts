@@ -90,8 +90,10 @@ export function abbina(schede: any[], righe: Sessione[] | null, idDi: (scheda: a
 export const TRASCRIZIONI = '.claude/projects'
 /** Di una trascrizione si legge solo il fondo. */
 export const FONDO_BYTE = 256 * 1024
-/** Dopo quanto si ricerca una trascrizione che non c'era, e si rilegge l'elenco delle radici. */
+/** Dopo quanto si ricerca una trascrizione, e si rilegge l'elenco delle radici. */
 const RICERCA_MS = 60_000
+/** Dopo quanto una che c'è già si ricerca in tutte le cartelle, non solo in quella col nome della sua. */
+const RICERCA_INTERA_MS = 10 * 60_000
 const ID_SESSIONE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ID_MODELLO = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]+-]{0,79}$/
 
@@ -166,8 +168,8 @@ export const misuraDa = (uso: Uso): Misura => (typeof uso === 'string' ? { manca
 
 // ---------- la lettura ----------
 
-/** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata, com'era l'ultima volta e cosa diceva. `titolare`: di chi è (src/conti.ts); undefined finché non lo si chiede, null se non lo dice. */
-export type Trascrizione = { radice: string; percorso: string; cercata: number; modificato: number; byte: number; modello: string; uso: Uso; titolare?: Titolare | null }
+/** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata (`cercataTutta`: in ogni cartella), com'era l'ultima volta e cosa diceva. `filo`: l'id dell'ultimo messaggio che c'era. `titolare`: di chi è (src/conti.ts); undefined finché non lo si chiede, null se non lo dice. */
+export type Trascrizione = { radice: string; percorso: string; cercata: number; cercataTutta: number; filo: string; modificato: number; byte: number; modello: string; uso: Uso; titolare?: Titolare | null }
 /** `inCorso`: la lettura di una sessione che non è ancora finita. */
 export type MemoriaTrascrizioni = { sessioni: Map<string, Trascrizione>; inCorso: Map<string, Promise<Trascrizione | null>>; radici: { quando: number; elenco: string[] } | null }
 export const memoriaTrascrizioni = (): MemoriaTrascrizioni => ({ sessioni: new Map(), inCorso: new Map(), radici: null })
@@ -214,6 +216,8 @@ async function comE(dip: Dipendenze, radice: string, percorso: string): Promise<
   return { modificato, byte }
 }
 
+const nuova = (adesso: number): Trascrizione => ({ radice: '', percorso: '', cercata: adesso, cercataTutta: adesso, filo: '', modificato: 0, byte: 0, modello: '', uso: 'nessuna' })
+
 /** Quello che dice la trascrizione di una sessione di Claude Code; di chi è, solo con `conTitolare`. Un file che non è cambiato non si rilegge. Non lancia mai errori: null se non c'è o non si può leggere. */
 export async function leggiTrascrizione(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare = false): Promise<Trascrizione | null> {
   if (!ID_SESSIONE.test(sessione)) return null
@@ -228,39 +232,63 @@ export async function leggiTrascrizione(dip: Dipendenze, mem: MemoriaTrascrizion
     if (mem.inCorso.get(sessione) === mia) mem.inCorso.delete(sessione)
   }
 }
-async function leggiAdesso(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare: boolean): Promise<Trascrizione | null> {
-  let sua = mem.sessioni.get(sessione)
-  if (!sua?.percorso) {
-    if (sua && dip.adesso() - sua.cercata < RICERCA_MS) return null
-    sua = { radice: '', percorso: '', cercata: dip.adesso(), modificato: 0, byte: 0, modello: '', uso: 'nessuna' }
-    mem.sessioni.set(sessione, sua)
-    // La stessa sessione in due radici: vale quella scritta per ultima.
-    let ultima = -Infinity
-    for (const radice of await radiciDi(dip, mem)) {
-      for (const cartella of await dip.elenca(radice).catch(() => [])) {
-        const percorso = `${radice}/${cartella}/${sessione}.jsonl`
-        const c = await comE(dip, radice, percorso).catch(() => null)
-        if (!c || c.modificato <= ultima) continue
-        ultima = c.modificato
-        sua.radice = radice
-        sua.percorso = percorso
-      }
+/**
+ * Dov'è la trascrizione di una sessione: tra più d'una vale quella scritta per ultima. `cartella`: si guarda solo in quella, in
+ * ogni radice. Claude Code dà alla cartella il nome del percorso in cui lavora, quindi una chat ripresa con un altro profilo
+ * scrive in un'altra radice ma in una cartella con lo stesso nome: un file per radice, invece di uno per progetto.
+ */
+async function cerca(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, cartella?: string): Promise<{ radice: string; percorso: string; modificato: number } | null> {
+  let ultima: { radice: string; percorso: string; modificato: number } | null = null
+  for (const radice of await radiciDi(dip, mem)) {
+    for (const nome of cartella ? [cartella] : await dip.elenca(radice).catch(() => [])) {
+      const percorso = `${radice}/${nome}/${sessione}.jsonl`
+      const c = await comE(dip, radice, percorso).catch(() => null)
+      if (c && (!ultima || c.modificato > ultima.modificato)) ultima = { radice, percorso, modificato: c.modificato }
     }
-    if (!sua.percorso) return null
   }
+  return ultima
+}
+
+/** L'id dell'ultimo messaggio di un fondo, o niente. Dentro il testo di una conversazione le virgolette hanno davanti una barra: lì non si trova. */
+function filoDi(testo: string): string {
+  const i = testo.lastIndexOf('"uuid":"'), id = i < 0 ? '' : testo.slice(i + 8, i + 44)
+  return ID_SESSIONE.test(id) ? id : ''
+}
+
+async function leggiAdesso(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare: boolean): Promise<Trascrizione | null> {
+  const adesso = dip.adesso()
+  let sua = mem.sessioni.get(sessione)
+  if (!sua || adesso - sua.cercata >= RICERCA_MS) {
+    const tutta = !sua?.percorso || adesso - sua.cercataTutta >= RICERCA_INTERA_MS
+    // Segnato prima di cercare: chi guarda intanto sa che la si sta già cercando.
+    if (sua) sua.cercata = adesso
+    else mem.sessioni.set(sessione, (sua = nuova(adesso)))
+    if (tutta) sua.cercataTutta = adesso
+    const trovata = await cerca(dip, mem, sessione, tutta ? undefined : sua.percorso.split('/').at(-2))
+    // In un altro posto è un altro file: di quello di prima non vale niente.
+    if (trovata && trovata.percorso !== sua.percorso) {
+      sua = { ...nuova(adesso), cercataTutta: sua.cercataTutta, radice: trovata.radice, percorso: trovata.percorso }
+      mem.sessioni.set(sessione, sua)
+    }
+  }
+  if (!sua.percorso) return null
   try {
     const { modificato, byte } = await comE(dip, sua.radice, sua.percorso)
     if (modificato !== sua.modificato || byte !== sua.byte || (conTitolare && sua.titolare === undefined)) {
       const testo = await dip.leggiFondo(sua.percorso, FONDO_BYTE), letto = dalFondo(testo)
-      // Un turno lungo può riempire il fondo di soli risultati. Il modello di prima vale ancora; il contesto solo se tra una
-      // lettura e l'altra non è rimasto un pezzo non letto, dove può esserci stata una compattazione.
-      const diSeguito = sua.byte > 0 && byte >= sua.byte && byte - sua.byte <= FONDO_BYTE / 2
-      sua.uso = letto.uso ?? (diSeguito ? sua.uso : byte <= FONDO_BYTE ? 'nessuna' : 'lontana')
-      sua.modello = letto.modello || sua.modello
+      // Un file che sta tutto nel fondo dice tutto lui. Di uno più grande, un turno lungo può riempire il fondo di soli
+      // risultati: quello che si sapeva vale ancora se è lo stesso file cresciuto (l'ultimo messaggio di prima c'è ancora: uno
+      // messo al suo posto non ce l'ha, nemmeno riscritto sotto lo stesso nome) e se tra una lettura e l'altra non è rimasto un
+      // pezzo non letto, dove può esserci stata una compattazione.
+      const intero = byte <= FONDO_BYTE
+      const diSeguito = !intero && sua.filo !== '' && testo.includes(`"${sua.filo}"`) && byte >= sua.byte && byte - sua.byte <= FONDO_BYTE / 2
+      sua.uso = letto.uso ?? (diSeguito ? sua.uso : intero ? 'nessuna' : 'lontana')
+      sua.modello = letto.modello || (diSeguito ? sua.modello : '')
       if (conTitolare) {
         const titolare = titolareDalFondo(testo, sessione)
         sua.titolare = titolare !== undefined ? titolare : ((diSeguito && sua.titolare) || null)
       } else delete sua.titolare
+      sua.filo = filoDi(testo)
       sua.modificato = modificato
       sua.byte = byte
     }

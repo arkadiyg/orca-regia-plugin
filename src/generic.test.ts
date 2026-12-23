@@ -266,6 +266,8 @@ test('the CLI is launched with an environment that has APPDATA on Windows, where
   assert.equal(envPerLaCli({ APPDATA: 'D:\\altro' }, 'C:\\Users\\demo', 'win32').APPDATA, 'D:\\altro')
   // Anywhere else nothing changes.
   assert.deepEqual(envPerLaCli({ PATH: '/usr/bin' }, '/home/demo', 'linux'), { PATH: '/usr/bin' })
+  // Except what would send the command to another computer; on Windows a name counts however it is written.
+  assert.deepEqual(envPerLaCli({ PATH: '/usr/bin', ORCA_ENVIRONMENT: 'hub', ORCA_PAIRING_CODE: 'x', ORCA_REMOTE_PAIRING: 'x', Orca_Environment: 'hub', ORCA_ENVIRONMENT_NOTE: 'kept' }, '/home/demo', 'linux'), { PATH: '/usr/bin', ORCA_ENVIRONMENT_NOTE: 'kept' })
 })
 
 test('on Windows the CLI is looked for by its full path, because the worker runs inside the app folder', () => {

@@ -669,6 +669,8 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .carta.ferma .stat .ctx, .carta.ferma .stat .mancanti { padding-left: var(--sep); }
 .carta.ferma .stat .v { color: var(--tenue); }
 .carta.ferma .stat .di-conto { flex: 0 1 auto; }
+/* Il punto prende il suo posto anche quando il perché occupa tutta la riga: se no l'inizio finisce nel ritaglio. */
+.carta.ferma .stat .di-conto .v { max-width: calc(100% - var(--sep)); }
 .carta.ferma .stat .di-conto .k { display: inline; flex: none; margin-right: 6px; }
 .carta.ferma .stat .di-conto .k::after { display: none; }
 .carta.ferma .stat .cache .v::before { content: "cache "; }

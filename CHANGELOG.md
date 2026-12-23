@@ -13,7 +13,17 @@ Same capabilities and settings as 0.9.6-ag.2. Updating the development folder yo
 ### Changed
 
 - **Transcripts are found in every Claude Code folder Orca uses**, not only in `~/.claude`: also Orca's Claude profiles and the configuration folders it has seen in use. Before, "show the model of each chat" missed those chats.
-- **A named pipe is never waited on.** Files are opened so that a pipe put in place of one between the check and the read is refused at once.
+- **A named pipe is never waited on.** Transcripts, pictures, the state file and the bots' `bot.json` are opened so that a pipe in place of one is refused at once.
+- **Closed chats that are not on screen are not looked up.** Only the five most recent closed chats of a bot are matched to a session and have their transcript read. Before, all of them were. If one of the others has the same title as a chat on screen with no tab, that chat's account is a dash.
+
+### Fixed
+
+- **Commands for this computer stay on this computer.** Orca's CLI goes to another machine when `ORCA_ENVIRONMENT`, `ORCA_PAIRING_CODE` or `ORCA_REMOTE_PAIRING` is set. With Orca started from a terminal that has one, the plugin's lists, its closing of a terminal and its messages could go to that server. The plugin now removes the three from the environment of every command. A server picked in **Paired servers** is still reached by name.
+- **A box unticked in [ prefs ] takes effect at the click.** Chat text, models, tokens, context use and accounts leave the screen at once, and a reply that was already on its way cannot bring them back.
+- **A preference that could not be saved says so.** The box goes back to what is saved, with the reason. Before, it looked saved. A box just ticked shows its data only once it is saved.
+- **A chat resumed with another Claude profile is followed to its new transcript**, within a minute.
+- **A transcript replaced by another one keeps nothing of the old one**: not its model, its context use or its account.
+- On a narrow idle card in the Office, the start of a long reason for a missing account was cut off.
 
 ## 0.9.6-ag.2 — 2026-12-23
 

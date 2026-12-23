@@ -28,7 +28,7 @@ import { normaConti, type ContoNoto } from './conti'
 import { EDIZIONE } from './edizione'
 import { execFile } from 'node:child_process'
 import { constants, watch } from 'node:fs'
-import { lstat, open, readdir, readFile, realpath } from 'node:fs/promises'
+import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
@@ -237,7 +237,10 @@ export type LinguaCondivisa = {
 }
 
 /**
- * L'ambiente per la CLI. Orca avvia il worker con un ambiente ridotto, e su Windows in quell'ambiente
+ * L'ambiente per la CLI, senza le variabili che la mandano altrove: un comando del plugin è per questo computer, o dice il suo
+ * server con `--environment <nome>`. Non si usa `--environment local`, che le CLI più vecchie possono non avere.
+ *
+ * Orca avvia il worker con un ambiente ridotto, e su Windows in quell'ambiente
  * non ci sono APPDATA né LOCALAPPDATA: la CLI senza APPDATA non trova il runtime di Orca, e risponde
  * `runtime_unavailable` a ogni comando. Qui si rimmettono, se mancano; tutto il resto resta com'è.
  */
@@ -246,7 +249,10 @@ export function envPerLaCli(
   casa = homedir(),
   sistema = process.platform
 ): Record<string, string | undefined> {
-  const env = { ...ambiente }
+  // Con una di queste la CLI va su un altro computer quando il comando non dice quale: Orca avviato da un terminale che le ha le
+  // passerebbe a ogni comando del plugin, e «chiudi questo terminale» finirebbe su un server. Su Windows i nomi valgono
+  // comunque siano scritti.
+  const env = Object.fromEntries(Object.entries(ambiente).filter(([nome]) => !/^ORCA_(ENVIRONMENT|PAIRING_CODE|REMOTE_PAIRING)$/i.test(nome)))
   if (sistema === 'win32') {
     env.APPDATA ??= win32.join(casa, 'AppData', 'Roaming')
     env.LOCALAPPDATA ??= win32.join(casa, 'AppData', 'Local')
@@ -310,7 +316,16 @@ export function dipendenzeVere(): Dipendenze {
         figlio.stdin?.on('error', () => {})
         figlio.stdin?.end(ingresso)
       }),
-    leggiFile: (percorso) => readFile(percorso, 'utf8'),
+    leggiFile: async (percorso) => {
+      // Un collegamento qui va bene: il file di stato può esserlo.
+      const f = await open(percorso, constants.O_RDONLY | SENZA_ATTESA)
+      try {
+        if (!(await f.stat()).isFile()) throw new Error('not a regular file')
+        return await f.readFile('utf8')
+      } finally {
+        await f.close()
+      }
+    },
     elenca: (cartella) => readdir(cartella),
     stato: async (percorso) => {
       const s = await lstat(percorso)

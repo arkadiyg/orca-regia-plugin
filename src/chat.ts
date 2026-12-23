@@ -180,7 +180,14 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
       const dove = chats.some((c) => String(c.id) === sua) ? sua : home
       if (dove) item.set(dove, (item.get(dove) ?? 0) + 1)
     }
-    const aperte: RigaChat[] = [], chiuse: RigaChat[] = []
+    const aperte: RigaChat[] = [], chiuse: RigaChat[] = [], di = new Map<RigaChat, { c: Grezzo; g?: Grezzo }>()
+    const titoliDi = (c: Grezzo): unknown[] => (c.home === true ? [c.title, 'Home'] : [c.title])
+    /** Quello che di una riga si cerca nella cronologia e nelle trascrizioni: il modello, i token, l'account. */
+    const inPiu = (c: Grezzo, g: Grezzo | undefined, doppia: boolean): Partial<RigaChat> => ({
+      // La cronologia dà alla chat Home il suo titolo, o «Home».
+      ...(server || !casaBot ? {} : x.dettagli?.({ scheda: casaBot, titoli: titoliDi(c), operaio: '' })),
+      ...conto({ chiave: String(c.id), g, scheda: casaBot, titoli: titoliDi(c), programma: String(b.agent ?? ''), server: Boolean(serverDi(b)), ...(doppia ? { doppia } : {}) })
+    })
     const comune = { bot: nome, via: '', progetto: '', scheda: '', ...(server ? { server } : {}) }
     for (const c of chats) {
       const sessione = String(c.id), g = perSessione.get(sessione)?.g
@@ -198,15 +205,13 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
         agente: nomeAgente(g?.agentType ?? b.agent),
         worker,
         item: quanti,
-        // La cronologia dà alla chat Home il suo titolo, o «Home».
-        ...(server || !casaBot ? {} : x.dettagli?.({ scheda: casaBot, titoli: c.home === true ? [c.title, 'Home'] : [c.title], operaio: '' })),
-        ...conto({ chiave: sessione, g, scheda: casaBot, titoli: c.home === true ? [c.title, 'Home'] : [c.title], programma: String(b.agent ?? ''), server: Boolean(serverDi(b)) }),
         apri: apri(sessione)
       }
       // Chiusa solo se lo dice Orca: una chat senza riquadro (Orca riavviato, la sua scheda tolta) è ancora aperta, e la sua riga
       // lo scrive. Una chiusa resta tra le aperte se ha un riquadro, o se qualcosa che ha avviato va ancora guardato.
       if (c.closed !== true || g || worker.lavorano + worker.aspettano + quanti) aperte.push(riga)
-      else chiuse.push({ ...riga, stato: 'fermo', perche: 'chiusa', n: 0 })
+      else chiuse.push(Object.assign(riga, { stato: 'fermo', perche: 'chiusa', n: 0 }))
+      di.set(riga, { c, g })
     }
     // Le chat nella casa del bot che `bot chats` non ha ancora nominato (nate un attimo fa).
     for (const [sessione, suo] of botDi) {
@@ -218,14 +223,22 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
     }
     aperte.sort(perUrgenza)
     chiuse.sort((a, z) => (z.quando ?? 0) - (a.quando ?? 0))
+    // Prima il taglio, poi il resto: di una chat chiusa che non si mostra non si cerca né la sessione né la trascrizione. Conta
+    // solo il suo titolo: se è quello di una chat che si vede, non si sa più di quale delle due sia la sessione.
+    const pulito = (t: unknown): string => String(t ?? '').trim()
+    const tagliati = new Set(chiuse.slice(CHIUSE_RECENTI).flatMap((r) => titoliDi(di.get(r)!.c).map(pulito)).filter(Boolean))
+    const intera = (r: RigaChat): RigaChat => {
+      const sua = di.get(r)
+      return sua ? { ...r, ...inPiu(sua.c, sua.g, titoliDi(sua.c).some((t) => tagliati.has(pulito(t)))) } : r
+    }
     return {
       id,
       nome,
       inPausa: b.paused === true,
       stato: statoPiuUrgente(aperte.map((r) => r.stato)),
       quando: piuRecente(...aperte.map((r) => r.quando), ...chiuse.map((r) => r.quando)),
-      aperte,
-      chiuse: chiuse.slice(0, CHIUSE_RECENTI)
+      aperte: aperte.map(intera),
+      chiuse: chiuse.slice(0, CHIUSE_RECENTI).map(intera)
     }
   })
   bot.sort((a, b) => perUrgenza(a, b) || a.nome.localeCompare(b.nome))

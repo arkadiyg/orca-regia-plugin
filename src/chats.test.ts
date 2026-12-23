@@ -1,14 +1,14 @@
 // The chats of the bots: opening the very chat that was clicked (`orca bot chats open`), and the Chats view.
 import { execFileSync } from 'node:child_process'
-import { closeSync, constants, mkdtempSync, openSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test, afterEach } from 'orca/testing'
 import { BOTS, CHATS, HOME, demoChats, demoHomes, demoSessioni } from '../demo/demo.mjs'
-import { argomentiChat, argomentiChiudi, argomentiDi, argomentiLegame, argomentiTerminali, COMANDI, dipendenzeVere, ID_CHAT, memoriaCli, apriChatDi, SCADENZA_CHAT_MS, type Dipendenze } from './fonti'
+import { agenteVisto, argomentiChat, argomentiChiudi, argomentiDi, argomentiLegame, argomentiTerminali, chiudiTerminaleDi, COMANDI, dipendenzeVere, ID_CHAT, leggiItem, mandaScelta, memoriaCli, apriChatDi, SCADENZA_CHAT_MS, type Dipendenze } from './fonti'
 import { CHIAVE_AGENTI, CHIAVE_CAMPI, dalFondo, finestraDi, FONDO_BYTE, leggiTrascrizione, memoriaTrascrizioni, normaSessioni, sessioneCerta, sessioneDi, type MemoriaTrascrizioni } from './campi'
 import { contiDelle, normaConti, titolareDalFondo } from './conti'
-import { componi, normaCli, normaMotore } from './norma'
+import { componi, normaCli, normaMotore, oggettoScelta } from './norma'
 import { componiChat, FINITA_DA_POCO_MS, inUnTerminale, leggiLegame, oraDelDatabase } from './chat'
 import { avvia, deactivate } from './worker'
 
@@ -529,9 +529,9 @@ test('a transcript is read again only when it changed; a missing one is looked f
   assert.equal(await leggiModello(f.dip, mem, id), 'claude-opus-5-5')
   await leggiModello(f.dip, mem, id)
   assert.equal(letti.length, 1)
-  // A tail with no reply in it keeps the model known before.
+  // The whole file is read: what it does not say is not known, whatever was there before.
   file[id] = { testo: '{"type":"user"}', modificato: 2 }
-  assert.equal(await leggiModello(f.dip, mem, id), 'claude-opus-5-5')
+  assert.equal(await leggiModello(f.dip, mem, id), '')
   assert.equal(letti.length, 2)
 })
 
@@ -587,7 +587,8 @@ test('the prefs section: all three boxes start empty, a tick is saved before the
   assert.equal(sezione.cambia({ dataset: { pref: 'vedi' }, checked: true }), false)
   assert.equal(sezione.cambia({ dataset: { pref: 'chat-token' }, checked: true }), true)
   await new Promise((r) => setTimeout(r, 0))
-  assert.deepEqual(passi, [[CHIAVE_CAMPI, { modello: false, token: true, anteprima: false }], 'righe'])
+  // At the click, so that a field turned off goes at once, and again when it is saved.
+  assert.deepEqual(passi, ['righe', [CHIAVE_CAMPI, { modello: false, token: true, anteprima: false }], 'righe'])
   assert.ok(/ checked data-pref="chat-token"/.test(sezione.disegna()))
   const rotta = await sezioneChat({ storage: { get: () => { throw new Error('no') } }, cambiate: () => {} })
   assert.ok(rotta.sezione.disegna().includes('chat-modello'))
@@ -642,6 +643,8 @@ test('a file that has become a link by the time it is opened is not read', () =>
     writeFileSync(vero, 'the tail')
     symlinkSync(vero, link)
     assert.equal(await dip.leggiFondo(vero, 4), 'tail')
+    // The state file may be a link, and is read whole.
+    assert.equal(await dip.leggiFile(link), 'the tail')
     await assert.rejects(dip.leggiFondo(link, 4), (e: any) => e.code === 'ELOOP')
   }))
 
@@ -650,7 +653,7 @@ test('a named pipe in place of a file is refused at once: the open does not wait
     if (process.platform === 'win32') return
     const dip = dipendenzeVere(), pipe = join(cartella, 'pipe.jsonl')
     execFileSync('mkfifo', [pipe])
-    for (const leggi of [dip.leggiFondo, dip.leggiByte]) {
+    for (const leggi of [dip.leggiFondo, dip.leggiByte, dip.leggiFile]) {
       const esito = leggi(pipe, 100).then(() => 'read', (e: Error) => e.message)
       const primo = await Promise.race([esito, new Promise((ok) => setTimeout(ok, 1500, 'still waiting'))])
       // An open that waits holds a thread until somebody writes: let it go, or the test run never ends.
@@ -700,19 +703,29 @@ test('the window is the documented one of that exact model, or it is unknown', (
 
 test('a last reply beyond the tail keeps its number only if nothing was skipped in between', async () => {
   const f = finte(), id = S(1), mem = memoriaTrascrizioni()
-  let testo = conUso('claude-opus-5-5', 50_000), byte = 1000, modificato = 1
+  // Bigger than the tail that is read. `riga(n)`: a message with its id, as every message has.
+  const riga = (n: number) => JSON.stringify({ type: 'user', message: { content: 'x' }, uuid: S(100 + n) })
+  let testo = conUso('claude-opus-5-5', 50_000) + '\n' + riga(1), byte = 2 * FONDO_BYTE, modificato = 1
   trascrizioni(f, { [id]: { testo: '', modificato: 1 } })
   f.dip.stato = async (p) => (p.endsWith(`/demo-b/${id}.jsonl`) ? { file: true, byte, modificato } : Promise.reject(new Error('ENOENT')))
   f.dip.leggiFondo = async (_p, massimo) => (assert.equal(massimo, FONDO_BYTE), testo)
-  const uso = async () => (await leggiTrascrizione(f.dip, mem, id))?.uso
+  const letta = () => leggiTrascrizione(f.dip, mem, id, true), uso = async () => (await letta())?.uso
   const dopo = (t: string, n: number) => void ((testo = t), (byte += n), modificato++)
   assert.deepEqual(await uso(), { token: 50_000, modello: 'claude-opus-5-5' })
-  dopo('{"type":"user"}', FONDO_BYTE / 2)
+  dopo([riga(1), riga(2)].join('\n'), FONDO_BYTE / 2)
   assert.deepEqual(await uso(), { token: 50_000, modello: 'claude-opus-5-5' })
-  dopo('{"type":"user"}', FONDO_BYTE)
+  assert.equal((await letta())?.modello, 'claude-opus-5-5')
+  dopo([riga(2), riga(3)].join('\n'), FONDO_BYTE)
   assert.equal(await uso(), 'lontana')
-  dopo(conUso('claude-opus-5-5', 60_000), 10)
+  dopo([diChi(id, 1), conUso('claude-opus-5-5', 60_000), riga(4)].join('\n'), 10)
   assert.deepEqual(await uso(), { token: 60_000, modello: 'claude-opus-5-5' })
+  dopo([riga(4), riga(5)].join('\n'), 10)
+  assert.equal((await letta())?.titolare?.org, ORG(1))
+  // Another file in its place, a little bigger and under the same name: the last message of before is not in it, and nothing
+  // of the old one is kept.
+  dopo(riga(6), 10)
+  const altra = await letta()
+  assert.deepEqual([altra?.uso, altra?.modello, altra?.titolare], ['lontana', '', null])
   // Rewritten shorter: what was known is gone.
   dopo('{"type":"user"}', 500 - byte)
   assert.equal(await uso(), 'nessuna')
@@ -757,6 +770,54 @@ test('transcripts are looked for in the known folders only: ~/.claude, Orca\'s a
   assert.equal(await uso(), undefined)
   unFile = true
   for (viste of ['not json', { a: 1 }, null]) assert.equal(await uso(), undefined)
+})
+
+test('a chat resumed with another Claude profile is followed to its new file within a minute, by looking at one file per folder', async () => {
+  const f = finte(), orca = `${HOME}/Library/Application Support/orca`, id = S(1), mem = memoriaTrascrizioni()
+  f.dip.posto = { sistema: 'darwin', ambiente: {} } as any
+  const prima = `${HOME}/.claude/projects`, dopo = `${orca}/claude-profiles/uno/home/projects`
+  const file: Record<string, { testo: string; modificato: number }> = { [`${prima}/demo-b/${id}.jsonl`]: { testo: [conUso('claude-opus-5-5', 5000), diChi(id, 1)].join('\n'), modificato: 5 } }
+  const guardati: string[] = [], progetti = Array.from({ length: 50 }, (_, i) => `demo-${i}`).concat('demo-b')
+  f.dip.elenca = async (c) => (c === `${orca}/claude-profiles` ? ['uno'] : c === prima || c === dopo ? progetti : Promise.reject(new Error('ENOENT')))
+  f.dip.stato = async (p) => {
+    guardati.push(p)
+    if (!file[p]) throw new Error('ENOENT')
+    return { file: true, byte: file[p].testo.length, modificato: file[p].modificato }
+  }
+  f.dip.leggiFondo = async (p) => file[p].testo
+  const letta = async () => {
+    guardati.length = 0
+    const t = await leggiTrascrizione(f.dip, mem, id, true)
+    return [t?.modello, (t?.uso as any)?.token, t?.titolare?.org]
+  }
+  assert.deepEqual(await letta(), ['claude-opus-5-5', 5000, ORG(1)])
+  // The new file starts without a reply and without an owner: nothing of the old one stands in for them.
+  file[`${dopo}/demo-b/${id}.jsonl`] = { testo: '{"type":"user"}', modificato: 9 }
+  assert.deepEqual(await letta(), ['claude-opus-5-5', 5000, ORG(1)])
+  assert.equal(guardati.length, 1)
+  f.ora.adesso += 60_000
+  assert.deepEqual(await letta(), ['', undefined, undefined])
+  // One per folder, Orca's own list, and the file itself: not the fifty other projects.
+  assert.ok(guardati.length <= 4, String(guardati.length))
+  file[`${dopo}/demo-b/${id}.jsonl`] = { testo: [conUso('claude-sonnet-5-5', 7000), diChi(id, 2)].join('\n'), modificato: 10 }
+  assert.deepEqual(await letta(), ['claude-sonnet-5-5', 7000, ORG(2)])
+  // Under another project name it takes the full search, every ten minutes.
+  file[`${prima}/demo-7/${id}.jsonl`] = { testo: conUso('claude-haiku-5-5', 9000), modificato: 20 }
+  f.ora.adesso += 60_000
+  assert.equal((await letta())[1], 7000)
+  f.ora.adesso += 9 * 60_000
+  assert.equal((await letta())[1], 9000)
+})
+
+test('a transcript replaced by a slightly bigger one keeps nothing of the old one', async () => {
+  const f = finte(), id = S(1), mem = memoriaTrascrizioni(), file: Record<string, any> = {}
+  trascrizioni(f, file)
+  file[id] = { testo: [conUso('claude-opus-5-5', 50_000), diChi(id, 1)].join('\n'), modificato: 1 }
+  const prima = await leggiTrascrizione(f.dip, mem, id, true)
+  assert.deepEqual([prima?.modello, prima?.titolare?.org], ['claude-opus-5-5', ORG(1)])
+  file[id] = { testo: JSON.stringify({ type: 'user', message: { content: 'y'.repeat(file[id].testo.length) } }), modificato: 2 }
+  const dopo = await leggiTrascrizione(f.dip, mem, id, true)
+  assert.deepEqual([dopo?.modello, dopo?.uso, dopo?.titolare], ['', 'nessuna', null])
 })
 
 test('a number needs one session: two running with the same title, or an old one with that title, give none', () => {
@@ -1054,6 +1115,31 @@ test('a chat that moves to another account shows the new one at the next line th
   assert.equal(righe(await worker.request('regia.chat'))[CHATS.atlas].conto.nome, 'demo.two')
 })
 
+test('of the closed chats only the five on screen are looked up; the others are never read, but their title still counts', async () => {
+  const f = finte(), { file, letti } = conConti(f), sessioni = demoSessioni(NOW), scheda = sessioni.sessions[0].workspaceId
+  const titoli = f.cli[`bot chats --all --bot ${BOTS.atlas.id}`].chats.filter((c: any) => c.closed)
+  assert.equal(titoli.length, 7)
+  // The seventh has the title of the first, which has the only session with it: whose it is cannot be told.
+  titoli[6].title = titoli[0].title
+  titoli.slice(0, 6).forEach((c: any, i: number) => {
+    sessioni.sessions.push({ ...sessioni.sessions[1], sessionId: S(20 + i), title: c.title, workspaceId: scheda })
+    file[S(20 + i)] = { testo: [risposta('claude-opus-5-5'), diChi(S(20 + i), 1)].join('\n'), modificato: 1 }
+  })
+  const lette = () => [20, 21, 22, 23, 24, 25].filter((n) => letti.some((p) => p.includes(S(n))))
+  const { host, worker } = await monta(f, { [CHIAVE_AGENTI]: { conto: true } }, { 'agent.listSessions': sessioni })
+  const chiuse = (await aperta(f, worker)).bot.find((b: any) => b.nome === 'Atlas').chiuse
+  assert.deepEqual(chiuse.map((c: any) => c.conto.nome ?? c.conto.manca), ['ambigua', ...Array(4).fill('demo.one')])
+  assert.deepEqual(lette(), [21, 22, 23, 24])
+  // The same for the model alone.
+  letti.length = 0
+  f.ora.adesso += 1000
+  for (const t of Object.values(file)) t.modificato++
+  await host.bridge.call('storage.set', { key: CHIAVE_AGENTI, value: {} })
+  await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: { modello: true } })
+  assert.equal((await worker.request('regia.chat')).bot.find((b: any) => b.nome === 'Atlas').chiuse.length, 5)
+  assert.deepEqual(lette(), [20, 21, 22, 23, 24])
+})
+
 test('two chats without a pane and with the same title, or two sessions for one, have no account', async () => {
   const f = finte(), { file } = conConti(f), sessioni = demoSessioni(NOW), scheda = sessioni.sessions[0].workspaceId
   // Closed chats of Atlas: "Icon set" has one session, "Sprint notes" two; "Status page" shares its title with another chat.
@@ -1338,4 +1424,189 @@ test('nothing is closed when the agent started working, or changed, after the fi
   // Working all along, and only its last sign of life is newer: the owner was told, and it closes.
   assert.deepEqual(await dopo(CHATS.web1, { updatedAt: NOW + 5 }), { chiuso: true })
   assert.equal(chiusure(f).length, 1)
+})
+
+// ---------- commands for this computer, wherever Orca was started from ----------
+
+test('commands for this computer go to it even with a remote server selected in the environment', () =>
+  conCartella(async (cartella) => {
+    if (process.platform === 'win32') return
+    // A stand-in CLI that picks its computer as the real one does: the option first, then the three variables.
+    const cli = join(cartella, 'orca'), diario = join(cartella, 'log')
+    const agente = { orcaSessionId: 'web', paneKey: 'tab-1:leaf-1', agentType: 'claude', state: 'done', stateStartedAt: 1, address: 'term_here' }
+    const scheda = { path: '/work/api', repo: 'api', displayName: 'main', agents: [agente] }
+    const dice: Record<string, unknown> = {
+      'worktree ps': { worktrees: [scheda] },
+      'terminal list': { terminals: [{ handle: 'term_here', tabId: 'tab-1', leafId: 'leaf-1' }] },
+      'terminal close': { closed: true },
+      'orchestration send': { sent: true },
+      'bot item': { item: { number: 7 } }
+    }
+    const casi = Object.entries(dice).map(([c, result]) => `"${c}") echo '${JSON.stringify({ ok: true, result })}' ;;`).join('\n')
+    writeFileSync(cli, `#!/bin/sh
+dove="\${ORCA_ENVIRONMENT:-}\${ORCA_PAIRING_CODE:-}\${ORCA_REMOTE_PAIRING:-}"
+case " $* " in *" --environment hub "*) dove=hub ;; esac
+echo "$1 $2 @ \${dove:-here}" >> "${diario}"
+case "$1 $2" in
+${casi}
+esac
+`, { mode: 0o755 })
+    const nomi = ['ORCA_ENVIRONMENT', 'ORCA_PAIRING_CODE', 'ORCA_REMOTE_PAIRING'], com = nomi.map((n) => process.env[n])
+    const andati = () => {
+      const righe = readFileSync(diario, 'utf8').trim().split('\n')
+      rmSync(diario)
+      return righe
+    }
+    nomi.forEach((n) => (process.env[n] = 'elsewhere'))
+    try {
+      const dip = dipendenzeVere(), bot = BOTS.atlas.id
+      // The list; then the close, which finds the terminal, reads the agent again and closes.
+      await dip.lancia(cli, argomentiDi('schede'))
+      assert.deepEqual(andati(), ['worktree ps @ here'])
+      assert.equal(await chiudiTerminaleDi(dip, cli, memoriaCli(), 'web', agenteVisto({ g: agente, w: scheda })), null)
+      assert.deepEqual(andati(), ['terminal list @ here', 'worktree ps @ here', 'terminal close @ here'])
+      // A choice: the item read right before, and the message.
+      const scelta = { bot, numero: 7, oggetto: oggettoScelta(7), corpo: 'yes' }
+      await leggiItem(dip, cli, 7)
+      assert.equal(await mandaScelta(dip, cli, scelta), null)
+      assert.deepEqual(andati(), ['bot item @ here', 'orchestration send @ here'])
+      // A paired server is still reached by its name.
+      await dip.lancia(cli, argomentiDi('schede', undefined, 'hub'))
+      await leggiItem(dip, cli, 7, 'hub')
+      assert.equal(await mandaScelta(dip, cli, { ...scelta, server: 'hub' }), null)
+      assert.deepEqual(andati(), ['worktree ps @ hub', 'bot item @ hub', 'orchestration send @ hub'])
+    } finally {
+      nomi.forEach((n, i) => (com[i] === undefined ? delete process.env[n] : (process.env[n] = com[i])))
+    }
+  }))
+
+// ---------- a preference turned off, and one that is not saved ----------
+
+/** A storage whose every save waits for `via` (or fails, with `via(error)`). `dentro`: what it really holds. */
+function lento(dentro: any) {
+  const attese: ((errore?: Error) => void)[] = [], cambi: ((c: any) => void)[] = []
+  const st = {
+    dentro,
+    storage: {
+      get: async () => st.dentro,
+      set: (_k: string, v: any) => new Promise<void>((ok, no) => void attese.push((errore) => (errore ? no(errore) : ((st.dentro = v), ok())))),
+      onDidChange: (fn: (c: any) => void) => void cambi.push(fn)
+    },
+    via: async (errore?: Error) => {
+      attese.shift()!(errore)
+      await quiete()
+    },
+    altrove: async (v: any) => {
+      st.dentro = v
+      for (const fn of cambi) fn({ key: undefined })
+      await quiete()
+    }
+  }
+  return st
+}
+const quiete = () => new Promise((r) => setTimeout(r, 0))
+const spunta = (sezione: any, pref: string, checked: boolean) => sezione.cambia({ dataset: { pref }, checked })
+const accesa = (sezione: any, pref: string) => new RegExp(` checked data-pref="${pref}"`).test(sezione.disegna())
+
+test('a preview turned off goes at once, and neither a late reply nor one of before the change brings it back', async () => {
+  const { sezioneChat, tieniRighe, chat } = await import('../panel/chat.js')
+  const f = finte(), { worker } = await monta(f, { [CHIAVE_CAMPI]: { anteprima: true } })
+  const conTesto = await aperta(f, worker), q = await worker.request('regia.quadro')
+  const st = lento({ anteprima: true })
+  let righeTenute: any
+  const { sezione, visti } = await sezioneChat({ storage: st.storage, cambiate: () => righeTenute.scelta() })
+  const risposte: ((r: any) => void)[] = []
+  righeTenute = tieniRighe({ chiedi: () => new Promise((ok) => void risposte.push(ok)), vedi: () => ({ ...visti(), conto: true }) })
+  const testi = () => chat(q, NOW, { elenco: righeTenute.righe() }).split('class="ch-a"').length - 1
+  const chiede = () => [righeTenute.carica(), risposte.shift()!] as const
+  const [prima, risponde] = chiede()
+  risponde(conTesto)
+  assert.equal(await prima, true)
+  assert.ok(testi() > 0)
+
+  // Asked before the click, answered after: it is dropped. While the save is on its way a new reply still has the text.
+  const [vecchia, rispondeTardi] = chiede()
+  spunta(sezione, 'chat-anteprima', false)
+  assert.equal(testi(), 0)
+  rispondeTardi(conTesto)
+  assert.equal(await vecchia, false)
+  const [intanto, rispondeIntanto] = chiede()
+  rispondeIntanto(conTesto)
+  assert.equal(await intanto, true)
+  assert.equal(testi(), 0)
+  assert.equal(JSON.stringify(righeTenute.righe()).includes('"anteprima"'), false)
+  await st.via()
+  assert.deepEqual(st.dentro, { modello: false, token: false, anteprima: false })
+  assert.equal(testi(), 0)
+
+  // Two replies in the wrong order: the newer one stays.
+  const a = chiede(), b = chiede()
+  b[1]({ ...conTesto, bot: [] })
+  assert.equal(await b[0], true)
+  a[1](conTesto)
+  assert.equal(await a[0], false)
+  assert.equal(righeTenute.righe().bot.length, 0)
+})
+
+test('a preference that is not saved goes back to what is saved, and says so; until then what was turned off stays hidden', async () => {
+  const { sezioneChat } = await import('../panel/chat.js'), { sezioneAgenti } = await import('../panel/contesto.js')
+  for (const [monta1, campo, pref] of [[sezioneChat, 'anteprima', 'chat-anteprima'], [sezioneAgenti, 'conto', 'agenti-conto'], [sezioneAgenti, 'contesto', 'agenti-contesto']] as any[]) {
+    const st = lento({ [campo]: true }), detti: string[] = []
+    let volte = 0
+    const { sezione, visti } = await monta1({ storage: st.storage, cambiate: () => volte++, fallita: (m: string) => detti.push(m) })
+    assert.equal(visti()[campo], true)
+    spunta(sezione, pref, false)
+    assert.deepEqual([visti()[campo], accesa(sezione, pref), volte], [false, false, 1])
+    await quiete()
+    await st.via(new Error('disk full'))
+    assert.deepEqual([visti()[campo], accesa(sezione, pref), detti, volte], [true, true, ['disk full'], 2])
+    // Turning it on: nothing shows before it is saved, and nothing is left ticked if it is not.
+    await st.altrove({})
+    assert.deepEqual([visti()[campo], accesa(sezione, pref)], [false, false])
+    spunta(sezione, pref, true)
+    assert.equal(visti()[campo], false)
+    await quiete()
+    await st.via(new Error('disk full'))
+    assert.deepEqual([visti()[campo], accesa(sezione, pref), detti.length], [false, false, 2])
+    // Off and on again in a hurry, the first save failing: the last click decides, and there is nothing to report.
+    spunta(sezione, pref, true)
+    spunta(sezione, pref, false)
+    await quiete()
+    await st.via(new Error('busy'))
+    await st.via()
+    assert.deepEqual([st.dentro[campo], visti()[campo], accesa(sezione, pref), detti.length], [false, false, false, 2])
+  }
+})
+
+test('context and accounts turned off leave the picture on screen at once, as in one made with them off', async () => {
+  const { conDatiScelti } = await import('../panel/contesto.js')
+  const quadro = async (vuole: any) => {
+    const f = finte()
+    conConti(f)
+    const { worker } = await monta(f, { [CHIAVE_AGENTI]: vuole }, { 'agent.listSessions': demoSessioni(NOW) })
+    await aperta(f, worker)
+    return avanti(f, worker)
+  }
+  const pieno = await quadro({ contesto: true, conto: true })
+  assert.ok(/"ctxDa"/.test(JSON.stringify(pieno)) && JSON.stringify(pieno).includes('demo.one@example.com'))
+  for (const vedi of [{ contesto: false, conto: false }, { contesto: true, conto: false }, { contesto: false, conto: true }]) {
+    const atteso = await quadro(vedi), avuto = conDatiScelti(pieno, vedi)
+    for (const k of ['bot', 'progetti', 'ufficio', 'fonti']) assert.deepEqual(avuto[k], atteso[k], `${k} ${JSON.stringify(vedi)}`)
+  }
+  assert.equal(conDatiScelti(pieno, { contesto: true, conto: true }), pieno)
+})
+
+test('the panel draws the rows and the picture only through what the prefs allow now, and reports a failed save', () => {
+  const regia = readFileSync(new URL('../panel/regia.js', import.meta.url), 'utf8')
+  assert.equal(regia.split("request('regia.chat')").length - 1, 1)
+  assert.match(regia, /CHAT\.tieniRighe\(\{ chiedi: \(\) => api\.plugin\.request\('regia\.chat'\), vedi: campiVisti \}\)/)
+  assert.match(regia, /disegnaQuadro\(V\.nellaLingua\(conDatiScelti\(quadro, campiVisti\(\)\)\)/)
+  for (const s of ['CHAT.sezioneChat', 'sezioneAgenti']) assert.ok(regia.includes(`await ${s}({ storage: api.storage, cambiate: campiCambiati, fallita: nonSalvata })`), s)
+  assert.match(regia, /function nonSalvata\(motivo\) \{\n {2}avviso\(T\.prefs\.failed\(/)
+})
+
+test('on a narrow idle card the reason of a missing account leaves room for the dot, or its start is cut off', () => {
+  const css = readFileSync(new URL('../panel/regia.css', import.meta.url), 'utf8')
+  assert.match(css, /\.carta\.ferma \.stat \{ --sep: 18px;[^}]*clip-path: inset\(0 0 0 var\(--sep\)\)/)
+  assert.match(css, /\.carta\.ferma \.stat \.di-conto \.v \{ max-width: calc\(100% - var\(--sep\)\); \}/)
 })

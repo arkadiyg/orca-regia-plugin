@@ -790,7 +790,8 @@ export const ZH = {
 
   prefs: {
     button: '[ 偏好 ]',
-    title: '面板偏好设置'
+    title: '面板偏好设置',
+    failed: (reason) => `偏好没有保存：${reason}。复选框显示的是已保存的设置。`
   },
   lingua: {
     label: '语言',
