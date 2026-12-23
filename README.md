@@ -2,7 +2,7 @@
 
 A control room for your [Orca](https://github.com/stablyai/orca) bots, in a panel of the right sidebar. It answers four questions without opening a chat: what is waiting on you, what is in the queue, who is working on what, and how work flows between bots, workers and pull requests.
 
-It only shows, with one exception you turn on yourself: if you pick a bot, or "the bot that asked", in the Queue's **Send choices to** menu, a click on an option of a question sends your choice to that bot (with "the bot that asked", the one whose item it is), once. With nobody picked (the default) it sends nothing, ever. It never writes to an agent or a terminal, never answers an item by itself, and never presses a permission for you. The Chats view can also close the terminal of an agent, after you confirm it (see "Closing an agent's terminal"). Any other click takes Orca to a chat, a terminal or a workspace.
+It only shows, with one exception you turn on yourself: if you pick a bot, or "the bot that asked", in the Queue's **Send choices to** menu, a click on an option of a question sends your choice to that bot (with "the bot that asked", the one whose item it is), once. With nobody picked (the default) it sends nothing, ever. It never writes to an agent or a terminal, never answers an item by itself, and never presses a permission for you. The Chats view can also close the terminal of an agent, after a second click that confirms it (see "Closing an agent's terminal"). Any other click takes Orca to a chat, a terminal or a workspace.
 
 ![The Overview: you at the top, the bot that holds the queue, the other bots, the agents they started and the pull requests](assets/overview-dark.webp)
 
@@ -95,7 +95,9 @@ It asks Orca for seven capabilities:
 - **The end of Claude Code's own transcripts, only with "show the model of each chat" on in [ prefs ] and the Chats view open** (`~/.claude/projects/*/<session>.jsonl`, the last 256 kB, links refused for the file and its project folder, only the sessions that match a chat on screen, and only when the file changed). Those files hold the conversation; the plugin keeps the model id of the last reply and drops the rest.
 - **Nothing else.** In particular, no file of your projects.
 
-Messages between agents are read whole by the worker and cut to subject and first line before anything is shown or stored. Prompts, tool input and terminal previews are dropped.
+Messages between agents are read whole by the worker and cut to subject and first line before anything is shown or stored. Tool input and terminal previews are dropped.
+
+**What of a conversation is shown.** Titles come from Orca, and a title is often the start of a chat's first message. A bot's card shows the first line, up to 130 characters, of the last thing its latest chat said and of the last thing you asked it. The Chats view shows no message text unless you turn it on (see "The Chats view"). No prompt is shown in full.
 
 ### What it sends, and only when you ask
 
@@ -105,7 +107,7 @@ A second command writes, and only when you click **Apply to bots…** in the Hie
 
 ### Closing an agent's terminal
 
-In the Chats view, an agent that runs in a terminal of this computer has a **close** on its row. The first click only asks, in the row itself, with the focus on "cancel"; **Esc** cancels too. **Close terminal** then runs, in this order: `orca worktree ps`, to see that the agent is still in that terminal; `orca terminal list --worktree path:<path>`, to find the terminal's handle; `orca terminal close --terminal <handle>`, once. If the agent has moved, or its terminal is not found or is not the only match, nothing is closed and the panel says so. If Orca does not answer the close, the panel says that the terminal may have closed, and nothing is tried again. The agent in that terminal stops; what it had not saved is lost. The panel sends only the key of the row: the path and the handle come from Orca. Bot chats, agents in Orca's own chats and anything on a paired server have no such button, and the worker refuses them.
+In the Chats view, an agent that runs in a terminal of this computer, and for which Orca gives a session id, has a **close** on its row. The first click only asks, in the row itself, with the focus on "cancel"; **Esc** cancels too. That click also gets a confirmation from the plugin's worker: a random token for that agent as it is at that moment (its terminal, program, state and since when), good once and for one minute. **Close terminal** sends it back; without a valid one the worker runs nothing. It then runs, in this order: `orca terminal list --worktree path:<path>`, to find the terminal's handle; `orca worktree ps`, to see that the agent is still there and as it was; `orca terminal close --terminal <handle>`, once. If the agent has started working or changed state since the first click, has moved, or its terminal is not found or is not the only match, nothing is closed and the panel says so. If Orca does not answer the close, the panel says that the terminal may have closed, and nothing is tried again. The agent in that terminal stops; what it had not saved is lost. The panel sends only the key of the row and the token: the path and the handle come from Orca. Bot chats, agents in Orca's own chats, agents without a session id (another agent could be in their pane by the second click) and anything on a paired server have no such button, and the worker refuses them.
 
 ### What a click opens
 
@@ -123,7 +125,12 @@ Each chat has one status, the first of these that holds:
 
 With the keyboard, in this view only: **N** and **Shift+N** go to the next and the previous chat that needs you (opening a folded group or clearing a filter that hides it), **J** / **K** or the arrows move one by one, **Enter** opens the chat or folds the group, **1** to **5** switch the five status filters, **Esc** clears them. They do nothing while you type in a field, use a menu or have **[ prefs ]** open.
 
-Two more fields per row are off at first, in the **chats view** section of **[ prefs ]**: the **model** (from the chat's Claude Code transcript; for another agent's or an unmatched worker, the one Orca started it with) and the **tokens** it used in all, as Orca's session history counts them. That history does not say which chat a session belongs to, so the plugin matches them by workspace and title: a chat it cannot match shows neither, and of two sessions with the same title in the same workspace it takes the running one, then the newest. Chats of a paired server show neither.
+Three more fields per row are off at first, in the **chats view** section of **[ prefs ]**: the **model** (from the chat's Claude Code transcript; for another agent's or an unmatched worker, the one Orca started it with) and the **tokens** it used in all, as Orca's session history counts them. That history does not say which chat a session belongs to, so the plugin matches them by workspace and title: a chat it cannot match shows neither, and of two sessions with the same title in the same workspace it takes the running one, then the newest. Chats of a paired server show neither.
+
+The third is the **text** of the chat:
+
+- **Off**, a row has its title, status and reason, program, time, project and workspace, and the bot that started it; the worker sends the panel no message text for this view. The title is Orca's own, often the start of the first message.
+- **On**, a row also has up to 240 characters of the last reply. A bot's chat with no reply shows the last thing you asked there instead. This holds for chats of a paired server too. The text comes from the Orca CLI, goes to the panel only, and is not stored.
 
 The view has no refresh of its own: it is drawn from the reads the panel already does. When you open it one round starts at once and reads the closed chats of every bot; from then on they come with the rotation (see **Slow refresh**). Leave the view and those reads stop within 15 seconds. The rules come from [Mission Control](https://github.com/sartorijr92/orca-mission-control) by Junior Sartori (MIT, see [NOTICE](NOTICE.md)).
 

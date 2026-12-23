@@ -1,5 +1,5 @@
-// I due campi in più delle righe della vista «Chats», spenti finché non si accendono nel riquadro «[ prefs ]»: il modello
-// su cui gira una chat e i token che ha usato. Qui: la preferenza, l'abbinamento con la cronologia delle sessioni di Orca
+// I tre campi in più delle righe della vista «Chats», spenti finché non si accendono nel riquadro «[ prefs ]»: il modello
+// su cui gira una chat, i token che ha usato, e l'anteprima del testo (che viene dalla CLI, in src/chat.ts). Qui: la preferenza, l'abbinamento con la cronologia delle sessioni di Orca
 // (`agent.listSessions` dell'API dei plugin), e il modello che nomina la trascrizione di Claude Code.
 //
 // L'abbinamento per scheda e titolo, e il modello preso dal fondo della trascrizione, vengono da Mission Control 0.2.0 di
@@ -8,9 +8,9 @@ import { stessoPercorso, type Dipendenze } from './fonti'
 
 /** La chiave della preferenza nello storage: la scrive il pannello (panel/chat.js), il worker la legge soltanto. */
 export const CHIAVE_CAMPI = 'chat.campi'
-export type CampiChat = { modello: boolean; token: boolean }
+export type CampiChat = { modello: boolean; token: boolean; anteprima: boolean }
 /** Quello che c'è nello storage: solo un sì esplicito accende un campo. */
-export const campiDa = (x: any): CampiChat => ({ modello: x?.modello === true, token: x?.token === true })
+export const campiDa = (x: any): CampiChat => ({ modello: x?.modello === true, token: x?.token === true, anteprima: x?.anteprima === true })
 
 /** Una sessione della cronologia di Orca, per quanto serve qui. */
 export type Sessione = { id: string; agente: string; titolo: string; scheda: string; quando: number; gira: boolean; token: number }

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.6-ag.2 — 2026-12-23
+
+Fixes from a security review of 0.9.6-ag.1. Same capabilities and settings.
+
+### Changed
+
+- **The Chats view shows no message text until you ask for it.** Each row had up to 240 characters of the last reply or, in a bot's chat with no reply, of the last thing you asked. That is now a third box in the **chats view** section of **[ prefs ]**, off at first; while it is off the worker does not send the text to the panel.
+- **Only agents with a session id can be closed.** Without one, a row was known by its pane, and another agent could be in that pane by the second click. Those rows have no "close" now, and the worker refuses them.
+- **The worker checks the confirmation of a close.** The first click gets a random token from it, good once, for one minute, for that agent as it is then. Without a valid one nothing runs, and nothing is closed if the agent has started working or changed since. The agent is read last, right before the close.
+
+### Fixed
+
+- The README said that prompts are dropped. It now says what of a conversation is shown, and where.
+
 ## 0.9.6-ag.1 — 2026-12-22
 
 A fork of Regia 0.9.6 (`arkadiyg/orca-regia-plugin`) with the features of the Mission Control plugin (`sartorijr92/orca-mission-control` 0.2.0, MIT) merged in. The plugin id is still `regia`.

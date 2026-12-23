@@ -568,16 +568,16 @@ test('without the history the rows are still there, and a worker still shows the
   assert.equal(Object.values(r).some((x: any) => 'token' in x), false)
 })
 
-test('the prefs section: both boxes start empty, a tick is saved before the rows are asked for again', async () => {
+test('the prefs section: all three boxes start empty, a tick is saved before the rows are asked for again', async () => {
   const { sezioneChat, tokenCorti } = await import('../panel/chat.js')
   const passi: any[] = []
   const { sezione } = await sezioneChat({ storage: { get: async () => null, set: async (k: string, v: any) => void passi.push([k, v]) }, cambiate: () => passi.push('righe') })
-  assert.equal((sezione.disegna().match(/type="checkbox"/g) || []).length, 2)
+  assert.equal((sezione.disegna().match(/type="checkbox"/g) || []).length, 3)
   assert.equal(sezione.disegna().includes(' checked'), false)
   assert.equal(sezione.cambia({ dataset: { pref: 'vedi' }, checked: true }), false)
   assert.equal(sezione.cambia({ dataset: { pref: 'chat-token' }, checked: true }), true)
   await new Promise((r) => setTimeout(r, 0))
-  assert.deepEqual(passi, [[CHIAVE_CAMPI, { modello: false, token: true }], 'righe'])
+  assert.deepEqual(passi, [[CHIAVE_CAMPI, { modello: false, token: true, anteprima: false }], 'righe'])
   assert.ok(/ checked data-pref="chat-token"/.test(sezione.disegna()))
   const rotta = await sezioneChat({ storage: { get: () => { throw new Error('no') } }, cambiate: () => {} })
   assert.ok(rotta.sezione.disegna().includes('chat-modello'))
@@ -614,6 +614,12 @@ function terminali(f: Finte, sessione: string, altro: any[] = []) {
   return { w, a, elenco: `terminal list --worktree path:${w.path}`, chiudi: `terminal close --terminal ${a.address}` }
 }
 const chiusure = (f: Finte) => f.lanci.filter((c) => c.startsWith('terminal close'))
+/** The two clicks: the first gets the confirmation from the worker, the second sends it back. */
+const conferma = async (worker: any, chiave: string): Promise<string> => (await worker.request('regia.chiudi', { chiave })).conferma
+const chiudiDavvero = async (worker: any, chiave: string) => worker.request('regia.chiudi', { chiave, conferma: await conferma(worker, chiave) })
+/** What Orca says of an agent from now on. */
+const adessoE = (f: Finte, sessione: string, cambia: Record<string, unknown>) =>
+  void (f.cli['worktree ps --limit 300'] = { worktrees: f.cli['worktree ps --limit 300'].worktrees.map((w: any) => ({ ...w, agents: w.agents.map((a: any) => (a.orcaSessionId === sessione ? { ...a, ...cambia } : a)) })) })
 
 test('the two commands behind a close take a path and a terminal handle, and nothing that closes more than one', () => {
   assert.deepEqual(argomentiTerminali('/work/api'), ['terminal', 'list', '--worktree', 'path:/work/api', '--json'])
@@ -650,9 +656,11 @@ test('a close finds the terminal again in that moment, closes that one once, and
   await aperta(f, worker)
   const t = terminali(f, CHATS.web2)
   f.lanci.length = 0
-  const [uno, due] = await Promise.all([worker.request('regia.chiudi', { chiave: CHATS.web2 }), worker.request('regia.chiudi', { chiave: CHATS.web2 })])
+  const si = { chiave: CHATS.web2, conferma: await conferma(worker, CHATS.web2) }
+  assert.deepEqual(f.lanci, [])
+  const [uno, due] = await Promise.all([worker.request('regia.chiudi', si), worker.request('regia.chiudi', si)])
   assert.deepEqual([uno, due.chiuso], [{ chiuso: true }, false])
-  assert.deepEqual(f.lanci, ['worktree ps --limit 300', t.elenco, t.chiudi])
+  assert.deepEqual(f.lanci, [t.elenco, 'worktree ps --limit 300', t.chiudi])
   const r = righe(await worker.request('regia.chat'))
   assert.equal(CHATS.web2 in r, false)
   assert.equal(CHATS.web1 in r, true)
@@ -662,7 +670,7 @@ test('nothing is closed when the agent has moved, its terminal is gone or is not
   const f = finte()
   const { worker } = await monta(f)
   await aperta(f, worker)
-  const chiudi = () => worker.request('regia.chiudi', { chiave: CHATS.web2 })
+  const chiudi = () => chiudiDavvero(worker, CHATS.web2)
   // Orca does not list the terminals.
   assert.match((await chiudi()).motivo, /Nothing was closed/)
   const t = terminali(f, CHATS.web2), buona = f.cli[t.elenco]
@@ -694,7 +702,7 @@ test('when nobody knows how a close ended, the panel says so instead of "Not clo
     if (a[1].includes('close')) throw Object.assign(new Error('Command failed'), { killed: true })
     return lancia(...a)
   }
-  const r = await worker.request('regia.chiudi', { chiave: CHATS.web2 })
+  const r = await chiudiDavvero(worker, CHATS.web2)
   assert.deepEqual([r.chiuso, r.incerto], [false, true])
   assert.ok(f.lanci.includes(t.elenco))
   const { esitoChiusura } = await import('../panel/chat.js'), { impostaLingua } = await import('../panel/testi.js')
@@ -719,9 +727,119 @@ test('the page asks before closing: the first click only opens the question, and
   const html = chat(q, NOW, { elenco, chatChiuse: elenco.bot.map((b: any) => `b:${b.id}`) })
   assert.deepEqual([...html.matchAll(/data-chat-chiudi="([^"]*)"/g)].map((m) => m[1]).sort(), agenti.map((r: any) => r.chiave).sort())
   assert.equal(html.includes('data-chat-conferma'), false)
-  const chiede = chat(q, NOW, { elenco, chatDaChiudere: CHATS.web1 })
+  // Until the worker has sent its confirmation there is nothing to confirm with.
+  const attende = chat(q, NOW, { elenco, chatDaChiudere: CHATS.web2 })
+  assert.ok(/data-chat-conferma="[^"]*"[^>]* disabled/.test(attende) && !/data-k="annulla-chiusura" disabled/.test(attende))
+  // The row on screen may be older than what the worker knows: the warning holds if either says it is working.
+  assert.equal(attende.includes('is working now, and stops'), false)
+  assert.ok(chat(q, NOW, { elenco, chatDaChiudere: CHATS.web2, chatGettone: 'x', chatLavora: true }).includes('is working now, and stops'))
+  const chiede = chat(q, NOW, { elenco, chatDaChiudere: CHATS.web1, chatGettone: 'x' })
+  assert.equal(/data-chat-conferma="[^"]*"[^>]* disabled/.test(chiede), false)
   assert.deepEqual([...chiede.matchAll(/data-chat-conferma="([^"]*)"/g)].map((m) => m[1]), [CHATS.web1])
   assert.ok(chiede.includes('is working now, and stops'))
   assert.equal(chat(q, NOW, { elenco, chatDaChiudere: CHATS.atlas }).includes('data-chat-conferma'), false)
-  assert.equal((chat(q, NOW, { elenco, chatDaChiudere: CHATS.web1, chatInChiusura: true }).match(/ disabled/g) || []).length, 2)
+  assert.equal((chat(q, NOW, { elenco, chatDaChiudere: CHATS.web1, chatGettone: 'x', chatInChiusura: true }).match(/ disabled/g) || []).length, 2)
+})
+
+test('no text of a conversation leaves the worker until its box is on: not hidden, not sent', async () => {
+  const f = finte()
+  for (const w of f.cli['worktree ps --limit 300'].worktrees) for (const a of w.agents) a.lastAssistantMessage = 'SAID by an agent'
+  for (const [k, v] of Object.entries<any>(f.cli)) if (k.startsWith('bot chats')) for (const c of v.chats) Object.assign(c, { lastSaid: null, lastAsked: 'ASKED by the owner' })
+  const { host, worker } = await monta(f)
+  const accendi = (value: unknown) => host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value })
+  const niente = async (elenco: any) => {
+    assert.ok(Object.keys(righe(elenco)).length > 5)
+    assert.equal(/SAID by|ASKED by|"anteprima"/.test(JSON.stringify(elenco)), false)
+  }
+  await niente(await aperta(f, worker))
+  // The other two boxes do not turn it on, and neither does anything but a plain yes.
+  for (const v of [{ modello: true, token: true }, { anteprima: 'true' }, { anteprima: 1 }, null]) {
+    await accendi(v)
+    await niente(await worker.request('regia.chat'))
+  }
+  await accendi({ anteprima: true })
+  const prima = host.callsOf('agent.listSessions').length, r = righe(await worker.request('regia.chat'))
+  assert.equal(r[CHATS.web1].anteprima, 'SAID by an agent')
+  assert.ok(Object.values(r).some((x: any) => x.anteprima === 'ASKED by the owner'))
+  // The text needs neither the history nor a transcript.
+  assert.equal(host.callsOf('agent.listSessions').length, prima)
+  await accendi({ anteprima: false })
+  await niente(await worker.request('regia.chat'))
+})
+
+test('an agent with no session id cannot be closed: its pane may hold another agent by the second click', async () => {
+  const f = finte(), t = terminali(f, CHATS.web2), pane = t.a.paneKey
+  adessoE(f, CHATS.web2, { orcaSessionId: undefined })
+  const { worker } = await monta(f)
+  const r = righe(await aperta(f, worker))
+  assert.ok(r[pane])
+  assert.equal('chiudibile' in r[pane], false)
+  f.lanci.length = 0
+  // Asked anyway, by its pane: refused, with and without a confirmation.
+  for (const x of [{ chiave: pane }, { chiave: pane, conferma: 'x' }, { chiave: pane, conferma: undefined }]) {
+    const no = await worker.request('regia.chiudi', x)
+    assert.deepEqual([no.chiuso, 'conferma' in no], [false, false])
+  }
+  assert.deepEqual(f.lanci, [])
+  // A pane is no name for an agent that has a session either.
+  assert.equal('conferma' in (await worker.request('regia.chiudi', { chiave: righe(await worker.request('regia.chat'))[CHATS.web1].chiave + 'x' })), false)
+})
+
+test('one request never closes: the worker wants the confirmation it gave, once, for that agent, within a minute', async () => {
+  const f = finte()
+  const { worker } = await monta(f)
+  await aperta(f, worker)
+  const t = terminali(f, CHATS.web2)
+  f.lanci.length = 0
+  const chiede = (chiave: string, c?: unknown) => worker.request('regia.chiudi', c === undefined ? { chiave } : { chiave, conferma: c })
+  const uno = await chiede(CHATS.web2)
+  assert.deepEqual([uno.chiuso, uno.lavora, typeof uno.conferma], [false, false, 'string'])
+  assert.ok(String(uno.conferma).length >= 32)
+  assert.equal((await chiede(CHATS.web1)).lavora, true)
+  // Made up, empty, of another type, or given for another agent.
+  for (const c of ['made-up', '', null, true, { a: 1 }]) assert.match((await chiede(CHATS.web2, c)).motivo, /Nothing was closed/, JSON.stringify(c))
+  assert.match((await chiede(CHATS.web1, uno.conferma)).motivo, /Nothing was closed/)
+  // A second question makes the first one void.
+  const due = await chiede(CHATS.web2)
+  assert.notEqual(due.conferma, uno.conferma)
+  assert.match((await chiede(CHATS.web2, uno.conferma)).motivo, /Nothing was closed/)
+  // Too late.
+  f.ora.adesso += 60_001
+  assert.match((await chiede(CHATS.web2, due.conferma)).motivo, /Nothing was closed/)
+  assert.deepEqual(f.lanci, [])
+  // Used once, even when that close did not work.
+  const tre = await conferma(worker, CHATS.web2)
+  f.rifiuta.add('terminal close')
+  assert.match((await chiede(CHATS.web2, tre)).motivo, /Orca did not close it/)
+  f.rifiuta.clear()
+  assert.match((await chiede(CHATS.web2, tre)).motivo, /Nothing was closed/)
+  assert.equal(chiusure(f).length, 1)
+  assert.deepEqual(await chiudiDavvero(worker, CHATS.web2), { chiuso: true })
+  assert.deepEqual(chiusure(f), [t.chiudi, t.chiudi])
+})
+
+test('nothing is closed when the agent started working, or changed, after the first click', async () => {
+  const f = finte()
+  const { worker } = await monta(f)
+  await aperta(f, worker)
+  // Both agents run in the same workspace: its list has the two terminals.
+  const uno = terminali(f, CHATS.web1), t = terminali(f, CHATS.web2, f.cli[uno.elenco].terminals.slice(1))
+  const prima = f.cli['worktree ps --limit 300'], da = t.a.stateStartedAt
+  const dopo = async (chiave: string, cambia: Record<string, unknown>) => {
+    f.cli['worktree ps --limit 300'] = prima
+    const c = await conferma(worker, chiave)
+    adessoE(f, chiave, cambia)
+    return worker.request('regia.chiudi', { chiave, conferma: c })
+  }
+  assert.match((await dopo(CHATS.web2, { state: 'working', stateStartedAt: da + 1 })).motivo, /started working/)
+  assert.match((await dopo(CHATS.web2, { state: 'working' })).motivo, /started working/)
+  // It was working at the first click: a new turn is not the one the question was about.
+  assert.match((await dopo(CHATS.web1, { stateStartedAt: NOW + 1 })).motivo, /started working/)
+  assert.match((await dopo(CHATS.web1, { state: 'waiting', stateStartedAt: NOW + 1 })).motivo, /changed/)
+  assert.match((await dopo(CHATS.web2, { agentType: 'codex' })).motivo, /changed/)
+  assert.match((await dopo(CHATS.web2, { paneKey: 'tab-x:leaf-x' })).motivo, /no longer in a terminal/)
+  assert.deepEqual(chiusure(f), [])
+  // Working all along, and only its last sign of life is newer: the owner was told, and it closes.
+  assert.deepEqual(await dopo(CHATS.web1, { updatedAt: NOW + 5 }), { chiuso: true })
+  assert.equal(chiusure(f).length, 1)
 })

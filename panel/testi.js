@@ -731,11 +731,15 @@ const TESTI = {
     closing: 'closing…',
     closed: 'Terminal closed.',
     notClosed: (reason) => `Not closed. ${reason}`.trim(),
+    askFailed: 'The plugin did not answer: click close again.',
     closeUnknown: 'No answer from Orca: look at the terminal, it may have closed.',
     prefsHead: 'chats view',
     prefModel: 'show the model of each chat',
     prefTokens: 'show the tokens of each chat',
-    prefWhere: 'Off at first. While the Chats view is open, both ask Orca for its agent session history; the model also reads the end of Claude Code’s own transcripts. A chat that Orca’s history does not match by workspace and title shows neither.',
+    prefPreview: 'show the text of each chat',
+    prefWhere: 'All three are off at first. While the Chats view is open, model and tokens ask Orca for its agent session history; the model also reads the end of Claude Code’s own transcripts. A chat that Orca’s history does not match by workspace and title shows neither.',
+    // What a row says without and with the text: README.md says the same.
+    prefPreviewWhat: 'Text off: a row has its title, status and reason, program, times, project and workspace, and no message text; the title is Orca’s own, often the start of the first message. Text on: also up to 240 characters of the last reply or, in a bot’s chat with no reply, of the last thing you asked. It is only shown, never stored.',
     stati: { 'aspetta te': 'Needs you', 'al lavoro': 'Working', errore: 'Failed', finito: 'Done', fermo: 'Idle' },
     // Why a row has its status: the first rule that held (src/chat.ts).
     perche: {

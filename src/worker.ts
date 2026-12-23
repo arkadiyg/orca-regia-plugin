@@ -12,14 +12,15 @@
 // solo dopo l'anteprima e la conferma, manda a ogni bot della gerarchia un messaggio con la sua regola
 // (`regia.gerarchia.applica`), una volta sola per regola. Non scrive nelle case dei bot.
 //
-// Dalla vista Chats, solo dopo la conferma nel pannello: chiudere il terminale di un agente (`regia.chiudi`). Mai una chat.
+// Dalla vista Chats, solo con la conferma data al primo clic: chiudere il terminale di un agente (`regia.chiudi`). Mai una chat.
 //
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { apriChatDi, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
+import { randomUUID } from 'node:crypto'
+import { agenteVisto, apriChatDi, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type AgenteVisto, type Dipendenze, type Presa } from './fonti'
 import { campiDa, CHIAVE_CAMPI, leggiModello, MASSIMO_SESSIONI, normaSessioni, sessioneDi, SESSIONI_VALGONO_MS, type MemoriaModelli, type Sessione } from './campi'
-import { chatCheAspettano, chiaveAgente, componiChat, type Dettagli } from './chat'
+import { agenteDaChiudere, chatCheAspettano, chiaveAgente, componiChat, type Dettagli } from './chat'
 import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
@@ -47,6 +48,8 @@ export const GIRO_A_RIPOSO_MS = 60_000
 const PANNELLO_VIVO_MS = 15_000
 /** Dopo un evento di Orca o un file che cambia si aspetta un attimo, per prenderne più d'uno insieme. */
 const DOPO_EVENTO_MS = 400
+/** Per quanto vale la conferma di «close»: il tempo di leggere la domanda e rispondere. */
+const CONFERMA_VALE_MS = 60_000
 /** Mai due giri più vicini di così, nemmeno sotto una raffica di eventi. */
 const MINIMO_TRA_GIRI_MS = 1000
 
@@ -349,8 +352,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   }
 
   /** Le righe della vista «Chats», dai dati che ci sono già: non legge niente. */
-  const elencoChat = (q: Quadro, dettagli?: Dettagli): ElencoChat =>
-    componiChat(memoria.grezza, { adesso: dip.adesso(), casa: dip.casa, nomi: new Map(q.bot.map((b) => [b.id, b.nome])), legami: legamiNoti(memoria), dettagli })
+  const elencoChat = (q: Quadro, anteprime = false, dettagli?: Dettagli): ElencoChat =>
+    componiChat(memoria.grezza, { adesso: dip.adesso(), casa: dip.casa, nomi: new Map(q.bot.map((b) => [b.id, b.nome])), legami: legamiNoti(memoria), anteprime, dettagli })
 
   // I campi in più della vista «Chats» (campi.ts): la cronologia di Orca e i modelli già letti.
   let sessioni: { quando: number; righe: Sessione[] } | null = null
@@ -359,7 +362,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   async function elencoConCampi(q: Quadro): Promise<ElencoChat> {
     // La preferenza si rilegge ogni volta: così una spunta vale subito, anche dove Orca non dice che lo storage è cambiato.
     const vedi = campiDa(await orca.storage.get(CHIAVE_CAMPI).catch(() => null))
-    if (!vedi.modello && !vedi.token) return elencoChat(q)
+    if (!vedi.modello && !vedi.token) return elencoChat(q, vedi.anteprima)
     if (!sessioni || dip.adesso() - sessioni.quando >= SESSIONI_VALGONO_MS) {
       // Una lettura che non riesce lascia le righe di prima, e si riprova tra mezzo minuto.
       const righe = await orca.host.call('agent.listSessions', { limit: MASSIMO_SESSIONI }).then(normaSessioni, (e) => (orca.log('sessioni: ' + messaggio(e)), sessioni?.righe ?? []))
@@ -374,12 +377,12 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       const modello = (s && modelli.get(s.id)?.modello) || operaio
       return { ...(vedi.modello && modello ? { modello } : {}), ...(vedi.token && s?.token ? { token: s.token } : {}) }
     }
-    const elenco = elencoChat(q, dettagli)
+    const elenco = elencoChat(q, vedi.anteprima, dettagli)
     if (!vedi.modello) return elenco
     // Il primo passaggio ha detto di quali sessioni serve il modello: solo quelle trascrizioni si guardano.
     await Promise.all([...chieste].map((id) => leggiModello(dip, modelli, id)))
     for (const id of modelli.keys()) if (!righe.some((s) => s.id === id)) modelli.delete(id)
-    return elencoChat(q, dettagli)
+    return elencoChat(q, vedi.anteprima, dettagli)
   }
 
   /** I server abbinati ascoltati nell'ultimo giro sulla CLI. */
@@ -1194,18 +1197,32 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     if (!aperta) chiedi(true)
     return elencoConCampi(quadro ?? (await aggiorna()))
   })
-  // «close» su una riga, già confermato nel pannello: solo la riga di un agente in un terminale, tra quelle a schermo.
+  // «close» su una riga: solo la riga di un agente con la sua sessione, in un terminale, tra quelle a schermo. Il primo clic
+  // riceve una conferma, che vale un minuto e una volta sola per quell'agente com'è adesso; il secondo la rimanda, e solo
+  // allora parte qualcosa. Una per agente: chiederla di nuovo annulla quella di prima.
   const inChiusura = new Set<string>()
+  const conferme = new Map<string, { gettone: string; quando: number; visto: AgenteVisto }>()
+  const scaduta = (quando: number) => Math.abs(dip.adesso() - quando) > CONFERMA_VALE_MS
   orca.panels.handle('regia.chiudi', async (chiesta) => {
     visto()
     const chiave = typeof chiesta?.chiave === 'string' ? chiesta.chiave : ''
-    const riga = quadro && chiave ? elencoChat(quadro).progetti.flatMap((p) => p.aperte).find((r) => r.chiave === chiave) : undefined
-    if (!riga?.chiudibile || riga.genere !== 'agente') return { chiuso: false, motivo: 'Only an agent in a terminal of this computer can be closed from here.' }
     // Due clic, o due pannelli: una chiusura sola.
     if (inChiusura.has(chiave)) return { chiuso: false, motivo: 'Already closing it.' }
+    if (chiesta?.conferma === undefined) {
+      const riga = quadro && chiave ? elencoChat(quadro).progetti.flatMap((p) => p.aperte).find((r) => r.chiave === chiave) : undefined
+      const suo = riga?.chiudibile && riga.genere === 'agente' ? agenteDaChiudere((memoria.grezza?.schede ?? []).filter((w: any) => !w?._server), chiave) : null
+      if (!suo) return { chiuso: false, motivo: 'Only an agent with its own session, in a terminal of this computer, can be closed from here.' }
+      for (const [k, c] of conferme) if (scaduta(c.quando)) conferme.delete(k)
+      const gettone = randomUUID(), com = agenteVisto(suo)
+      conferme.set(chiave, { gettone, quando: dip.adesso(), visto: com })
+      return { chiuso: false, conferma: gettone, lavora: com.stato === 'working' }
+    }
+    const data = conferme.get(chiave)
+    if (!data || data.gettone !== chiesta.conferma || scaduta(data.quando)) return { chiuso: false, motivo: 'That confirmation is not valid any more. Nothing was closed: click close again.' }
+    conferme.delete(chiave)
     inChiusura.add(chiave)
     try {
-      const motivo = await chiudiTerminaleDi(dip, (await leggiImpostazioni()).orca, memoria, chiave)
+      const motivo = await chiudiTerminaleDi(dip, (await leggiImpostazioni()).orca, memoria, chiave, data.visto)
       if (motivo === CHIUSURA_INCERTA) {
         // Può essersi chiuso lo stesso: il giro che parte adesso dice com'è andata.
         chiedi(true)

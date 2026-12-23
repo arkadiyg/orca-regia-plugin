@@ -483,8 +483,6 @@ export type RigaChat = {
   /** Quanti (worker o item), quando il perché li conta; altrimenti 0. */
   n: number
   quando: number | null
-  /** L'ultima cosa che ha detto, in breve. */
-  anteprima: string
   /** Il programma, a parole («Claude Code»). */
   agente: string
   /** I worker che questa chat ha avviato. */
@@ -501,7 +499,9 @@ export type RigaChat = {
   /** I campi in più, solo se accesi in «[ prefs ]» e solo se si sanno: l'id del modello, e i token usati in tutto. */
   modello?: string
   token?: number
-  /** Un agente in un terminale di questo computer: lo si può chiudere (`regia.chiudi`). Mai una chat. */
+  /** Anche questo solo se acceso: l'inizio dell'ultima risposta o, in una chat di un bot che non ne ha, dell'ultima richiesta. */
+  anteprima?: string
+  /** Un agente con la sua sessione, in un terminale di questo computer: lo si può chiudere (`regia.chiudi`). Mai una chat. */
   chiudibile?: true
   apri: Bersaglio
 }
@@ -588,11 +588,13 @@ declare module 'orca' {
      */
     'regia.chat': { output: ElencoChat }
     /**
-     * Chiude il terminale di un agente della vista «Chats», per la `chiave` della sua riga: solo dopo la conferma nel
-     * pannello. Il terminale lo ritrova il worker, da Orca, in quel momento; una chat non si chiude mai. `incerto`: il
-     * comando è partito e Orca non ha risposto, quindi il terminale può essersi chiuso o no.
+     * Chiude il terminale di un agente della vista «Chats», per la `chiave` della sua riga, in due passi. Senza `conferma`
+     * non chiude niente: dà la conferma da rimandare, che vale un minuto, una volta sola, per quell'agente com'è adesso
+     * (`lavora`: sta lavorando). Con quella, il worker ritrova agente e terminale da Orca e chiude solo se l'agente non è
+     * cambiato; una chat non si chiude mai. `incerto`: il comando è partito e Orca non ha risposto, quindi il terminale può
+     * essersi chiuso o no.
      */
-    'regia.chiudi': { input: { chiave: string }; output: { chiuso: boolean; incerto?: true; motivo?: string } }
+    'regia.chiudi': { input: { chiave: string; conferma?: string }; output: { chiuso: boolean; conferma?: string; lavora?: boolean; incerto?: true; motivo?: string } }
     /** L'immagine caricata di un bot (per id), tra quelle già lette dalle case dei bot. Null: non ne ha. */
     'regia.foto': { input: { bot: string }; output: { impronta: string; url: string } | null }
     /**

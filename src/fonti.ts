@@ -32,7 +32,7 @@ import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
 import { avatarDi, botUnici, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
-import { chiaveAgente, daLegare, inUnTerminale, leggiLegame, type LegameWorker } from './chat'
+import { agenteDaChiudere, daLegare, inUnTerminale, leggiLegame, type LegameWorker } from './chat'
 import type { SceltaInviata } from './protocol'
 
 /** Gli unici comandi che il plugin lancia. `{bot}` è l'id di un bot preso da `bot list`: il nome può cambiare e portare un'emoji, l'id no. */
@@ -1036,23 +1036,30 @@ export async function apriChatDi(dip: Dipendenze, percorsoOrca: string, mem: Mem
 /** Il comando è partito e non si sa com'è finita. */
 export const CHIUSURA_INCERTA = 'Orca did not answer: look at the terminal, it may have closed.'
 
+/** L'agente com'era al primo clic: la conferma vale solo per lui, lì, in quello stato. */
+export type AgenteVisto = { percorso: string; riquadro: string; tipo: string; stato: string; da: unknown }
+export const agenteVisto = ({ g, w }: { g: any; w: any }): AgenteVisto => ({ percorso: w.path, riquadro: g.paneKey, tipo: String(g.agentType ?? ''), stato: String(g.state ?? ''), da: g.stateStartedAt ?? null })
+
 /**
- * Chiude il terminale dell'agente `chiave` (la chiave della sua riga). Tutto si rilegge adesso: l'agente c'è ancora, è
- * ancora in quel terminale, e il terminale è uno solo; altrimenti non si chiude niente. La chiusura si prova una volta
- * sola. Null: chiuso. Se no, cosa dire.
+ * Chiude il terminale dell'agente `chiave` (la chiave della sua riga), che al primo clic era `visto`. Tutto si rilegge
+ * adesso, l'agente per ultimo, subito prima di chiudere: il terminale è uno solo, l'agente è ancora lì e non ha cominciato
+ * altro; se no non si chiude niente. La chiusura si prova una volta sola. Null: chiuso. Se no, cosa dire.
  */
-export async function chiudiTerminaleDi(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli, chiave: string): Promise<string | null> {
+export async function chiudiTerminaleDi(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli, chiave: string, visto: AgenteVisto): Promise<string | null> {
   const eseguibile = [eseguibileBuono(dip, percorsoOrca, mem)]
   const lontano = 'That agent is no longer in a terminal here. Nothing was closed.'
   let handle: string
   try {
-    const schede: any[] = (await comando(dip, eseguibile, 'schede'))?.worktrees ?? []
-    const suoi = schede.flatMap((w) => (w?.agents ?? []).filter((g: any) => chiaveAgente(g) === chiave).map((g: any) => ({ g, w })))
-    if (suoi.length !== 1 || !inUnTerminale(suoi[0].g, suoi[0].w)) return lontano
-    const terminali: any[] = (await chiama(dip, eseguibile, argomentiTerminali(suoi[0].w.path)))?.terminals ?? []
-    const trovati = terminali.filter((t) => `${t?.tabId}:${t?.leafId}` === suoi[0].g.paneKey)
+    const terminali: any[] = (await chiama(dip, eseguibile, argomentiTerminali(visto.percorso)))?.terminals ?? []
+    const trovati = terminali.filter((t) => `${t?.tabId}:${t?.leafId}` === visto.riquadro)
     if (trovati.length !== 1 || !ID_TERMINALE.test(String(trovati[0].handle))) return lontano
     handle = trovati[0].handle
+    const suo = agenteDaChiudere((await comando(dip, eseguibile, 'schede'))?.worktrees ?? [], chiave)
+    const ora = suo && agenteVisto(suo)
+    if (!ora || ora.percorso !== visto.percorso || ora.riquadro !== visto.riquadro) return lontano
+    if (ora.stato !== visto.stato || ora.da !== visto.da || ora.tipo !== visto.tipo) {
+      return `That agent has ${ora.stato === 'working' ? 'started working' : 'changed'} since you clicked close. Nothing was closed.`
+    }
   } catch (x) {
     return `${motivoCorto((x as Error)?.message ?? x)}. Nothing was closed.`
   }

@@ -36,7 +36,7 @@ let vista = 'panoramica'
 // o la voce esce dalla coda.
 // Della vista Hierarchy: `ger`, cioè l'anteprima di «Apply to bots» (le regole come le manderebbe il worker), gli
 // esiti dell'ultimo invio, e se una richiesta è in corso.
-const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, chatStati: [], chatPiegate: [], chatChiuse: [], chatDaChiudere: '', chatInChiusura: false }
+const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, chatStati: [], chatPiegate: [], chatChiuse: [], chatDaChiudere: '', chatGettone: '', chatLavora: false, chatInChiusura: false }
 // Le righe della vista «Chats» (`regia.chat`): si chiedono solo mentre la si guarda, e a ogni quadro nuovo.
 let elencoChat = null
 const CHIAVE_CHIUSE = 'coda.corsieChiuse'
@@ -362,19 +362,42 @@ const fuocoSu = (k) => [...$('vista').querySelectorAll('[data-k]')].find((x) => 
 
 /** Quanto si aspetta il worker: tre comandi di Orca, dieci secondi al massimo ciascuno, e un margine. */
 const ATTESA_CHIUDI_MS = 45_000
+/** La riga che chiede «chiudo questo terminale?»; vuoto: nessuna. La conferma di quella di prima non vale più. */
+let domandaChiusura = 0
+function domandaPer(chiave) {
+  domandaChiusura++
+  Object.assign(scelte, { chatDaChiudere: chiave, chatGettone: '', chatLavora: false })
+}
+/** Il primo clic: la domanda compare subito, e la si può confermare quando il worker ha dato la sua conferma. Non chiude niente. */
+async function chiediChiusura(chiave) {
+  domandaPer(chiave)
+  disegna()
+  fuocoSu('annulla-chiusura')
+  const questa = domandaChiusura
+  const r = await api.plugin.request('regia.chiudi', { chiave }).catch((errore) => void console.error('[panel]', errore))
+  // Intanto si è annullato, o si è chiesto di un altro.
+  if (questa !== domandaChiusura) return
+  if (typeof r?.conferma === 'string') Object.assign(scelte, { chatGettone: r.conferma, chatLavora: r.lavora === true })
+  else {
+    domandaPer('')
+    avviso(T.chat.notClosed(r?.motivo || T.chat.askFailed))
+  }
+  disegna()
+  if (!scelte.chatDaChiudere) fuocoSu(`chiudi:${chiave}`)
+}
 /** Chiude il terminale di un agente: solo dal clic sulla conferma, una volta sola. */
 async function chiudiAgente(chiave) {
-  if (scelte.chatInChiusura) return
+  if (scelte.chatInChiusura || !scelte.chatGettone || chiave !== scelte.chatDaChiudere) return
   scelte.chatInChiusura = true
   disegna()
   try {
-    avviso(CHAT.esitoChiusura(await api.plugin.request('regia.chiudi', { chiave }, { timeoutMs: ATTESA_CHIUDI_MS })))
+    avviso(CHAT.esitoChiusura(await api.plugin.request('regia.chiudi', { chiave, conferma: scelte.chatGettone }, { timeoutMs: ATTESA_CHIUDI_MS })))
   } catch (errore) {
     console.error('[panel]', errore)
     avviso(CHAT.esitoChiusura(null))
   }
   scelte.chatInChiusura = false
-  scelte.chatDaChiudere = ''
+  domandaPer('')
   disegna()
   await caricaChat()
 }
@@ -714,7 +737,7 @@ document.addEventListener('click', async (evento) => {
     el.disabled = false
   } else if (d.vista) {
     vista = d.vista in VISTE ? d.vista : 'panoramica'
-    if (!scelte.chatInChiusura) scelte.chatDaChiudere = ''
+    if (!scelte.chatInChiusura) domandaPer('')
     // Dal diagramma si arriva all'Ufficio anche già filtrato su chi aspetta.
     if ('stato' in d) {
       scelte.stato = d.stato
@@ -743,10 +766,12 @@ document.addEventListener('click', async (evento) => {
     disegna()
   } else if ('chatChiudi' in d) {
     // «close» chiede conferma nella riga, col fuoco su «cancel»; vuoto: ci si è ripensato.
+    if (scelte.chatInChiusura) return
+    if (d.chatChiudi) return void (await chiediChiusura(d.chatChiudi))
     const prima = scelte.chatDaChiudere
-    scelte.chatDaChiudere = d.chatChiudi
+    domandaPer('')
     disegna()
-    fuocoSu(d.chatChiudi ? 'annulla-chiusura' : `chiudi:${prima}`)
+    fuocoSu(`chiudi:${prima}`)
   } else if (d.chatConferma) {
     await chiudiAgente(d.chatConferma)
   } else if ('ufficioLista' in d) {
@@ -875,7 +900,7 @@ document.addEventListener('keydown', (evento) => {
     else if (scelte.prova) { scelte.prova = ''; disegna() }
     else if (scelte.scavalco) { scelte.scavalco = ''; disegna() }
     // Prima si toglie la domanda «chiudo questo terminale?», poi i filtri.
-    else if (vista === 'chat' && scelte.chatDaChiudere && !scelte.chatInChiusura && $('pref-riquadro').hidden) { const k = scelte.chatDaChiudere; scelte.chatDaChiudere = ''; disegna(); fuocoSu(`chiudi:${k}`) }
+    else if (vista === 'chat' && scelte.chatDaChiudere && !scelte.chatInChiusura && $('pref-riquadro').hidden) { const k = scelte.chatDaChiudere; domandaPer(''); disegna(); fuocoSu(`chiudi:${k}`) }
     // Un Esc che chiude il riquadro «[ prefs ]» (lo fa prefs.js) non toglie anche i filtri.
     else if (vista === 'chat' && scelte.chatStati.length && $('pref-riquadro').hidden) { scelte.chatStati = []; disegna() }
     return nascondiFumetto()

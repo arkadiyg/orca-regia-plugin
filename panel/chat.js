@@ -1,15 +1,15 @@
 // La vista «Chats»: una riga per chat, raggruppate per bot (richiudibili quando un bot ne ha più d'una aperta), e sotto gli
 // agenti fuori dalle case dei bot, per progetto. Qui c'è solo HTML: dalle righe che dà il worker (`regia.chat`, src/chat.ts)
 // alla pagina. Un clic su una riga apre quella chat in Orca. «close», solo per un agente in un terminale, chiede conferma
-// nella riga stessa: il comando parte dal secondo clic (regia.js).
+// nella riga stessa: il comando parte dal secondo clic, con la conferma che il worker ha dato al primo (regia.js).
 import { etichettaModello } from './models.js'
 import { T } from './testi.js'
 import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, nomeBreve, plurale, ritratto, segno, suaDi, suServer } from './viste.js'
 
 // ---------- i campi in più, spenti in partenza (la sezione «chats view» del riquadro «[ prefs ]») ----------
-/** La chiave nello storage del plugin: la scrive il pannello, e il worker legge modelli e token solo se è accesa (src/campi.ts). */
+/** La chiave nello storage del plugin: la scrive il pannello, e il worker legge modelli e token, e manda il testo delle anteprime, solo se è accesa (src/campi.ts). */
 export const CHIAVE_CAMPI = 'chat.campi'
-export const campiDa = (x) => ({ modello: x?.modello === true, token: x?.token === true })
+export const campiDa = (x) => ({ modello: x?.modello === true, token: x?.token === true, anteprima: x?.anteprima === true })
 /** Quanti token, in breve: 950, 12k, 3.4M. Mille migliaia si scrivono 1M, mai 1000k. */
 export function tokenCorti(n) {
   if (n < 1000) return String(Math.round(n))
@@ -41,9 +41,9 @@ export async function sezioneChat({ storage, cambiate }) {
   const spunta = (campo, testo) => `<label class="pref-r"><input type="checkbox"${campi[campo] ? ' checked' : ''} data-pref="chat-${campo}"><span>${e(testo)}</span></label>`
   const sezione = {
     id: 'chat',
-    disegna: () => `<fieldset class="pref"><legend class="pref-t">${e(T.chat.prefsHead)}</legend>${spunta('modello', T.chat.prefModel)}${spunta('token', T.chat.prefTokens)}</fieldset><p class="pref-n muto">${e(T.chat.prefWhere)}</p>`,
+    disegna: () => `<fieldset class="pref"><legend class="pref-t">${e(T.chat.prefsHead)}</legend>${spunta('modello', T.chat.prefModel)}${spunta('token', T.chat.prefTokens)}${spunta('anteprima', T.chat.prefPreview)}</fieldset><p class="pref-n muto">${e(T.chat.prefWhere)}</p><p class="pref-n muto">${e(T.chat.prefPreviewWhat)}</p>`,
     cambia: (el) => {
-      const campo = { 'chat-modello': 'modello', 'chat-token': 'token' }[el.dataset.pref]
+      const campo = { 'chat-modello': 'modello', 'chat-token': 'token', 'chat-anteprima': 'anteprima' }[el.dataset.pref]
       if (!campo) return false
       campi = { ...campi, [campo]: el.checked }
       void salva()
@@ -54,7 +54,7 @@ export async function sezioneChat({ storage, cambiate }) {
     storage?.onDidChange?.((cambio) => {
       if (cambio && typeof cambio.key === 'string' && cambio.key !== CHIAVE_CAMPI) return
       void leggi().then((nuovi) => {
-        if (nuovi.modello === campi.modello && nuovi.token === campi.token) return
+        if (Object.keys(nuovi).every((k) => nuovi[k] === campi[k])) return
         campi = nuovi
         cambiate(true)
       })
@@ -77,7 +77,9 @@ function chiusura(r, vista) {
   if (!r.chiudibile || r.genere !== 'agente') return ['', '']
   if (vista.chatDaChiudere !== r.chiave) return [`<button type="button" class="ch-x" data-chat-chiudi="${e(r.chiave)}" data-k="chiudi:${e(r.chiave)}" title="${e(T.chat.closeTitle)}" aria-label="${e(T.chat.closeOf(titoloDi(r)))}">${T.chat.close}</button>`, '']
   const via = vista.chatInChiusura ? ' disabled' : ''
-  return ['', `<div class="ch-conferma" role="group" aria-label="${e(T.chat.closeTitle)}"><span>${e(r.stato === 'al lavoro' ? T.chat.closeAskWorking : T.chat.closeAsk)}</span><button type="button" class="tasto conferma" data-chat-conferma="${e(r.chiave)}" data-k="conferma:${e(r.chiave)}"${via}>${via ? T.chat.closing : T.chat.closeYes}</button><button type="button" class="collega" data-chat-chiudi="" data-k="annulla-chiusura"${via}>${T.chat.closeNo}</button></div>`]
+  // Senza la conferma del worker non c'è ancora niente da premere. Che sta lavorando lo dice la riga, o il worker, che può saperne di più.
+  const lavora = r.stato === 'al lavoro' || vista.chatLavora
+  return ['', `<div class="ch-conferma" role="group" aria-label="${e(T.chat.closeTitle)}"><span>${e(lavora ? T.chat.closeAskWorking : T.chat.closeAsk)}</span><button type="button" class="tasto conferma" data-chat-conferma="${e(r.chiave)}" data-k="conferma:${e(r.chiave)}"${via || (vista.chatGettone ? '' : ' disabled')}>${via ? T.chat.closing : T.chat.closeYes}</button><button type="button" class="collega" data-chat-chiudi="" data-k="annulla-chiusura"${via}>${T.chat.closeNo}</button></div>`]
 }
 
 function riga(r, ora, vista) {
@@ -115,7 +117,7 @@ function gruppo(g, q, ora, vista) {
   return `<section class="ch-g c-${chiave(g.stato)}">${testa}${piegato ? '' : righe.length ? `<ul class="ch-l">${righe.map((r) => riga(r, ora, vista)).join('')}</ul>` : `<p class="muto ch-vuoto">${T.chat.noneOpen}</p>`}${chiuse}</section>`
 }
 
-/** La vista. `vista.elenco`: le righe del worker (null finché non arrivano); `chatStati`, `chatPiegate`, `chatChiuse`: le scelte del pannello; `chatDaChiudere`: la riga che chiede conferma, `chatInChiusura`: già confermata. */
+/** La vista. `vista.elenco`: le righe del worker (null finché non arrivano); `chatStati`, `chatPiegate`, `chatChiuse`: le scelte del pannello; `chatDaChiudere`: la riga che chiede conferma, `chatGettone`: quella che il worker ha dato per lei, `chatLavora`: lavorava, `chatInChiusura`: già confermata. */
 export function chat(q, ora, vista = {}) {
   const x = vista.elenco
   if (!x) return `<p class="scheletro">${T.pannello.reading}</p>`

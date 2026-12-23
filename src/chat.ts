@@ -58,6 +58,16 @@ const perUrgenza = (a: { stato: StatoChat; quando: number | null; home?: boolean
 
 /** La chiave della riga di un agente: l'id della sua sessione, o il suo riquadro. Vuota: non ha né l'uno né l'altro. */
 export const chiaveAgente = (g: Grezzo): string => String(g?.orcaSessionId || g?.paneKey || '').slice(0, 120)
+/** La chiave con cui si chiude un agente: solo l'id della sua sessione, intero. Un riquadro no: tra un clic e l'altro può ospitarne un altro. */
+const chiaveChiudibile = (g: Grezzo): string => {
+  const id = typeof g?.orcaSessionId === 'string' ? g.orcaSessionId : ''
+  return id.length <= 120 ? id : ''
+}
+/** L'agente da chiudere, per la chiave della sua riga: uno solo, con la sua sessione, in un terminale di qui. Se no null. */
+export function agenteDaChiudere(schede: Grezzo[], chiave: string): { g: Grezzo; w: Grezzo } | null {
+  const suoi = chiave ? schede.flatMap((w) => (Array.isArray(w?.agents) ? w.agents : []).filter((g: Grezzo) => chiaveChiudibile(g) === chiave).map((g: Grezzo) => ({ g, w }))) : []
+  return suoi.length === 1 && inUnTerminale(suoi[0].g, suoi[0].w) ? suoi[0] : null
+}
 /**
  * Si può chiudere da fuori? Solo un agente in un terminale di questo computer (riquadro `<tab>:<foglia>`), in una cartella
  * che si conosce. Il riquadro di una chat di Orca no.
@@ -78,7 +88,7 @@ type Pannello = { g: Grezzo; w: Grezzo; server: string }
  * consegna, per id della consegna (solo quelli già arrivati: finché mancano, un worker non conta per la chat che l'ha avviato).
  * `dettagli`: i campi in più, se ne è acceso uno; mai per una chat di un server abbinato, che la cronologia di qui non ha.
  */
-export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa: string; nomi?: Map<string, string>; legami?: Record<string, LegameWorker>; dettagli?: Dettagli }): ElencoChat {
+export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa: string; nomi?: Map<string, string>; legami?: Record<string, LegameWorker>; anteprime?: boolean; dettagli?: Dettagli }): ElencoChat {
   const { adesso, casa } = x
   const legami = x.legami ?? {}
   const bots = botUnici(grezza?.bots ?? [])
@@ -143,6 +153,12 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
     return da('fermo', g ? 'ferma' : 'senzaRiquadro')
   }
 
+  // Il testo di una conversazione: finché la preferenza è spenta la riga non ha nemmeno il campo.
+  const anteprima = (...testi: unknown[]): { anteprima?: string } => {
+    const testo = x.anteprime ? primoTesto(casa, ...testi) : ''
+    return testo ? { anteprima: testo } : {}
+  }
+
   const bot: BotConChat[] = bots.map((b) => {
     const id = String(b.id), dati = grezza?.perBot[id] ?? {}
     const chats: Grezzo[] = (dati.chat?.chats ?? []).filter((c: Grezzo) => c?.id)
@@ -174,7 +190,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
         home: c.home === true,
         ...decidi(g, quando, worker, quanti),
         quando,
-        anteprima: primoTesto(casa, c.lastSaid, g?.lastAssistantMessage, c.lastAsked),
+        ...anteprima(c.lastSaid, g?.lastAssistantMessage, c.lastAsked),
         agente: nomeAgente(g?.agentType ?? b.agent),
         worker,
         item: quanti,
@@ -193,7 +209,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
       const g = perSessione.get(sessione)?.g
       if (!g) continue
       const worker = contaWorker(sessione), quando = piuRecente(ms(g.updatedAt))
-      aperte.push({ ...comune, chiave: sessione.slice(0, 120), genere: 'chat', titolo: '', home: false, ...decidi(g, quando, worker, 0), quando, anteprima: primoTesto(casa, g.lastAssistantMessage), agente: nomeAgente(g.agentType ?? b.agent), worker, item: 0, apri: apri(sessione) })
+      aperte.push({ ...comune, chiave: sessione.slice(0, 120), genere: 'chat', titolo: '', home: false, ...decidi(g, quando, worker, 0), quando, ...anteprima(g.lastAssistantMessage), agente: nomeAgente(g.agentType ?? b.agent), worker, item: 0, apri: apri(sessione) })
     }
     aperte.sort(perUrgenza)
     chiuse.sort((a, z) => (z.quando ?? 0) - (a.quando ?? 0))
@@ -228,7 +244,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
       home: false,
       ...decidi(g, quando, worker, 0, w.unread === true),
       quando,
-      anteprima: primoTesto(casa, g.lastAssistantMessage),
+      ...anteprima(g.lastAssistantMessage),
       agente: nomeAgente(g.agentType),
       worker,
       item: 0,
@@ -237,7 +253,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
       progetto: nome,
       scheda: corto(w.displayName, 80),
       ...(server ? {} : x.dettagli?.({ scheda: w, titoli: [g.conversationName, g.taskTitle], operaio: legame?.modello ?? '' })),
-      ...(inUnTerminale(g, w) ? { chiudibile: true as const } : {}),
+      ...(chiaveChiudibile(g) && inUnTerminale(g, w) ? { chiudibile: true as const } : {}),
       ...(server ? { server } : {}),
       apri: { percorso: corto(w.path, 300, server ? '' : casa) || null, terminale: typeof g.address === 'string' ? g.address : null, ...(server ? { server } : {}) }
     }
