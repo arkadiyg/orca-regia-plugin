@@ -162,8 +162,11 @@ export const chatDi = (b, quale = '') => {
 }
 /** L'id della chat che un agente di Orca ha come indirizzo; vuoto per un terminale. */
 const chatDaIndirizzo = (terminale) => /^orca_session_id:([\w.-]+)$/.exec(terminale || '')?.[1] ?? ''
-/** Dove porta un clic su un agente: la chat del suo bot `b`, quella che l'agente mostra (non sempre la Home). La casa di un bot senza una sessione aperta vale solo per un agente che non ha un terminale suo. */
-export const versoAgente = (a, b) => (b && (b.sessione || !a.terminale) && chatDi(b, a.nonHome ? null : chatDaIndirizzo(a.terminale))) || { percorso: a.cartella, terminale: a.terminale, ...(a.server ? { server: a.server } : {}) }
+/**
+ * Dove porta un clic su un agente: la chat del suo bot `b`, quella che l'agente mostra (non sempre la Home). Se il suo
+ * indirizzo non è quello di una chat vale solo lo spazio di lavoro del bot: mai la Home, che sarebbe un'altra chat. La casa di un bot senza una sessione aperta vale solo per un agente che non ha un terminale suo.
+ */
+export const versoAgente = (a, b) => (b && (b.sessione || !a.terminale) && chatDi(b, chatDaIndirizzo(a.terminale) || null)) || { percorso: a.cartella, terminale: a.terminale, ...(a.server ? { server: a.server } : {}) }
 
 // ---------- intestazione: un avviso solo quando una fonte è ferma ----------
 /**

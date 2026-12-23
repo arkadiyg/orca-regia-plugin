@@ -109,7 +109,7 @@ In the Chats view, an agent that runs in a terminal of this computer has a **clo
 
 ### What a click opens
 
-A click on "open chat" or "answer in …'s chat" opens that very chat: `orca bot chats open --chat <id> --bot <id> --focus`. A bot's card opens its Home Chat; a bot in the Office opens the chat it is showing there; an item of the Queue opens the chat it came from, or the Home Chat when Orca does not say. The command writes to nobody; a closed chat gets its tab back. If Orca does not open it, the click shows the bot's home workspace, as before. For a bot on a paired server the command runs there (`--environment <server>`), and its home is shown here too.
+A click on "open chat" or "answer in …'s chat" opens that very chat: `orca bot chats open --chat <id> --bot <id> --focus`. A bot's card opens its Home Chat; a bot in the Office opens the chat it is showing there, or the bot's workspace when Orca gives no address for that chat; an item of the Queue opens the chat it came from, or the Home Chat when Orca does not say. The command writes to nobody; a closed chat gets its tab back. If Orca does not open it, the click shows the bot's home workspace, as before. For a bot on a paired server the command runs there (`--environment <server>`), and its home is shown here too.
 
 ### The Chats view
 

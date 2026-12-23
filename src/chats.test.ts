@@ -162,12 +162,32 @@ test('"open chat" on a bot in the Office opens the chat it is showing, not alway
   f.lanci.length = 0
   assert.deepEqual(await worker.request('regia.apri', bersaglio), { aperto: true, come: 'chat' })
   assert.deepEqual(f.lanci, [`bot chats open --chat ${CHATS.pricing} --bot ${BOTS.atlas.id} --focus`])
-  // The bot itself (its card) still opens the Home Chat; so does an agent whose chat is not known.
+  // The bot itself (its card) still opens the Home Chat.
   assert.equal(V.chatDi(bot).chat, CHATS.atlas)
-  assert.equal(V.versoAgente({ ...avatar, terminale: null }, bot).chat, CHATS.atlas)
-  // The state file knows a chat by its name only: one that is not the Home opens the bot's workspace, as before.
-  const daMotore = V.versoAgente({ ...avatar, terminale: null, nonHome: true }, bot)
-  assert.deepEqual(['chat' in daMotore, daMotore.percorso], [false, '~/.orca/bots/atlas'])
+})
+
+test('a bot in the Office with no chat address opens the bot\'s workspace, as before the chats could be opened: never the Home Chat', async () => {
+  const V = await import('../panel/viste.js')
+  for (const address of [undefined, 'term_demo_shell']) {
+    const f = finte()
+    const casa = (f.cli['worktree ps --limit 300'].worktrees as any[]).find((w) => w.bot === 'Atlas' && w.botHome)
+    // An agent in a terminal of the bot's home waits for you: it is the one the Office shows.
+    casa.agents.push({ ...(address ? { address } : {}), orcaSessionId: 'shell', paneKey: 'tab-1:leaf-1', agentType: 'codex', state: 'waiting', updatedAt: NOW })
+    const { host, worker } = await monta(f)
+    const q = await worker.request('regia.aggiorna')
+    const bot = q.bot.find((b: any) => b.id === BOTS.atlas.id), avatar = q.progetti.flatMap((p: any) => p.agenti).find((a: any) => a.bot && a.nome === 'Atlas')
+    assert.deepEqual([avatar.stato, avatar.terminale], ['aspetta te', address ?? null])
+    const bersaglio = V.versoAgente(avatar, bot)
+    assert.deepEqual(bersaglio, { percorso: '~/.orca/bots/atlas', terminale: null })
+    f.lanci.length = 0
+    assert.deepEqual(await worker.request('regia.apri', bersaglio), { aperto: true, come: 'scheda' })
+    assert.equal(f.lanci.some((c) => c.startsWith('bot chats open')), false)
+    assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'folder:demo-home-0' }])
+    // Without a session of the bot, an agent with a terminal of its own opens that one.
+    if (address) assert.equal(V.versoAgente(avatar, { ...bot, sessione: null }).terminale, address)
+    await worker.deactivate()
+    attivo = undefined
+  }
 })
 
 // ---------- the Chats view: the rows ----------

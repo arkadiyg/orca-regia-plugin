@@ -237,7 +237,7 @@ export type Agente = {
    * `contestoPct` dell'avatar sono invece quelli della sua Home, o mancano se non si sa quale sia.
    */
   altreChat?: AltraChat[]
-  /** Solo sull'avatar di un bot che mostra una chat di cui si sa il nome (non è la Home) ma non l'indirizzo: un clic non apre la Home. */
+  /** Solo sull'avatar di un bot che, dal nome che le dà il file di stato, mostra una chat che non è la Home: con o senza un terminale. */
   nonHome?: true
 }
 

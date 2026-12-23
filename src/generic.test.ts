@@ -2120,6 +2120,10 @@ test('with a state file: an agent that touched a bot\'s files from a project sta
   // It shows "Chat 2" and nobody knows its id: a click must not open the Home Chat instead. Showing the Home, it may.
   const mostra = (x: typeof q) => x.progetti.flatMap((p) => p.agenti).find((a) => a.bot)!
   assert.equal(mostra(q).nonHome, true)
+  // The same when the file gives that chat a terminal.
+  state.progetti[1].agenti[1] = s('Chat 2', '~/.orca/bots/bot1', 'al lavoro', [], 'term_x2')
+  const conTerminale = mostra(componi({ adesso: NOW, cli: { parte: null, quando: null, errore: 'no CLI' }, motore: { parte: normaMotore(state, known, HOME), errore: null }, api: { workspaces: null }, botInArrivo: [], casa: HOME, opzioni: NEUTRE }))
+  assert.deepEqual([conTerminale.terminale, conTerminale.nonHome], ['term_x2', true])
   state.progetti[1].agenti = [s('Home', '~/.orca/bots/bot1', 'al lavoro'), s('Chat 3', '~/.orca/bots/bot1', 'errore')]
   assert.equal('nonHome' in mostra(componi({ adesso: NOW, cli: { parte: null, quando: null, errore: 'no CLI' }, motore: { parte: normaMotore(state, known, HOME), errore: null }, api: { workspaces: null }, botInArrivo: [], casa: HOME, opzioni: NEUTRE })), false)
 })
