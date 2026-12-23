@@ -6,7 +6,7 @@ import { etichettaModello } from './models.js'
 import { contoHtml } from './conti.js'
 import { sezioneSpunte } from './prefs.js'
 import { T } from './testi.js'
-import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, nomeBreve, plurale, ritratto, segno, suaDi, suServer } from './viste.js'
+import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, nomeConServer, plurale, ritratto, segno, suaDi, suServer } from './viste.js'
 
 // ---------- i campi in più, spenti in partenza (la sezione «chats view» del riquadro «[ prefs ]») ----------
 /** La chiave nello storage del plugin: la scrive il pannello, e il worker legge modelli e token, e manda il testo delle anteprime, solo se è accesa (src/campi.ts). */
@@ -73,7 +73,7 @@ function gruppo(g, q, ora, vista) {
   // Con un filtro si vede sempre quello che ha trovato.
   const piegato = molte && !stati.length && (vista.chatPiegate || []).includes(g.id)
   const conti = STATI_CHAT.map((s) => [s, g.aperte.filter((r) => r.stato === s).length]).filter(([, n]) => n)
-  const nome = `${faccia}${suServer(b)}<b class="taglia">${e((b?.server ? nomeBreve(b) : g.nome) || T.chat.elsewhere)}</b>${g.inPausa ? `<span class="muto">${T.stato.paused}</span>` : ''}<span class="ch-conti">${conti.map(([s, n]) => `<span class="c-${chiave(s)}" title="${e(T.chat.stati[s])}">${segno(chiave(s))}<span class="num">${n}</span></span>`).join('')}</span>`
+  const nome = `${faccia}${nomeConServer(b?.server ? b : { nome: g.nome || T.chat.elsewhere }, '', 'b')}${g.inPausa ? `<span class="muto">${T.stato.paused}</span>` : ''}<span class="ch-conti">${conti.map(([s, n]) => `<span class="c-${chiave(s)}" title="${e(T.chat.stati[s])}">${segno(chiave(s))}<span class="num">${n}</span></span>`).join('')}</span>`
   const testa = molte
     ? `<button type="button" class="ch-testa" data-chat-piega="${e(g.id)}" data-k="piega:${e(g.id)}" aria-expanded="${!piegato}" title="${piegato ? T.chat.unfold : T.chat.fold}"><span class="ch-f" aria-hidden="true">${piegato ? '▸' : '▾'}</span>${nome}</button>`
     : `<div class="ch-testa">${nome}</div>`

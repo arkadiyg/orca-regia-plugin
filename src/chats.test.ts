@@ -469,6 +469,8 @@ test('an agent on a paired server says so on its row, and so does the group of a
   const lontano = { ...q, bot: q.bot.map((b: any) => (b.id === BOTS.nova.id ? { ...b, nome: 'Nova (hub)', server: { via: 'hub', nome: 'hub' } } : b)) }
   const gruppo = chat(lontano, NOW, { elenco })
   assert.equal(segni(gruppo), 1)
+  // The group has the server's name in writing, after the bot's own.
+  assert.match(gruppo, /<b class="con-srv"><span class="taglia">Nova<\/span><span class="srv">.*?aria-hidden="true"[^>]*>hub<\/span>/)
 })
 
 // ---------- the optional fields: model and tokens ----------

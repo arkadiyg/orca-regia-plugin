@@ -8,6 +8,7 @@ Same capabilities and settings as 0.9.6-ag.2, so updating needs no new approval.
 
 - **Context use without a state file.** "Show context use", in the new **agents** section of **[ prefs ]**, off at first, fills the Context view, the rings and the scoreboard from the last reply in each Claude Code chat's own transcript. Only numbers reach the panel, never text. The percentage shows only when the model's window is documented; otherwise the panel gives the tokens and "window unknown". An agent with no number has a dash with the reason. A state file, if set, wins for the agents it covers. While the box is off nothing more is read.
 - **The Claude account of each chat.** "Show Claude account", in the same section and off at first, shows which account each Claude Code chat on this computer runs under: on the rows of the Chats view, on the bots' cards (the account of the Home Chat) and in the Office. It comes from the last line of the chat's transcript that names its organization, matched to one more read command, `orca account list --agent claude`. The label is short, the full email is in the tooltip, and an account that is not certain is a dash with the reason.
+- **The server's name on a bot's tiles.** A bot on a paired server had only the small mark, with the name on hover. The name is now written beside it on the bot's cards, in the diagram and the team tree, in the Hierarchy, the Office, the Queue by bot and the Chats view. It is on for everyone and reads nothing more. Bots on this computer look the same as before.
 
 ### Changed
 
