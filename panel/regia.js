@@ -36,7 +36,7 @@ let vista = 'panoramica'
 // o la voce esce dalla coda.
 // Della vista Hierarchy: `ger`, cioè l'anteprima di «Apply to bots» (le regole come le manderebbe il worker), gli
 // esiti dell'ultimo invio, e se una richiesta è in corso.
-const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, chatStati: [], chatPiegate: [], chatChiuse: [] }
+const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, chatStati: [], chatPiegate: [], chatChiuse: [], chatDaChiudere: '', chatInChiusura: false }
 // Le righe della vista «Chats» (`regia.chat`): si chiedono solo mentre la si guarda, e a ogni quadro nuovo.
 let elencoChat = null
 const CHIAVE_CHIUSE = 'coda.corsieChiuse'
@@ -356,6 +356,27 @@ async function carica(nome = 'regia.quadro') {
   }
 }
 
+
+/** Il fuoco su un elemento della vista, per la sua chiave. */
+const fuocoSu = (k) => [...$('vista').querySelectorAll('[data-k]')].find((x) => x.dataset.k === k)?.focus({ preventScroll: true })
+
+/** Chiude il terminale di un agente: solo dal clic sulla conferma, una volta sola. */
+async function chiudiAgente(chiave) {
+  if (scelte.chatInChiusura) return
+  scelte.chatInChiusura = true
+  disegna()
+  try {
+    const r = await api.plugin.request('regia.chiudi', { chiave })
+    avviso(r?.chiuso ? T.chat.closed : T.chat.notClosed(r?.motivo || ''))
+  } catch (errore) {
+    console.error('[panel]', errore)
+    avviso(T.chat.notClosed(''))
+  }
+  scelte.chatInChiusura = false
+  scelte.chatDaChiudere = ''
+  disegna()
+  await caricaChat()
+}
 
 /** Le righe della vista «Chats», se è quella aperta. Una richiesta andata storta lascia le righe di prima. */
 async function caricaChat() {
@@ -692,6 +713,7 @@ document.addEventListener('click', async (evento) => {
     el.disabled = false
   } else if (d.vista) {
     vista = d.vista in VISTE ? d.vista : 'panoramica'
+    if (!scelte.chatInChiusura) scelte.chatDaChiudere = ''
     // Dal diagramma si arriva all'Ufficio anche già filtrato su chi aspetta.
     if ('stato' in d) {
       scelte.stato = d.stato
@@ -718,6 +740,14 @@ document.addEventListener('click', async (evento) => {
   } else if (d.chatChiuse) {
     scelte.chatChiuse = alterna(scelte.chatChiuse, d.chatChiuse)
     disegna()
+  } else if ('chatChiudi' in d) {
+    // «close» chiede conferma nella riga, col fuoco su «cancel»; vuoto: ci si è ripensato.
+    const prima = scelte.chatDaChiudere
+    scelte.chatDaChiudere = d.chatChiudi
+    disegna()
+    fuocoSu(d.chatChiudi ? 'annulla-chiusura' : `chiudi:${prima}`)
+  } else if (d.chatConferma) {
+    await chiudiAgente(d.chatConferma)
   } else if ('ufficioLista' in d) {
     scelte.lista = Boolean(d.ufficioLista)
     disegna()
@@ -843,6 +873,8 @@ document.addEventListener('keydown', (evento) => {
     if (tab.fisso || tab.sopra) { chiudiTab(); disegna() }
     else if (scelte.prova) { scelte.prova = ''; disegna() }
     else if (scelte.scavalco) { scelte.scavalco = ''; disegna() }
+    // Prima si toglie la domanda «chiudo questo terminale?», poi i filtri.
+    else if (vista === 'chat' && scelte.chatDaChiudere && !scelte.chatInChiusura && $('pref-riquadro').hidden) { const k = scelte.chatDaChiudere; scelte.chatDaChiudere = ''; disegna(); fuocoSu(`chiudi:${k}`) }
     // Un Esc che chiude il riquadro «[ prefs ]» (lo fa prefs.js) non toglie anche i filtri.
     else if (vista === 'chat' && scelte.chatStati.length && $('pref-riquadro').hidden) { scelte.chatStati = []; disegna() }
     return nascondiFumetto()

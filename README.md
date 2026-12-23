@@ -2,7 +2,7 @@
 
 A control room for your [Orca](https://github.com/stablyai/orca) bots, in a panel of the right sidebar. It answers four questions without opening a chat: what is waiting on you, what is in the queue, who is working on what, and how work flows between bots, workers and pull requests.
 
-It only shows, with one exception you turn on yourself: if you pick a bot, or "the bot that asked", in the Queue's **Send choices to** menu, a click on an option of a question sends your choice to that bot (with "the bot that asked", the one whose item it is), once. With nobody picked (the default) it sends nothing, ever. It never writes to an agent or a terminal, never answers an item by itself, and never presses a permission for you. Any other click takes Orca to a chat, a terminal or a workspace.
+It only shows, with one exception you turn on yourself: if you pick a bot, or "the bot that asked", in the Queue's **Send choices to** menu, a click on an option of a question sends your choice to that bot (with "the bot that asked", the one whose item it is), once. With nobody picked (the default) it sends nothing, ever. It never writes to an agent or a terminal, never answers an item by itself, and never presses a permission for you. The Chats view can also close the terminal of an agent, after you confirm it (see "Closing an agent's terminal"). Any other click takes Orca to a chat, a terminal or a workspace.
 
 ![The Overview: you at the top, the bot that holds the queue, the other bots, the agents they started and the pull requests](assets/overview-dark.webp)
 
@@ -103,6 +103,10 @@ One command writes, and only when you picked a bot, or "the bot that asked", in 
 
 A second command writes, and only when you click **Apply to bots…** in the Hierarchy view, read the preview and confirm it: `orca orchestration send --from regia --to bot:<id> --type status --subject "Regia · hierarchy rules" --body-file -`, once for each bot that has a level. It sends that bot a status message in its Home chat with its rule: its team and level, who it reports to, who it must not write to directly, who reports to it. The body goes on standard input; the names in it are cut to one line each. A bot that already got the same rule is not sent it again (the plugin keeps a fingerprint of the last rule sent to each bot in its storage). It is a message, not a setting: Regia changes no file of any bot. See "Teams and hierarchy".
 
+### Closing an agent's terminal
+
+In the Chats view, an agent that runs in a terminal of this computer has a **close** on its row. The first click only asks, in the row itself, with the focus on "cancel"; **Esc** cancels too. **Close terminal** then runs, in this order: `orca worktree ps`, to see that the agent is still in that terminal; `orca terminal list --worktree path:<path>`, to find the terminal's handle; `orca terminal close --terminal <handle>`, once. If the agent has moved, or its terminal is not found or is not the only match, nothing is closed and the panel says so. The agent in that terminal stops; what it had not saved is lost. The panel sends only the key of the row: the path and the handle come from Orca. Bot chats, agents in Orca's own chats and anything on a paired server have no such button, and the worker refuses them.
+
 ### What a click opens
 
 A click on "open chat" or "answer in …'s chat" opens that very chat: `orca bot chats open --chat <id> --bot <id> --focus`. A bot's card opens its Home Chat; an item of the Queue opens the chat it came from, or the Home Chat when Orca does not say. The command writes to nobody; a closed chat gets its tab back. If Orca does not open it, the click shows the bot's home workspace, as before. For a bot on a paired server the command runs there (`--environment <server>`), and its home is shown here too.
@@ -131,6 +135,7 @@ Until Orca has answered who started a worker, and always for workers of a paired
 - No telemetry, analytics or tracking of any kind.
 - No dependencies: no package is installed, nothing is downloaded, there is no build step.
 - No writing outside its own storage in Orca. It creates and changes no file.
+- No closing of a chat, and no closing of a terminal without your confirmation.
 
 ## Settings
 

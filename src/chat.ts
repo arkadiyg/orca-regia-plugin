@@ -56,6 +56,17 @@ export const statoPiuUrgente = (stati: StatoChat[]): StatoChat => stati.reduce<S
 const perUrgenza = (a: { stato: StatoChat; quando: number | null; home?: boolean }, b: { stato: StatoChat; quando: number | null; home?: boolean }): number =>
   PESO[b.stato] - PESO[a.stato] || Number(Boolean(b.home)) - Number(Boolean(a.home)) || (b.quando ?? 0) - (a.quando ?? 0)
 
+/** La chiave della riga di un agente: l'id della sua sessione, o il suo riquadro. Vuota: non ha né l'uno né l'altro. */
+export const chiaveAgente = (g: Grezzo): string => String(g?.orcaSessionId || g?.paneKey || '').slice(0, 120)
+/**
+ * Si può chiudere da fuori? Solo un agente in un terminale di questo computer (riquadro `<tab>:<foglia>`), in una cartella
+ * che si conosce. Il riquadro di una chat di Orca no.
+ */
+export const inUnTerminale = (g: Grezzo, w: Grezzo): boolean =>
+  !w?._server && !String(g?.paneKey ?? '').startsWith(RIQUADRO_CHAT) && /^[\w-]+:[\w-]+$/.test(String(g?.paneKey ?? '')) && typeof w?.path === 'string' && PERCORSO.test(w.path)
+/** Un percorso intero (anche di Windows), su una riga. */
+const PERCORSO = /^(?:\/|[A-Za-z]:[\\/]|\\\\)[^\r\n\0]{0,1000}$/
+
 /** I campi in più di una riga (src/campi.ts): dalla scheda di Orca in cui sta la chat e dai titoli che può avere. `operaio`: il modello che dice `worker-list`. */
 export type Dettagli = (d: { scheda: Grezzo; titoli: unknown[]; operaio: string }) => { modello?: string; token?: number }
 
@@ -210,7 +221,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
     const quando = piuRecente(ms(g.updatedAt), ms(g.stateStartedAt))
     const nome = corto(w.repo, 80) || corto(w.displayName, 80)
     const riga: RigaChat = {
-      chiave: (sessione || String(g.paneKey)).slice(0, 120) || `a${i}`,
+      chiave: chiaveAgente(g) || `a${i}`,
       genere: 'agente',
       titolo: corto(g.taskTitle || g.conversationName || w.displayName, 120, casa),
       home: false,
@@ -225,6 +236,7 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
       progetto: nome,
       scheda: corto(w.displayName, 80),
       ...(server ? {} : x.dettagli?.({ scheda: w, titoli: [g.conversationName, g.taskTitle], operaio: legame?.modello ?? '' })),
+      ...(inUnTerminale(g, w) ? { chiudibile: true as const } : {}),
       ...(server ? { server } : {}),
       apri: { percorso: corto(w.path, 300, server ? '' : casa) || null, terminale: typeof g.address === 'string' ? g.address : null, ...(server ? { server } : {}) }
     }

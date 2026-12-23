@@ -12,12 +12,14 @@
 // solo dopo l'anteprima e la conferma, manda a ogni bot della gerarchia un messaggio con la sua regola
 // (`regia.gerarchia.applica`), una volta sola per regola. Non scrive nelle case dei bot.
 //
+// Dalla vista Chats, solo dopo la conferma nel pannello: chiudere il terminale di un agente (`regia.chiudi`). Mai una chat.
+//
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { apriChatDi, CASE_BOT, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
+import { apriChatDi, CASE_BOT, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
 import { campiDa, CHIAVE_CAMPI, leggiModello, MASSIMO_SESSIONI, normaSessioni, sessioneDi, SESSIONI_VALGONO_MS, type MemoriaModelli, type Sessione } from './campi'
-import { chatCheAspettano, componiChat, type Dettagli } from './chat'
+import { chatCheAspettano, chiaveAgente, componiChat, type Dettagli } from './chat'
 import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
@@ -1188,6 +1190,27 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     ultimaVistaChat = dip.adesso()
     if (!aperta) chiedi(true)
     return elencoConCampi(quadro ?? (await aggiorna()))
+  })
+  // «close» su una riga, già confermato nel pannello: solo la riga di un agente in un terminale, tra quelle a schermo.
+  const inChiusura = new Set<string>()
+  orca.panels.handle('regia.chiudi', async (chiesta) => {
+    visto()
+    const chiave = typeof chiesta?.chiave === 'string' ? chiesta.chiave : ''
+    const riga = quadro && chiave ? elencoChat(quadro).progetti.flatMap((p) => p.aperte).find((r) => r.chiave === chiave) : undefined
+    if (!riga?.chiudibile || riga.genere !== 'agente') return { chiuso: false, motivo: 'Only an agent in a terminal of this computer can be closed from here.' }
+    // Due clic, o due pannelli: una chiusura sola.
+    if (inChiusura.has(chiave)) return { chiuso: false, motivo: 'Already closing it.' }
+    inChiusura.add(chiave)
+    try {
+      const motivo = await chiudiTerminaleDi(dip, (await leggiImpostazioni()).orca, memoria, chiave)
+      if (motivo) return { chiuso: false, motivo }
+      // La riga se ne va subito; il giro che parte adesso rilegge com'è davvero.
+      for (const w of memoria.grezza?.schede ?? []) if (!w?._server && Array.isArray(w?.agents)) w.agents = w.agents.filter((g: any) => chiaveAgente(g) !== chiave)
+      chiedi(true)
+      return { chiuso: true }
+    } finally {
+      inChiusura.delete(chiave)
+    }
   })
   orca.panels.handle('regia.apri', (bersaglio) => apri(bersaglio))
   // Un'opzione premuta nella coda: la scelta va al bot dell'impostazione, se c'è. Solo da un clic nel pannello, mai da un giro.

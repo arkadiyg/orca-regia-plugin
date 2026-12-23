@@ -15,6 +15,9 @@
 // Una terza, che non scrive a nessuno: aprire la chat di un bot su cui si è premuto (`apriChat`, `apriChatDi`). Mostra
 // la sua scheda in Orca, davanti; una chat chiusa la riapre. Parte solo da un clic.
 //
+// Una quarta, che ferma qualcosa: chiudere il terminale di un agente della vista «Chats» (`terminali`, `chiudi`,
+// `chiudiTerminaleDi`). Parte solo da un clic con conferma, un terminale per volta, e mai per una chat.
+//
 // Una sola lettura fuori da lì, e solo se `bot list` dà almeno un bot su un server abbinato: il `localStorage` dell'app
 // di Orca (`depositoOrca`), per la foto profilo di quei bot, che la CLI non dà. Ne escono id, nome e avatar; niente altro.
 //
@@ -29,7 +32,7 @@ import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
 import { avatarDi, botUnici, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
-import { daLegare, leggiLegame, type LegameWorker } from './chat'
+import { chiaveAgente, daLegare, inUnTerminale, leggiLegame, type LegameWorker } from './chat'
 import type { SceltaInviata } from './protocol'
 
 /** Gli unici comandi che il plugin lancia. `{bot}` è l'id di un bot preso da `bot list`: il nome può cambiare e portare un'emoji, l'id no. */
@@ -54,6 +57,10 @@ export const COMANDI = {
   legame: ['orchestration', 'dispatch-show', '--task', '{compito}'],
   // Porta davanti, in Orca, proprio quella chat di quel bot (`{chat}`, un id dato da `bot chats` o da un item): solo su un clic.
   apriChat: ['bot', 'chats', 'open', '--chat', '{chat}', '--bot', '{bot}', '--focus'],
+  // I terminali di una cartella (`{scheda}`, `path:<percorso>` dato da `worktree ps`) e la chiusura di uno (`{terminale}`, il
+  // suo handle dato da `terminal list` un attimo prima): solo dalla vista «Chats», dopo la conferma.
+  terminali: ['terminal', 'list', '--worktree', '{scheda}'],
+  chiudi: ['terminal', 'close', '--terminal', '{terminale}'],
   // Un item della coda letto un attimo prima di mandare una scelta: la domanda è ancora quella? `{item}` è il suo numero.
   item1: ['bot', 'item', 'show', '{item}'],
   // I soli comandi che scrivono: una scelta della coda, al bot scelto nel menu «Send choices to»
@@ -74,6 +81,8 @@ export const ID_BOT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 export const ID_CONSEGNA = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
 /** L'id di una chat come lo dà `bot chats` (un UUID, o `bot-group-member-…` per una chat di gruppo): mai un `-` in testa. Solo così entra in un comando. */
 export const ID_CHAT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/
+/** L'handle di un terminale come lo dà `terminal list` (`term_…`). Solo così entra in un comando. */
+export const ID_TERMINALE = /^term_[A-Za-z0-9_-]{1,100}$/
 /** Dove Orca mette la sua CLI su macOS: solo lì si prova, dopo il percorso delle impostazioni e prima di `orca` nel PATH. */
 export const ORCA_APP = '/Applications/Orca.app/Contents/Resources/bin/orca'
 /** La macchina su cui gira il worker, per quanto serve a trovare la CLI. Le prove ne passano una finta. */
@@ -357,6 +366,8 @@ export function argomentiDi(comando: NomeComando, bot?: string, server?: string)
   if (comando === 'regola') throw new Error('regola needs argomentiRegola')
   if (modello.includes('{chat}')) throw new Error(`${comando} needs argomentiChat`)
   if (modello.includes('{compito}')) throw new Error(`${comando} needs argomentiLegame`)
+  if (modello.includes('{scheda}')) throw new Error(`${comando} needs argomentiTerminali`)
+  if (modello.includes('{terminale}')) throw new Error(`${comando} needs argomentiChiudi`)
   if (modello.includes('{consegna}')) throw new Error(`${comando} needs argomentiSforzo`)
   if (modello.includes('{bot}')) {
     if (!bot || !ID_BOT.test(bot)) throw new Error(`invalid bot id for ${comando}`)
@@ -382,6 +393,18 @@ export function argomentiChat(bot: string, chat: string, server?: string): strin
   if (!ID_BOT.test(bot)) throw new Error('invalid bot id for apriChat')
   if (!ID_CHAT.test(chat)) throw new Error('invalid chat id for apriChat')
   return [...COMANDI.apriChat.map((a) => (a === '{chat}' ? chat : a === '{bot}' ? bot : a)), ...aServer('apriChat', server), '--json']
+}
+
+/** Gli argomenti di `terminali`, per la cartella `percorso`: un percorso su più righe, o che non comincia da una radice, lo ferma. */
+export function argomentiTerminali(percorso: string): string[] {
+  if (!inUnTerminale({ paneKey: 'a:b' }, { path: percorso })) throw new Error('invalid path for terminali')
+  return [...COMANDI.terminali.map((a) => (a === '{scheda}' ? `path:${percorso}` : a)), '--json']
+}
+
+/** Gli argomenti di `chiudi`, per un terminale solo: mai `--all`, mai `--tab`. */
+export function argomentiChiudi(terminale: string): string[] {
+  if (!ID_TERMINALE.test(terminale)) throw new Error('invalid terminal handle for chiudi')
+  return [...COMANDI.chiudi.map((a) => (a === '{terminale}' ? terminale : a)), '--json']
 }
 
 /** Il numero di un item, per i comandi: un intero positivo e basta. */
@@ -1006,6 +1029,35 @@ export async function apriChatDi(dip: Dipendenze, percorsoOrca: string, mem: Mem
   } catch (x) {
     if (server && fermatoDallaScadenza(x)) mem.muti[server] = dip.adesso()
     return false
+  }
+}
+
+/**
+ * Chiude il terminale dell'agente `chiave` (la chiave della sua riga). Tutto si rilegge adesso: l'agente c'è ancora, è
+ * ancora in quel terminale, e il terminale è uno solo; altrimenti non si chiude niente. La chiusura si prova una volta
+ * sola. Null: chiuso. Se no, cosa dire.
+ */
+export async function chiudiTerminaleDi(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli, chiave: string): Promise<string | null> {
+  const eseguibile = [eseguibileBuono(dip, percorsoOrca, mem)]
+  const lontano = 'That agent is no longer in a terminal here. Nothing was closed.'
+  let handle: string
+  try {
+    const schede: any[] = (await comando(dip, eseguibile, 'schede'))?.worktrees ?? []
+    const suoi = schede.flatMap((w) => (w?.agents ?? []).filter((g: any) => chiaveAgente(g) === chiave).map((g: any) => ({ g, w })))
+    if (suoi.length !== 1 || !inUnTerminale(suoi[0].g, suoi[0].w)) return lontano
+    const terminali: any[] = (await chiama(dip, eseguibile, argomentiTerminali(suoi[0].w.path)))?.terminals ?? []
+    const trovati = terminali.filter((t) => `${t?.tabId}:${t?.leafId}` === suoi[0].g.paneKey)
+    if (trovati.length !== 1 || !ID_TERMINALE.test(String(trovati[0].handle))) return lontano
+    handle = trovati[0].handle
+  } catch (x) {
+    return `${motivoCorto((x as Error)?.message ?? x)}. Nothing was closed.`
+  }
+  try {
+    await chiama(dip, eseguibile, argomentiChiudi(handle))
+    return null
+  } catch (x) {
+    if ((x as { rifiutato?: boolean })?.rifiutato) return `${motivoCorto((x as Error).message)}. Orca did not close it.`
+    return 'Orca did not answer in time: look at the terminal, it may have closed.'
   }
 }
 

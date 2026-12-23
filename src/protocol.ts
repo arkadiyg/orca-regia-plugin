@@ -499,6 +499,8 @@ export type RigaChat = {
   /** I campi in più, solo se accesi in «[ prefs ]» e solo se si sanno: l'id del modello, e i token usati in tutto. */
   modello?: string
   token?: number
+  /** Un agente in un terminale di questo computer: lo si può chiudere (`regia.chiudi`). Mai una chat. */
+  chiudibile?: true
   apri: Bersaglio
 }
 export type BotConChat = { id: string; nome: string; inPausa: boolean; stato: StatoChat; quando: number | null; aperte: RigaChat[]; chiuse: RigaChat[] }
@@ -583,6 +585,11 @@ declare module 'orca' {
      * anche le chat chiuse e chi ha avviato ogni worker. Non scrive niente.
      */
     'regia.chat': { output: ElencoChat }
+    /**
+     * Chiude il terminale di un agente della vista «Chats», per la `chiave` della sua riga: solo dopo la conferma nel
+     * pannello. Il terminale lo ritrova il worker, da Orca, in quel momento; una chat non si chiude mai.
+     */
+    'regia.chiudi': { input: { chiave: string }; output: { chiuso: boolean; motivo?: string } }
     /** L'immagine caricata di un bot (per id), tra quelle già lette dalle case dei bot. Null: non ne ha. */
     'regia.foto': { input: { bot: string }; output: { impronta: string; url: string } | null }
     /**

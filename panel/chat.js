@@ -1,6 +1,7 @@
 // La vista «Chats»: una riga per chat, raggruppate per bot (richiudibili quando un bot ne ha più d'una aperta), e sotto gli
 // agenti fuori dalle case dei bot, per progetto. Qui c'è solo HTML: dalle righe che dà il worker (`regia.chat`, src/chat.ts)
-// alla pagina. Un clic su una riga apre quella chat in Orca; niente parte da qui.
+// alla pagina. Un clic su una riga apre quella chat in Orca. «close», solo per un agente in un terminale, chiede conferma
+// nella riga stessa: il comando parte dal secondo clic (regia.js).
 import { etichettaModello } from './models.js'
 import { T } from './testi.js'
 import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, plurale, ritratto, segno, suaDi } from './viste.js'
@@ -71,13 +72,22 @@ const gruppiDi = (x) => [...x.bot.map((b) => ({ ...b, id: 'b:' + b.id, bot: b.id
 const titoloDi = (r) => (r.home ? T.chat.home : r.titolo || T.chat.newChat)
 const perche = (r) => (typeof T.chat.perche[r.perche] === 'function' ? T.chat.perche[r.perche](r.n) : T.chat.perche[r.perche] || '')
 
-function riga(r, ora) {
+/** Il tasto che chiude il terminale di un agente e, premuto, la domanda al suo posto. Mai per una chat. */
+function chiusura(r, vista) {
+  if (!r.chiudibile || r.genere !== 'agente') return ['', '']
+  if (vista.chatDaChiudere !== r.chiave) return [`<button type="button" class="ch-x" data-chat-chiudi="${e(r.chiave)}" data-k="chiudi:${e(r.chiave)}" title="${e(T.chat.closeTitle)}" aria-label="${e(T.chat.closeOf(titoloDi(r)))}">${T.chat.close}</button>`, '']
+  const via = vista.chatInChiusura ? ' disabled' : ''
+  return ['', `<div class="ch-conferma" role="group" aria-label="${e(T.chat.closeTitle)}"><span>${e(r.stato === 'al lavoro' ? T.chat.closeAskWorking : T.chat.closeAsk)}</span><button type="button" class="tasto conferma" data-chat-conferma="${e(r.chiave)}" data-k="conferma:${e(r.chiave)}"${via}>${via ? T.chat.closing : T.chat.closeYes}</button><button type="button" class="collega" data-chat-chiudi="" data-k="annulla-chiusura"${via}>${T.chat.closeNo}</button></div>`]
+}
+
+function riga(r, ora, vista) {
+  const [tastoChiudi, conferma] = chiusura(r, vista)
   const k = chiave(r.stato)
   const sotto = [perche(r), r.modello ? etichettaModello(r) : r.agente, r.token ? T.chat.tokens(tokenCorti(r.token)) : '', r.via ? T.chat.via(r.via) : '', r.genere === 'agente' && r.scheda !== r.titolo ? r.scheda : ''].filter(Boolean)
   return `<li class="ch-r c-${k}"><button type="button" class="ch-apri" data-chat-r="${e(r.stato)}" data-k="chat:${e(r.chiave)}"${azApri(r.apri)} title="${e(r.genere === 'chat' ? T.chat.openChat : T.openInOrca)}">
     <span class="ch-t">${segno(k)}<b class="taglia">${e(titoloDi(r))}</b><span class="ch-q">${r.quando ? fa(r.quando, ora) : ''}</span></span>
     <span class="ch-p"><span class="ch-s">${T.chat.stati[r.stato]}</span>${sotto.map((t) => ` · ${e(t)}`).join('')}</span>
-    ${r.anteprima ? `<span class="ch-a">${e(r.anteprima)}</span>` : ''}</button></li>`
+    ${r.anteprima ? `<span class="ch-a">${e(r.anteprima)}</span>` : ''}</button>${tastoChiudi}${conferma}</li>`
 }
 
 /** Un gruppo: la testata (un tasto che lo richiude, se ha più di una riga), le sue righe e, per un bot, le chat chiuse. */
@@ -97,12 +107,12 @@ function gruppo(g, q, ora, vista) {
     : `<div class="ch-testa">${nome}</div>`
   const viste = (vista.chatChiuse || []).includes(g.id)
   const chiuse = g.chiuse.length && !stati.length && !piegato
-    ? `<button type="button" class="collega ch-chiuse" data-chat-chiuse="${e(g.id)}" data-k="chiuse:${e(g.id)}" aria-expanded="${viste}">${viste ? T.chat.hideClosed : T.chat.showClosed(g.chiuse.length)}</button>${viste ? `<ul class="ch-l ch-vecchie">${g.chiuse.map((r) => riga(r, ora)).join('')}</ul>` : ''}`
+    ? `<button type="button" class="collega ch-chiuse" data-chat-chiuse="${e(g.id)}" data-k="chiuse:${e(g.id)}" aria-expanded="${viste}">${viste ? T.chat.hideClosed : T.chat.showClosed(g.chiuse.length)}</button>${viste ? `<ul class="ch-l ch-vecchie">${g.chiuse.map((r) => riga(r, ora, vista)).join('')}</ul>` : ''}`
     : ''
-  return `<section class="ch-g c-${chiave(g.stato)}">${testa}${piegato ? '' : righe.length ? `<ul class="ch-l">${righe.map((r) => riga(r, ora)).join('')}</ul>` : `<p class="muto ch-vuoto">${T.chat.noneOpen}</p>`}${chiuse}</section>`
+  return `<section class="ch-g c-${chiave(g.stato)}">${testa}${piegato ? '' : righe.length ? `<ul class="ch-l">${righe.map((r) => riga(r, ora, vista)).join('')}</ul>` : `<p class="muto ch-vuoto">${T.chat.noneOpen}</p>`}${chiuse}</section>`
 }
 
-/** La vista. `vista.elenco`: le righe del worker (null finché non arrivano); `chatStati`, `chatPiegate`, `chatChiuse`: le scelte del pannello. */
+/** La vista. `vista.elenco`: le righe del worker (null finché non arrivano); `chatStati`, `chatPiegate`, `chatChiuse`: le scelte del pannello; `chatDaChiudere`: la riga che chiede conferma, `chatInChiusura`: già confermata. */
 export function chat(q, ora, vista = {}) {
   const x = vista.elenco
   if (!x) return `<p class="scheletro">${T.pannello.reading}</p>`

@@ -5,6 +5,12 @@
 .ch-tasti { font-size: 10.5px; margin-bottom: 10px; }
 .ch-filtri button[aria-pressed="true"] { border-color: var(--c, var(--menta)); color: var(--testo); background: color-mix(in srgb, var(--c, var(--menta)) 12%, transparent); }
 .ch-filtri .segno { color: var(--c); }
+/* «close» e la sua conferma, solo per un agente in un terminale: la conferma va a capo sotto la riga. */
+.ch-r:has(.ch-conferma) { flex-wrap: wrap; }
+.ch-x { flex: none; padding: 0 8px; font-size: 11px; color: var(--tenue); background: var(--sup); border-left: 1px solid var(--riga); }
+.ch-x:hover, .ch-x:focus-visible { color: var(--ambra); }
+.ch-conferma { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 8px; font-size: 11px; color: var(--testo); background: var(--sup); border-top: 1px dashed var(--ambra); }
+.ch-conferma span { flex: 1 1 180px; min-width: 0; }
 /* Col fuoco da tastiera una riga si porta in vista: non sotto la testata, né sotto la riga in fondo, che restano ferme. */
 .ch-apri, .ch-testa, .ch-chiuse { scroll-margin: 130px 0 48px; }
 .ch-gruppi { display: grid; gap: 10px; align-items: start; }
