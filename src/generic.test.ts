@@ -203,7 +203,7 @@ function finte(file: Record<string, string> = {}, sandbox?: Record<string, strin
     stato: async (percorso) => {
       const s = nelSb(percorso)
       if (s === undefined) throw new Error('ENOENT')
-      return { file: true, byte: new TextEncoder().encode(s).length, modificato: NOW }
+      return { file: true, byte: new TextEncoder().encode(s).length, modificato: NOW, impronta: s }
     },
     vero: async (percorso) => percorso,
     leggiByte: async (percorso) => {
@@ -993,7 +993,7 @@ test('a bot\'s mascot is read from the Orca app on this machine, and only a plai
     stato: async (p) => {
       const b = nomi[p.slice(assets.length + 1)]
       if (!b) throw new Error('ENOENT')
-      return { file: !collegamento, byte: b.length, modificato: 5 }
+      return { file: !collegamento, byte: b.length, modificato: 5, impronta: '5' }
     },
     leggiByte: async (p) => nomi[p.slice(assets.length + 1)]
   })
@@ -2728,7 +2728,7 @@ test('leggiPfp and leggiRegistro treat backslashes as separators only on Windows
   const f = finte()
   const windows = process.platform === 'win32'
   const radice = windows ? 'C:\\Users\\alice' : '/x/a\\b'
-  f.dip.stato = async () => ({ file: true, byte: png.length, modificato: 100 })
+  f.dip.stato = async () => ({ file: true, byte: png.length, modificato: 100, impronta: '100' })
   f.dip.leggiByte = async () => png
   f.dip.vero = async (p) => {
     if (p.endsWith('/registri')) return p

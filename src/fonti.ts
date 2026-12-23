@@ -204,14 +204,14 @@ export type Dipendenze = {
   leggiFile: (percorso: string) => Promise<string>
   /** I nomi dentro una cartella. */
   elenca: (cartella: string) => Promise<string[]>
-  /** Cos'è un percorso, senza seguire i collegamenti: un collegamento simbolico non è un file. */
-  stato: (percorso: string) => Promise<{ file: boolean; byte: number; modificato: number }>
+  /** Cos'è un percorso, senza seguire i collegamenti: un collegamento simbolico non è un file. `impronta`: cambia a ogni scrittura, anche se misura e ora di modifica restano uguali. */
+  stato: (percorso: string) => Promise<{ file: boolean; byte: number; modificato: number; impronta: string }>
   /** Il percorso vero, con i collegamenti risolti. */
   vero: (percorso: string) => Promise<string>
   /** I byte di un file normale, al massimo `massimo`: uno più grande è un errore e non viene letto. */
   leggiByte: (percorso: string, massimo: number) => Promise<Uint8Array>
-  /** Gli ultimi `massimo` byte di un file normale, come testo. */
-  leggiFondo: (percorso: string, massimo: number) => Promise<string>
+  /** Gli ultimi `massimo` byte di un file normale, e com'era il file aperto: quanti byte in tutto, quale file è (`nodo`: un altro messo al suo posto ne ha uno diverso), e la sua `impronta`, la stessa di `stato`. */
+  leggiFondo: (percorso: string, massimo: number) => Promise<{ fondo: Uint8Array; byte: number; nodo: string; impronta: string }>
   dopo: (ms: number, fn: () => void) => { annulla: () => void }
   /**
    * Tiene d'occhio una cartella (non quelle dentro): `cambia` riceve il nome di quello che è cambiato,
@@ -280,6 +280,11 @@ export function cliDiWindows(
   return [...new Set(basi.filter((b): b is string => Boolean(b)).map((b) => win32.join(b, 'bin', 'orca.exe')))]
 }
 
+type StatoGrande = { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }
+const nodoDi = (s: StatoGrande): string => `${s.dev}:${s.ino}`
+/** L'ora del cambio (`ctime`) la mette il sistema a ogni scrittura: chi riscrive un file può rimettere l'ora di modifica, non quella. */
+const improntaDi = (s: StatoGrande): string => `${nodoDi(s)}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
+
 /** Aprire una pipe senza nessuno che scrive aspetta per sempre, e tiene fermo un thread: così si apre subito, e poi si vede che non è un file. Windows non ha questo segno. */
 const SENZA_ATTESA = constants.O_NONBLOCK ?? 0
 
@@ -328,8 +333,8 @@ export function dipendenzeVere(): Dipendenze {
     },
     elenca: (cartella) => readdir(cartella),
     stato: async (percorso) => {
-      const s = await lstat(percorso)
-      return { file: s.isFile(), byte: s.size, modificato: Math.round(s.mtimeMs) }
+      const s = await lstat(percorso, { bigint: true })
+      return { file: s.isFile(), byte: Number(s.size), modificato: Math.round(Number(s.mtimeNs) / 1e6), impronta: improntaDi(s) }
     },
     vero: (percorso) => realpath(percorso),
     leggiByte: async (percorso, massimo) => {
@@ -348,11 +353,11 @@ export function dipendenzeVere(): Dipendenze {
       // Un file che nel frattempo è diventato un collegamento non si apre (Windows non ha questo segno: lì vale il controllo di prima).
       const f = await open(percorso, constants.O_RDONLY | SENZA_ATTESA | (constants.O_NOFOLLOW ?? 0))
       try {
-        const s = await f.stat()
+        const s = await f.stat({ bigint: true })
         if (!s.isFile()) throw new Error('not a regular file')
-        const quanti = Math.min(s.size, massimo)
-        const { bytesRead, buffer } = await f.read(Buffer.alloc(quanti), 0, quanti, s.size - quanti)
-        return buffer.subarray(0, bytesRead).toString('utf8')
+        const byte = Number(s.size), quanti = Math.min(byte, massimo)
+        const { bytesRead, buffer } = await f.read(Buffer.alloc(quanti), 0, quanti, byte - quanti)
+        return { fondo: buffer.subarray(0, bytesRead), byte, nodo: nodoDi(s), impronta: improntaDi(s) }
       } finally {
         await f.close()
       }

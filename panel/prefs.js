@@ -167,8 +167,10 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, id,
   try {
     storage?.onDidChange?.((cambio) => {
       if (cambio && typeof cambio.key === 'string' && cambio.key !== chiave) return
+      // Preso adesso, non quando tocca a lui: l'avviso aspetta i salvataggi in corso, e un clic arrivato intanto è più nuovo di lui.
+      const visto = ultimo
       coda = coda.then(async () => {
-        const visto = ultimo, nuovi = await leggi(da(null))
+        const nuovi = await leggi(da(null))
         const uguali = Object.keys(nuovi).every((k) => nuovi[k] === campi[k] && nuovi[k] === salvati[k])
         salvati = nuovi
         if (uguali || visto !== ultimo) return

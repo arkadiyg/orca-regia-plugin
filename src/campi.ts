@@ -5,6 +5,7 @@
 //
 // L'abbinamento per scheda e titolo, e il modello preso dal fondo della trascrizione, vengono da Mission Control 0.2.0 di
 // Junior Sartori (licenza MIT, in NOTICE.md).
+import { createHash } from 'node:crypto'
 import { datiOrca, stessoPercorso, type Dipendenze } from './fonti'
 import { titolareDalFondo, type Titolare } from './conti'
 import { ms } from './norma'
@@ -168,8 +169,8 @@ export const misuraDa = (uso: Uso): Misura => (typeof uso === 'string' ? { manca
 
 // ---------- la lettura ----------
 
-/** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata (`cercataTutta`: in ogni cartella), com'era l'ultima volta e cosa diceva. `filo`: l'id dell'ultimo messaggio che c'era. `titolare`: di chi è (src/conti.ts); undefined finché non lo si chiede, null se non lo dice. */
-export type Trascrizione = { radice: string; percorso: string; cercata: number; cercataTutta: number; filo: string; modificato: number; byte: number; modello: string; uso: Uso; titolare?: Titolare | null }
+/** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata (`cercataTutta`: in ogni cartella), com'era quando la si è letta (`nodo`, `impronta` e `byte`: src/fonti.ts; `coda`: `codaDi`) e cosa diceva. `titolare`: di chi è (src/conti.ts); undefined finché non lo si chiede, null se non lo dice. */
+export type Trascrizione = { radice: string; percorso: string; cercata: number; cercataTutta: number; nodo: string; impronta: string; byte: number; coda: string; modello: string; uso: Uso; titolare?: Titolare | null }
 /** `inCorso`: la lettura di una sessione che non è ancora finita. */
 export type MemoriaTrascrizioni = { sessioni: Map<string, Trascrizione>; inCorso: Map<string, Promise<Trascrizione | null>>; radici: { quando: number; elenco: string[] } | null }
 export const memoriaTrascrizioni = (): MemoriaTrascrizioni => ({ sessioni: new Map(), inCorso: new Map(), radici: null })
@@ -210,13 +211,13 @@ async function radiciDi(dip: Dipendenze, mem: MemoriaTrascrizioni): Promise<stri
  * Com'è adesso una trascrizione. Lancia se il file, o la cartella del suo progetto, è un collegamento simbolico: si
  * leggono solo file che stanno davvero lì. La radice invece può esserlo: c'è chi tiene `~/.claude` altrove.
  */
-async function comE(dip: Dipendenze, radice: string, percorso: string): Promise<{ modificato: number; byte: number }> {
-  const { file, modificato, byte } = await dip.stato(percorso)
+async function comE(dip: Dipendenze, radice: string, percorso: string): Promise<{ modificato: number; impronta: string }> {
+  const { file, modificato, impronta } = await dip.stato(percorso)
   if (!file || !stessoPercorso(await dip.vero(percorso), (await dip.vero(radice)) + percorso.slice(radice.length))) throw new Error('not a regular file')
-  return { modificato, byte }
+  return { modificato, impronta }
 }
 
-const nuova = (adesso: number): Trascrizione => ({ radice: '', percorso: '', cercata: adesso, cercataTutta: adesso, filo: '', modificato: 0, byte: 0, modello: '', uso: 'nessuna' })
+const nuova = (adesso: number): Trascrizione => ({ radice: '', percorso: '', cercata: adesso, cercataTutta: adesso, nodo: '', impronta: '', byte: 0, coda: '', modello: '', uso: 'nessuna' })
 
 /** Quello che dice la trascrizione di una sessione di Claude Code; di chi è, solo con `conTitolare`. Un file che non è cambiato non si rilegge. Non lancia mai errori: null se non c'è o non si può leggere. */
 export async function leggiTrascrizione(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare = false): Promise<Trascrizione | null> {
@@ -249,10 +250,12 @@ async function cerca(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string
   return ultima
 }
 
-/** L'id dell'ultimo messaggio di un fondo, o niente. Dentro il testo di una conversazione le virgolette hanno davanti una barra: lì non si trova. */
-function filoDi(testo: string): string {
-  const i = testo.lastIndexOf('"uuid":"'), id = i < 0 ? '' : testo.slice(i + 8, i + 44)
-  return ID_SESSIONE.test(id) ? id : ''
+/** Quanti byte prima della fine si ricordano di una trascrizione, e di quanto può crescere al massimo tra due letture perché si ritrovino nel fondo nuovo. */
+const CODA_BYTE = FONDO_BYTE / 2
+/** L'impronta degli ultimi byte di un file, dal suo fondo, com'era `cresciuto` byte fa. Vuota: qui non ci sono tutti. */
+function codaDi(fondo: Uint8Array, cresciuto = 0): string {
+  const fine = fondo.length - cresciuto
+  return cresciuto < 0 || fine < CODA_BYTE ? '' : createHash('sha256').update(fondo.subarray(fine - CODA_BYTE, fine)).digest('base64')
 }
 
 async function leggiAdesso(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string, conTitolare: boolean): Promise<Trascrizione | null> {
@@ -273,24 +276,24 @@ async function leggiAdesso(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: 
   }
   if (!sua.percorso) return null
   try {
-    const { modificato, byte } = await comE(dip, sua.radice, sua.percorso)
-    if (modificato !== sua.modificato || byte !== sua.byte || (conTitolare && sua.titolare === undefined)) {
-      const testo = await dip.leggiFondo(sua.percorso, FONDO_BYTE), letto = dalFondo(testo)
+    const { impronta } = await comE(dip, sua.radice, sua.percorso)
+    if (impronta !== sua.impronta || (conTitolare && sua.titolare === undefined)) {
+      // Com'era il file lo dice chi l'ha aperto: tra lo sguardo di sopra e la lettura può essere cresciuto.
+      const { fondo, ...ora } = await dip.leggiFondo(sua.percorso, FONDO_BYTE)
+      const testo = new TextDecoder().decode(fondo), letto = dalFondo(testo)
       // Un file che sta tutto nel fondo dice tutto lui. Di uno più grande, un turno lungo può riempire il fondo di soli
-      // risultati: quello che si sapeva vale ancora se è lo stesso file cresciuto (l'ultimo messaggio di prima c'è ancora: uno
-      // messo al suo posto non ce l'ha, nemmeno riscritto sotto lo stesso nome) e se tra una lettura e l'altra non è rimasto un
-      // pezzo non letto, dove può esserci stata una compattazione.
-      const intero = byte <= FONDO_BYTE
-      const diSeguito = !intero && sua.filo !== '' && testo.includes(`"${sua.filo}"`) && byte >= sua.byte && byte - sua.byte <= FONDO_BYTE / 2
+      // risultati: quello che si sapeva vale ancora solo se è lo stesso file cresciuto in fondo: non uno messo al suo posto
+      // (`nodo`), e con i byte che c'erano prima della vecchia fine ancora lì, uguali e nello stesso punto (`coda`). Così tra una
+      // lettura e l'altra non è nemmeno rimasto un pezzo non letto, dove può esserci stata una compattazione. Nel dubbio, niente.
+      const intero = ora.byte <= FONDO_BYTE
+      const diSeguito = !intero && sua.coda !== '' && ora.nodo === sua.nodo && codaDi(fondo, ora.byte - sua.byte) === sua.coda
       sua.uso = letto.uso ?? (diSeguito ? sua.uso : intero ? 'nessuna' : 'lontana')
       sua.modello = letto.modello || (diSeguito ? sua.modello : '')
       if (conTitolare) {
         const titolare = titolareDalFondo(testo, sessione)
         sua.titolare = titolare !== undefined ? titolare : ((diSeguito && sua.titolare) || null)
       } else delete sua.titolare
-      sua.filo = filoDi(testo)
-      sua.modificato = modificato
-      sua.byte = byte
+      Object.assign(sua, ora, { coda: codaDi(fondo) })
     }
   } catch {
     mem.sessioni.delete(sessione)

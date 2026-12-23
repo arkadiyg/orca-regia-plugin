@@ -1,6 +1,6 @@
 // The chats of the bots: opening the very chat that was clicked (`orca bot chats open`), and the Chats view.
 import { execFileSync } from 'node:child_process'
-import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, constants, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test, afterEach } from 'orca/testing'
@@ -482,6 +482,9 @@ test('an agent on a paired server says so on its row, and so does the group of a
 const ultimoModello = (testo: string) => dalFondo(testo).modello
 const leggiModello = async (...x: Parameters<typeof leggiTrascrizione>) => (await leggiTrascrizione(...x))?.modello ?? ''
 const risposta = (model: string, altro = {}) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', model, content: [] }, ...altro })
+/** What the file layer says of a file with this text: its state, and its last bytes. One file per path, changed when `modificato` is. */
+const statoDi = (testo: string, modificato: number) => ({ file: true, byte: Buffer.byteLength(testo), modificato, impronta: `${modificato}:${Buffer.byteLength(testo)}` })
+const fondoDi = (testo: string, modificato: number, massimo: number) => ({ fondo: new Uint8Array(Buffer.from(testo).subarray(-massimo)), byte: Buffer.byteLength(testo), nodo: '1', impronta: statoDi(testo, modificato).impronta })
 /** The transcripts of Claude Code on this machine, by session id; `letti`: which ones were opened. */
 function trascrizioni(f: Finte, file: Record<string, { testo: string; modificato: number }>) {
   const letti: string[] = [], radice = `${HOME}/.claude/projects`, elenca = f.dip.elenca
@@ -490,11 +493,11 @@ function trascrizioni(f: Finte, file: Record<string, { testo: string; modificato
   f.dip.stato = async (p) => {
     const t = di(p)
     if (!t) throw new Error('ENOENT')
-    return { file: true, byte: t.testo.length, modificato: t.modificato }
+    return statoDi(t.testo, t.modificato)
   }
-  f.dip.leggiFondo = async (p) => {
+  f.dip.leggiFondo = async (p, massimo) => {
     letti.push(p)
-    return di(p)!.testo
+    return fondoDi(di(p)!.testo, di(p)!.modificato, massimo)
   }
   return letti
 }
@@ -642,7 +645,10 @@ test('a file that has become a link by the time it is opened is not read', () =>
     const dip = dipendenzeVere(), vero = join(cartella, 'real.jsonl'), link = join(cartella, 'link.jsonl')
     writeFileSync(vero, 'the tail')
     symlinkSync(vero, link)
-    assert.equal(await dip.leggiFondo(vero, 4), 'tail')
+    const letto = await dip.leggiFondo(vero, 4)
+    assert.deepEqual([Buffer.from(letto.fondo).toString(), letto.byte], ['tail', 8])
+    // Read or looked at, it is the same version of the file.
+    assert.equal(letto.impronta, (await dip.stato(vero)).impronta)
     // The state file may be a link, and is read whole.
     assert.equal(await dip.leggiFile(link), 'the tail')
     await assert.rejects(dip.leggiFondo(link, 4), (e: any) => e.code === 'ELOOP')
@@ -701,35 +707,82 @@ test('the window is the documented one of that exact model, or it is unknown', (
   assert.equal(finestraDi('claude-opus-4-5', 200_001), null)
 })
 
+/** `n` bytes of messages without a reply, whole lines, each with its id. */
+const messaggi = (n: number, primo: number) => {
+  const riga = (i: number, testo: string) => JSON.stringify({ type: 'user', message: { content: testo }, uuid: S(primo + i) }) + '\n'
+  const vuota = riga(0, '').length, quante = Math.max(1, Math.floor(n / 4096)), lunga = Math.floor(n / quante)
+  return Array.from({ length: quante }, (_, i) => riga(i, 'x'.repeat((i ? lunga : n - lunga * (quante - 1)) - vuota))).join('')
+}
+
 test('a last reply beyond the tail keeps its number only if nothing was skipped in between', async () => {
-  const f = finte(), id = S(1), mem = memoriaTrascrizioni()
-  // Bigger than the tail that is read. `riga(n)`: a message with its id, as every message has.
-  const riga = (n: number) => JSON.stringify({ type: 'user', message: { content: 'x' }, uuid: S(100 + n) })
-  let testo = conUso('claude-opus-5-5', 50_000) + '\n' + riga(1), byte = 2 * FONDO_BYTE, modificato = 1
-  trascrizioni(f, { [id]: { testo: '', modificato: 1 } })
-  f.dip.stato = async (p) => (p.endsWith(`/demo-b/${id}.jsonl`) ? { file: true, byte, modificato } : Promise.reject(new Error('ENOENT')))
-  f.dip.leggiFondo = async (_p, massimo) => (assert.equal(massimo, FONDO_BYTE), testo)
+  const f = finte(), id = S(1), mem = memoriaTrascrizioni(), file = { [id]: { testo: messaggi(2 * FONDO_BYTE, 1000) + conUso('claude-opus-5-5', 50_000) + '\n', modificato: 1 } }
+  const letti = trascrizioni(f, file)
   const letta = () => leggiTrascrizione(f.dip, mem, id, true), uso = async () => (await letta())?.uso
-  const dopo = (t: string, n: number) => void ((testo = t), (byte += n), modificato++)
+  const aggiungi = (t: string) => void ((file[id].testo += t), file[id].modificato++)
   assert.deepEqual(await uso(), { token: 50_000, modello: 'claude-opus-5-5' })
-  dopo([riga(1), riga(2)].join('\n'), FONDO_BYTE / 2)
-  assert.deepEqual(await uso(), { token: 50_000, modello: 'claude-opus-5-5' })
+  // Two long appends: after the second the reply is above the tail. One read each, and none while nothing changes.
+  for (const primo of [2000, 3000, 4000]) {
+    aggiungi(messaggi(FONDO_BYTE / 2, primo))
+    assert.deepEqual(await uso(), { token: 50_000, modello: 'claude-opus-5-5' })
+  }
   assert.equal((await letta())?.modello, 'claude-opus-5-5')
-  dopo([riga(2), riga(3)].join('\n'), FONDO_BYTE)
+  assert.equal(letti.length, 4)
+  // More than can be joined to what was read: there may be a compaction in the part that nobody saw.
+  aggiungi(messaggi(FONDO_BYTE, 5000))
   assert.equal(await uso(), 'lontana')
-  dopo([diChi(id, 1), conUso('claude-opus-5-5', 60_000), riga(4)].join('\n'), 10)
+  aggiungi([diChi(id, 1), conUso('claude-opus-5-5', 60_000), ''].join('\n'))
   assert.deepEqual(await uso(), { token: 60_000, modello: 'claude-opus-5-5' })
-  dopo([riga(4), riga(5)].join('\n'), 10)
+  for (const primo of [6000, 7000, 8000]) aggiungi(messaggi(FONDO_BYTE / 2 - 100, primo)), await letta()
   assert.equal((await letta())?.titolare?.org, ORG(1))
-  // Another file in its place, a little bigger and under the same name: the last message of before is not in it, and nothing
-  // of the old one is kept.
-  dopo(riga(6), 10)
-  const altra = await letta()
-  assert.deepEqual([altra?.uso, altra?.modello, altra?.titolare], ['lontana', '', null])
   // Rewritten shorter: what was known is gone.
-  dopo('{"type":"user"}', 500 - byte)
+  file[id] = { testo: '{"type":"user"}', modificato: 99 }
   assert.equal(await uso(), 'nessuna')
 })
+
+test('a big transcript that is rewritten keeps nothing of the old one, however alike: only an append does', () =>
+  conCartella(async (casa) => {
+    const id = S(1), cartella = join(casa, '.claude', 'projects', 'demo-b'), percorso = join(cartella, `${id}.jsonl`), vere = dipendenzeVere()
+    mkdirSync(cartella, { recursive: true })
+    let letture = 0
+    // The real file layer, on a home of its own.
+    const dip: Dipendenze = { ...finte().dip, casa, posto: { sistema: 'darwin', ambiente: {} } as any, elenca: vere.elenca, vero: vere.vero, stato: vere.stato, leggiFondo: (p, massimo) => (letture++, assert.equal(massimo, FONDO_BYTE), vere.leggiFondo(p, massimo)) }
+    const detto = [diChi(id, 1), conUso('claude-opus-5-5', 50_000), ''].join('\n'), inizio = messaggi(FONDO_BYTE, 1000), seguito = messaggi(FONDO_BYTE / 2, 2000)
+    const ultima = JSON.stringify({ type: 'user', message: { content: 'the last one' }, uuid: S(9) }) + '\n'
+    const vuoto = ['', 'lontana', null], pieno = ['claude-opus-5-5', { token: 50_000, modello: 'claude-opus-5-5' }, ORG(1)]
+    const prova = async (cambia: () => void, atteso: unknown[], altreLetture: number, nome: string) => {
+      writeFileSync(percorso, inizio + detto + seguito + ultima)
+      // A whole second: `utimes` can put it back exactly.
+      utimesSync(percorso, 1_700_000_000, 1_700_000_000)
+      const mem = memoriaTrascrizioni(), letta = async () => {
+        const t = await leggiTrascrizione(dip, mem, id, true)
+        return [t?.modello, t?.uso, t?.titolare?.org ?? null]
+      }
+      assert.deepEqual(await letta(), pieno, nome)
+      const prima = letture
+      cambia()
+      assert.deepEqual(await letta(), atteso, nome)
+      assert.deepEqual(await letta(), atteso, nome)
+      assert.equal(letture - prima, altreLetture, nome)
+    }
+    const senza = messaggi(detto.length, 5000)
+    await prova(() => {}, pieno, 0, 'nothing changed')
+    await prova(() => appendFileSync(percorso, messaggi(FONDO_BYTE / 2, 3000)), pieno, 1, 'an append that pushes them out of the tail')
+    // The last message is still there, the file is a little bigger, and nobody says who or what any more.
+    await prova(() => writeFileSync(percorso, inizio + messaggi(detto.length + 300, 5000) + seguito + ultima), vuoto, 1, 'rewritten in place')
+    // The same size and the same time as before.
+    await prova(() => {
+      const prima = statSync(percorso, { bigint: true })
+      writeFileSync(percorso, inizio + senza + messaggi(FONDO_BYTE / 2, 6000) + ultima)
+      utimesSync(percorso, 1_700_000_000, 1_700_000_000)
+      const dopo = statSync(percorso, { bigint: true })
+      assert.deepEqual([dopo.size, dopo.mtimeNs, dopo.ino], [prima.size, prima.mtimeNs, prima.ino])
+    }, vuoto, 1, 'same size and time')
+    // Another file under the same name, whose end is the old one byte by byte, with something after it.
+    await prova(() => {
+      writeFileSync(percorso + '.new', inizio + senza + seguito + ultima + messaggi(300, 7000))
+      renameSync(percorso + '.new', percorso)
+    }, vuoto, 1, 'another file in its place')
+  }))
 
 test('transcripts are looked for in the known folders only: ~/.claude, Orca\'s account profiles and the folders Orca has seen in use', async () => {
   const f = finte(), orca = `${HOME}/Library/Application Support/orca`, id = S(1)
@@ -744,12 +797,12 @@ test('transcripts are looked for in the known folders only: ~/.claude, Orca\'s a
     throw new Error('ENOENT')
   }
   f.dip.stato = async (p) => {
-    if (p === elenco) return { file: unFile, byte: 100, modificato: 1 }
+    if (p === elenco) return { file: unFile, byte: 100, modificato: 1, impronta: '1' }
     if (!file[p]) throw new Error('ENOENT')
-    return { file: true, byte: 100, modificato: file[p].modificato }
+    return statoDi(conUso('claude-opus-5-5', file[p].uso), file[p].modificato)
   }
   f.dip.leggiByte = async (p, massimo) => (assert.equal(p, elenco), assert.ok(massimo <= 64 * 1024), new TextEncoder().encode(typeof viste === 'string' ? viste : JSON.stringify(viste)))
-  f.dip.leggiFondo = async (p) => conUso('claude-opus-5-5', file[p].uso)
+  f.dip.leggiFondo = async (p, massimo) => fondoDi(conUso('claude-opus-5-5', file[p].uso), file[p].modificato, massimo)
   const uso = async (mem = memoriaTrascrizioni()) => ((await leggiTrascrizione(f.dip, mem, id))?.uso as any)?.token
   const inR = (r: string) => `${r}/projects/demo-b/${id}.jsonl`
   file[inR(`${HOME}/altro-profilo`)] = { uso: 7000, modificato: 5 }
@@ -782,9 +835,9 @@ test('a chat resumed with another Claude profile is followed to its new file wit
   f.dip.stato = async (p) => {
     guardati.push(p)
     if (!file[p]) throw new Error('ENOENT')
-    return { file: true, byte: file[p].testo.length, modificato: file[p].modificato }
+    return statoDi(file[p].testo, file[p].modificato)
   }
-  f.dip.leggiFondo = async (p) => file[p].testo
+  f.dip.leggiFondo = async (p, massimo) => fondoDi(file[p].testo, file[p].modificato, massimo)
   const letta = async () => {
     guardati.length = 0
     const t = await leggiTrascrizione(f.dip, mem, id, true)
@@ -1546,6 +1599,29 @@ test('a preview turned off goes at once, and neither a late reply nor one of bef
   a[1](conTesto)
   assert.equal(await a[0], false)
   assert.equal(righeTenute.righe().bot.length, 0)
+})
+
+test('a storage event that waits behind a save does not undo what was turned off after it', async () => {
+  const { sezioneChat } = await import('../panel/chat.js'), { sezioneAgenti } = await import('../panel/contesto.js')
+  for (const [monta1, campo, pref, altra] of [[sezioneChat, 'anteprima', 'chat-anteprima', 'chat-modello'], [sezioneAgenti, 'conto', 'agenti-conto', 'agenti-contesto']] as any[]) {
+    const st = lento({ [campo]: true }), visto: unknown[] = []
+    const { sezione, visti } = await monta1({ storage: st.storage, cambiate: (daFuori?: boolean) => visto.push([visti()[campo], daFuori === true]) })
+    // The first save is on its way, the event queues behind it, then the click that turns the field off.
+    spunta(sezione, altra, true)
+    await st.altrove(st.dentro)
+    spunta(sezione, pref, false)
+    assert.deepEqual([visti()[campo], visto.length], [false, 2])
+    // Now the storage holds the first save, where the field is still on: the event is of before the click.
+    await st.via()
+    assert.equal(st.dentro[campo], true)
+    assert.deepEqual([visti()[campo], accesa(sezione, pref), visto.length], [false, false, 2])
+    await st.via()
+    assert.deepEqual([st.dentro[campo], visti()[campo], accesa(sezione, pref), accesa(sezione, altra)], [false, false, false, true])
+    assert.deepEqual(visto, [[true, false], [false, false], [false, false]])
+    // A choice made elsewhere with nothing on its way still arrives.
+    await st.altrove({ [campo]: true })
+    assert.deepEqual([visti()[campo], visto.at(-1)], [true, [true, true]])
+  }
 })
 
 test('a preference that is not saved goes back to what is saved, and says so; until then what was turned off stays hidden', async () => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.6-ag.4 — 2026-12-23
+
+Fixes from a second review of 0.9.6-ag.3. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
+
+- **A box unticked in [ prefs ] stays off while other changes are being saved.** A change notice that was waiting behind a slow save could turn chat previews back on for a moment, and ask for the chat text again. A notice older than the click is now ignored.
+- **A rewritten transcript keeps nothing of the old one, whatever its size.** A big transcript rewritten with the same last message kept the old account, context use and model, and one rewritten with the same size and time was not read again. They are now kept only when the file is the same one and has only grown at the end. In doubt they are cleared, until the transcript says them again.
+
 ## 0.9.6-ag.3 — 2026-12-23
 
 Same capabilities and settings as 0.9.6-ag.2. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
