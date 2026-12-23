@@ -13,6 +13,7 @@ The pictures on this page are mock-ups: the panel itself, on invented bots and p
 | View | What it shows |
 |---|---|
 | **Overview** | A diagram of who hands work to whom: you, the bots, the agents each bot started, the pull requests. Dashes flow toward whoever receives the work; amber means something waits on you. A bot that has something waiting on you and is working meanwhile says both ("working · 1 waiting on you"): its card stays amber, with a blue edge. Below it, one card per bot: what it is doing now, its open items, the agents it started, its next automation, the last thing it said. |
+| **Chats** | One row per chat, grouped by bot, with one status each: Needs you, Working, Failed, Done or Idle, and why. The most urgent come first. A bot with two or more open chats folds. The status buttons on top filter, several at once. Under each bot are its five most recently closed chats; a click opens one again. Below, the agents outside the bots' homes, by project, with "via Pixel" on those a bot started. See "The Chats view" below. |
 | **Queue** | "Decide now": up to five items that wait on your answer, each question with its options as buttons (the recommended one marked). Then every open item in lanes, by priority and deadline. See "Choices" below for what a button does. |
 | **Flows** | The same diagram, and the recent messages between bots, coordinators and workers: subject and first line. |
 | **Office** | A map seen from above: one room per project, one avatar per bot and agent. A bot is one avatar however many chats it has, showing its most active one; the workers it started are agents of their own. Who is working sits at a desk, who waits on you has a question mark, who does both types with a question mark, the others rest on the couch. A click on an avatar opens its card, with the button for its chat or terminal. The list of before is one click away ("list"). |
@@ -85,7 +86,7 @@ It asks Orca for six capabilities:
 
 ### What it reads
 
-- **The Orca CLI**, from a fixed list of ten read commands, one at a time except `worker-show`, which runs in the background, two at most at once: `bot list`, `bot item list`, `bot work list`, `bot chats`, `worktree ps`, `automations list`, `orchestration inbox`, `orchestration worker-list`, `orchestration worker-show --dispatch <id> --full` (in the background, once for each dispatch of this computer that `worker-list` lists with its agent, the 24 most recent at most, for the effort its worker was started with; never while platform and model are hidden in **[ prefs ]**), and `bot item show <number>` (only right before sending a choice). A bot enters a command only by its id; a dispatch only by the id `worker-list` gives it; a paired server only by its name or id, and only once you picked it in the **Paired servers** menu. On Linux the CLI is `orca-ide`; plain `orca` there is the GNOME screen reader, and the plugin never runs it.
+- **The Orca CLI**, from a fixed list of twelve read commands, one at a time except `worker-show` and `dispatch-show`, which run in the background, two of each at most at once: `bot list`, `bot item list`, `bot work list`, `bot chats`, `worktree ps`, `automations list`, `orchestration inbox`, `orchestration worker-list`, `orchestration worker-show --dispatch <id> --full` (in the background, once for each dispatch of this computer that `worker-list` lists with its agent, the 24 most recent at most, for the effort its worker was started with; never while platform and model are hidden in **[ prefs ]**), `bot item show <number>` (only right before sending a choice), and two more only while the Chats view is on screen: `bot chats --all`, which also lists the closed chats, in place of `bot chats`, and `orchestration dispatch-show --task <id>` (in the background, for workers of this computer still running or failed, once for each state, 40 at most; only who started the worker, who runs it and when it ended are kept). A bot enters a command only by its id; a dispatch and its task only by the ids `worker-list` gives them; a paired server only by its name or id, and only once you picked it in the **Paired servers** menu. On Linux the CLI is `orca-ide`; plain `orca` there is the GNOME screen reader, and the plugin never runs it.
 - **`~/.orca/bots/<bot>/bot.json`**, for the bot's id, name and avatar; and the bot's uploaded picture in that folder, if it has one (up to 1 MB, checked to be a real image, links refused).
 - **Orca's own mascot pictures**, from the Orca app on your machine, for bots that use one. The plugin does not ship them.
 - **Orca's own list of the bots on your paired servers, only when `bot list` shows a bot that lives on one.** The CLI lists those bots without their picture, and the bot's folder is on the server. The Orca app on this computer keeps the list for its sidebar in its local storage (`Local Storage/leveldb` in Orca's data folder, entries named `orca.bots.pairedHostList…`). The plugin reads those files as bytes (only `NNNNNN.log` and `NNNNNN.ldb`, up to 8 MB each), keeps the entries with that name, and takes each bot's id, name and avatar from them. Nothing else in that storage is decoded or kept. With no bot on a paired server, the folder is never opened.
@@ -103,6 +104,20 @@ A second command writes, and only when you click **Apply to bots…** in the Hie
 ### What a click opens
 
 A click on "open chat" or "answer in …'s chat" opens that very chat: `orca bot chats open --chat <id> --bot <id> --focus`. A bot's card opens its Home Chat; an item of the Queue opens the chat it came from, or the Home Chat when Orca does not say. The command writes to nobody; a closed chat gets its tab back. If Orca does not open it, the click shows the bot's home workspace, as before. For a bot on a paired server the command runs there (`--environment <server>`), and its home is shown here too.
+
+### The Chats view
+
+Each chat has one status, the first of these that holds:
+
+1. **Needs you**: it is waiting for your answer, or one of the workers it started is, or one of its queue items is (an item that names no chat counts for the Home Chat).
+2. **Working**: it is replying, or a worker it started is running.
+3. **Failed**: its last turn failed, or a worker it started failed in the last half hour and nothing newer runs.
+4. **Done**: it finished in the last half hour; for an agent in a workspace, also when you have not read it yet.
+5. **Idle**: everything else.
+
+The view has no refresh of its own: it is drawn from the reads the panel already does. When you open it one round starts at once and reads the closed chats of every bot; from then on they come with the rotation (see **Slow refresh**). Leave the view and those reads stop within 15 seconds. The rules come from [Mission Control](https://github.com/sartorijr92/orca-mission-control) by Junior Sartori (MIT, see [NOTICE](NOTICE.md)).
+
+Until Orca has answered who started a worker, and always for workers of a paired server, that worker does not count for the chat that started it, and its "via" is the bot Orca gives to its workspace.
 
 ### What it never does
 
@@ -301,7 +316,7 @@ orca plugin validate . --json
 orca plugin test . --json
 ```
 
-`src/generic.test.ts` runs the plugin on invented data (`demo/demo.mjs`) with nothing configured, and checks what the worker reads, launches and calls. The bots, projects and people in that file are made up. `src/colors.test.ts` checks the colour templates: every token set, the contrast of their text, and their section of **[ prefs ]**.
+`src/generic.test.ts` runs the plugin on invented data (`demo/demo.mjs`) with nothing configured, and checks what the worker reads, launches and calls. The bots, projects and people in that file are made up. `src/colors.test.ts` checks the colour templates: every token set, the contrast of their text, and their section of **[ prefs ]**. `src/chats.test.ts` checks the clicks that open a chat and the Chats view.
 
 ## How it is made
 
@@ -311,11 +326,13 @@ orca plugin test . --json
 | `src/worker.ts` | the worker: reading rounds that never overlap, the status bar, notifications, the click |
 | `src/fonti.ts` | the sources outside the plugin API: the CLI's fixed command list, the bot folders, the optional state file, the audit sandbox |
 | `src/norma.ts` | pure functions: from raw data to the picture the panel draws |
+| `src/chat.ts` | pure functions: the rows of the Chats view and their status |
 | `src/opzioni.ts` | the settings and their neutral defaults |
 | `src/protocol.ts` | the contract between worker and panel |
 | `panel/viste.js` | the views as pure functions: from the picture to HTML |
 | `panel/contesto.js` | the context windows: the ring, the two numbers in the scoreboard, the Context view |
 | `panel/gerarchia.js`, `gerarchia.css` | the Hierarchy view: teams, the level builder, the rules, the preview of “Apply to bots” |
+| `panel/chat.js`, `chat.css` | the Chats view |
 | `panel/testi.js` | every text of the panel, in one table |
 | `panel/marchi/` | the CLI marks the panel ships, and the list of which provider has one |
 | `panel/regia.js`, `index.html`, `regia.css` | the page: asks for the picture, redraws what changed, runs the clicks |

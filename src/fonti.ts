@@ -29,6 +29,7 @@ import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
 import { avatarDi, botUnici, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
+import { daLegare, leggiLegame, type LegameWorker } from './chat'
 import type { SceltaInviata } from './protocol'
 
 /** Gli unici comandi che il plugin lancia. `{bot}` è l'id di un bot preso da `bot list`: il nome può cambiare e portare un'emoji, l'id no. */
@@ -37,6 +38,8 @@ export const COMANDI = {
   item: ['bot', 'item', 'list', '--bot', '{bot}'],
   lavori: ['bot', 'work', 'list', '--bot', '{bot}'],
   chat: ['bot', 'chats', '--bot', '{bot}'],
+  // Anche le chat chiuse: al posto di `chat`, solo mentre la vista «Chats» del pannello è aperta.
+  chatTutte: ['bot', 'chats', '--all', '--bot', '{bot}'],
   schede: ['worktree', 'ps', '--limit', '300'],
   automazioni: ['automations', 'list'],
   posta: ['orchestration', 'inbox', '--limit', '40', '--full'],
@@ -46,6 +49,9 @@ export const COMANDI = {
   // `launch.effective` della risposta. In sottofondo, una volta per consegna, solo per le consegne di questo computer che
   // `worker-list` elenca con l'agente (vedi `chiediSforzi`).
   sforzo: ['orchestration', 'worker-show', '--dispatch', '{consegna}', '--full'],
+  // Chi ha avviato la consegna di un compito e chi ci lavora (`{compito}`, un id dato da `worker-list`). In sottofondo, solo
+  // mentre la vista «Chats» è aperta, e solo per i worker accesi o falliti (vedi `chiediLegami`).
+  legame: ['orchestration', 'dispatch-show', '--task', '{compito}'],
   // Porta davanti, in Orca, proprio quella chat di quel bot (`{chat}`, un id dato da `bot chats` o da un item): solo su un clic.
   apriChat: ['bot', 'chats', 'open', '--chat', '{chat}', '--bot', '{bot}', '--focus'],
   // Un item della coda letto un attimo prima di mandare una scelta: la domanda è ancora quella? `{item}` è il suo numero.
@@ -336,6 +342,7 @@ export function argomentiDi(comando: NomeComando, bot?: string, server?: string)
   if (modello.includes('{item}') || modello.includes('{oggetto}')) throw new Error(`${comando} needs argomentiCon`)
   if (comando === 'regola') throw new Error('regola needs argomentiRegola')
   if (modello.includes('{chat}')) throw new Error(`${comando} needs argomentiChat`)
+  if (modello.includes('{compito}')) throw new Error(`${comando} needs argomentiLegame`)
   if (modello.includes('{consegna}')) throw new Error(`${comando} needs argomentiSforzo`)
   if (modello.includes('{bot}')) {
     if (!bot || !ID_BOT.test(bot)) throw new Error(`invalid bot id for ${comando}`)
@@ -348,6 +355,12 @@ export function argomentiDi(comando: NomeComando, bot?: string, server?: string)
 export function argomentiSforzo(consegna: string): string[] {
   if (!ID_CONSEGNA.test(consegna)) throw new Error('invalid dispatch id for sforzo')
   return [...COMANDI.sforzo.map((a) => (a === '{consegna}' ? consegna : a)), '--json']
+}
+
+/** Gli argomenti di `legame` (`dispatch-show`) per il compito `compito`: un id che non è un id lo ferma. */
+export function argomentiLegame(compito: string): string[] {
+  if (!ID_CONSEGNA.test(compito)) throw new Error('invalid task id for legame')
+  return [...COMANDI.legame.map((a) => (a === '{compito}' ? compito : a)), '--json']
 }
 
 /** Gli argomenti di `apriChat`: la chat `chat` del bot `bot`. Un id che non è un id li ferma. */
@@ -549,8 +562,13 @@ export type MemoriaCli = {
   sforziInVolo: Set<string>
   /** Le consegne la cui `worker-show` non ha risposto (scadenza, CLI che non c'è, risposta guasta), e quando: si riprovano dopo `RIPROVA_SFORZO_MS`. */
   sforziFalliti: Map<string, number>
+  /** Chi ha avviato ogni consegna (`dispatch-show`), per id della consegna e com'era il suo stato quando lo si è chiesto. `null`: la risposta non lo dice. */
+  legami: Map<string, { stato: string; legame: LegameWorker | null }>
+  /** Le consegne di cui lo si sta chiedendo adesso, e quelle che non hanno risposto (e quando). */
+  legamiInVolo: Set<string>
+  legamiFalliti: Map<string, number>
 }
-export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, muti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map() })
+export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, muti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map(), legami: new Map(), legamiInVolo: new Set(), legamiFalliti: new Map() })
 
 /** Quante `worker-show` insieme, al massimo: ognuna costa più di mezzo secondo, e non deve pesare sui giri. */
 export const SFORZI_INSIEME = 2
@@ -614,6 +632,43 @@ export function chiediSforzi(dip: Dipendenze, eseguibile: string, mem: MemoriaCl
 /** Le risposte arrivate finora, per id della consegna: anche quelle senza sforzo, che dicono se la consegna ha lanciato il worker. */
 const sforziNoti = (mem: MemoriaCli): Record<string, SforzoWorker> => Object.fromEntries([...mem.sforzi].filter((x): x is [string, SforzoWorker] => x[1] !== null))
 
+/** Di quante consegne si chiede chi le ha avviate, al massimo: le prime che `worker-list` elenca tra quelle accese o fallite. */
+export const MASSIMO_LEGAMI = 40
+
+/**
+ * Chi ha avviato i worker, per la vista «Chats»: in sottofondo come lo sforzo, al massimo `SFORZI_INSIEME` domande insieme,
+ * e quello che arriva entra nelle righe dal giro dopo. Una consegna si richiede solo quando cambia stato (allora può avere
+ * un'ora di fine), o un minuto dopo una domanda rimasta senza risposta. Solo i worker di questo computer.
+ */
+export function chiediLegami(dip: Dipendenze, eseguibile: string, mem: MemoriaCli, operai: any[]): void {
+  const elencate = new Set((operai ?? []).map((w) => String(w?.dispatchId ?? '')))
+  for (const m of [mem.legami, mem.legamiFalliti]) for (const id of [...m.keys()]) if (!elencate.has(id)) m.delete(id)
+  const fila = (operai ?? []).filter((w) => daLegare(w) && ID_CONSEGNA.test(String(w?.dispatchId ?? '')) && ID_CONSEGNA.test(String(w?.taskId ?? ''))).slice(0, MASSIMO_LEGAMI)
+  const parti = (): void => {
+    while (mem.legamiInVolo.size < SFORZI_INSIEME && fila.length) {
+      const w = fila.shift(), id = String(w.dispatchId), stato = String(w.state ?? '')
+      const fallita = mem.legamiFalliti.get(id)
+      if (mem.legamiInVolo.has(id) || mem.legami.get(id)?.stato === stato || (fallita !== undefined && dip.adesso() - fallita < RIPROVA_SFORZO_MS)) continue
+      mem.legamiInVolo.add(id)
+      const ricorda = (legame: LegameWorker | null): void => {
+        // Una risposta che non dice niente non cancella quello che si sapeva.
+        mem.legami.set(id, { stato, legame: legame ?? mem.legami.get(id)?.legame ?? null })
+        mem.legamiFalliti.delete(id)
+      }
+      chiama(dip, [eseguibile], argomentiLegame(String(w.taskId)), SCADENZA_SFORZO_MS)
+        .then((r) => ricorda(leggiLegame(r, id)))
+        .catch((x) => ((x as { rifiutato?: boolean })?.rifiutato ? ricorda(null) : mem.legamiFalliti.set(id, dip.adesso())))
+        .finally(() => {
+          mem.legamiInVolo.delete(id)
+          parti()
+        })
+    }
+  }
+  parti()
+}
+/** I legami arrivati finora, per id della consegna. */
+export const legamiNoti = (mem: MemoriaCli): Record<string, LegameWorker> => Object.fromEntries([...mem.legami].flatMap(([id, x]) => (x.legame ? [[id, x.legame] as const] : [])))
+
 /** Un errore della CLI che parla della strada verso un server, non del comando. */
 const IRRAGGIUNGIBILE = /unreachable|unavailable|not reachable|time[d ]?[ -]?out|offline|disconnected|connect|socket|ECONN|EHOST|ENET/i
 
@@ -637,6 +692,8 @@ export const MASSIMO_SERVER = 8
  *    stati degli agenti, la posta (i flussi) e i worker di orchestrazione (gli agenti avviati dai bot);
  *  - a rotazione, `quanti` per giro: item, lavori e chat degli altri bot e le automazioni;
  *  - tutto insieme al primo giro, con `tutto`, e per un bot appena comparso (così arriva già intero).
+ * Con `chatTutte` (la vista «Chats» è aperta) la lettura delle chat di un bot, allo stesso posto nella rotazione, chiede anche
+ * quelle chiuse; la prima volta si fa subito per ogni bot. E in sottofondo si chiede chi ha avviato i worker.
  * Se `bot list` è fermato dalla scadenza il giro va avanti con l'ultima lista intera, segnata come vecchia (`parziale`); senza
  * una lista vecchia il giro fallisce, e in sottofondo `bot list` si richiede ogni minuto. Con `tutto` («refresh») si richiede sempre.
  * Un altro comando che manca lascia il dato di prima.
@@ -652,7 +709,7 @@ export const MASSIMO_SERVER = 8
  * quelli per i server partono a sei per volta, accanto a quelli per questo computer che restano uno dopo
  * l'altro, così un giro resta di pochi secondi.
  */
-export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli, opzioni: { tutto?: boolean; prioritario?: string; tuttiGliItem?: boolean; quanti?: number; scadenzaBotMs?: number; server?: string | null; sforzi?: boolean } = {}): Promise<CliGrezza> {
+export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli, opzioni: { tutto?: boolean; prioritario?: string; tuttiGliItem?: boolean; quanti?: number; scadenzaBotMs?: number; server?: string | null; sforzi?: boolean; chatTutte?: boolean } = {}): Promise<CliGrezza> {
   const tutti = eseguibiliCli(percorsoOrca, dip.casa, dip.posto)
   // Il primo comando sceglie l'eseguibile buono: gli altri non riprovano quelli che mancano.
   const eseguibili = mem.buono && tutti.includes(mem.buono) ? [mem.buono, ...tutti.filter((e) => e !== mem.buono)] : tutti
@@ -826,24 +883,30 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   type Passo = { posto: string; fai: () => Promise<void> }
   // I bot di cui in questo giro si sono letti davvero gli item.
   const conItem: string[] = []
+  // Le chat di un bot si leggono una volta per giro: aprendo la vista «Chats» le chiede il giro, e la rotazione le salta.
+  const chatLette = new Set<string>()
   const diBot = (id: string, cosa: 'item' | 'lavori' | 'chat'): Passo => {
     const posto = dove.get(id) || QUI
     return {
       posto,
       fai: async () => {
+        if (cosa === 'chat') {
+          if (chatLette.has(id)) return
+          chatLette.add(id)
+        }
         // Finché non si sa chi tiene la coda (il primo giro, con un nome nelle impostazioni) gli item di ognuno possono essere la coda.
-        const r = await prova(cosa, id, cosa === 'item' && (!prioritario || inCoda(id)), posto)
+        const r = await prova(cosa === 'chat' && opzioni.chatTutte ? 'chatTutte' : cosa, id, cosa === 'item' && (!prioritario || inCoda(id)), posto)
         // Letti davvero: la risposta c'è e porta il suo elenco.
         if (cosa === 'item' && Array.isArray(r?.items)) conItem.push(id)
         // Di `bot chats` si segna quando ha risposto: i dati di prima restano, ma la loro età si vede.
-        perBot[id] = { ...perBot[id], ...(r === null && perBot[id]?.[cosa] !== undefined ? {} : { [cosa]: r }), ...(cosa === 'chat' && r !== null ? { chatAlle: adesso } : {}) }
+        perBot[id] = { ...perBot[id], ...(r === null && perBot[id]?.[cosa] !== undefined ? {} : { [cosa]: r }), ...(cosa === 'chat' && r !== null ? { chatAlle: adesso } : {}), ...(cosa === 'chat' ? { chatTutte: Boolean(opzioni.chatTutte) } : {}) }
       }
     }
   }
   const passo = (posto: string, cosa: keyof DiPosto): Passo => ({ posto, fai: async () => void (await diPosto(posto, cosa)) })
   const nuovi = ids.filter((id) => !perBot[id])
   // Sempre: la coda, gli stati, i flussi. Un bot nuovo si legge subito tutto.
-  const subito: Passo[] = [...ids.filter((id) => inCoda(id) && !nuovi.includes(id)).map((id) => diBot(id, 'item')), ...nuovi.flatMap((id) => [diBot(id, 'item'), diBot(id, 'lavori'), diBot(id, 'chat')])]
+  const subito: Passo[] = [...ids.filter((id) => inCoda(id) && !nuovi.includes(id)).map((id) => diBot(id, 'item')), ...nuovi.flatMap((id) => [diBot(id, 'item'), diBot(id, 'lavori'), diBot(id, 'chat')]), ...(opzioni.chatTutte && !tutto ? ids.filter((id) => perBot[id] && !perBot[id].chatTutte).map((id) => diBot(id, 'chat')) : [])]
   const resto: Passo[] = [...ids.filter((id) => !nuovi.includes(id)).flatMap((id) => [...(inCoda(id) ? [] : [diBot(id, 'item')]), diBot(id, 'lavori'), diBot(id, 'chat')]), ...luoghi.map((l) => passo(l, 'automazioni'))]
   const quanti = tutto ? resto.length : Math.min(resto.length, Math.max(1, Math.floor(opzioni.quanti ?? 1)))
   const aTurno = Array.from({ length: quanti }, (_, i) => resto[(mem.turno + i) % resto.length])
@@ -857,6 +920,7 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   // nel riquadro «[ prefs ]» (`sforzi: false`) non si chiede niente: nessuno lo vedrebbe.
   if (opzioni.sforzi !== false) chiediSforzi(dip, buono, mem, tieni(QUI).operai)
   const sforzi = sforziNoti(mem)
+  if (opzioni.chatTutte) chiediLegami(dip, buono, mem, tieni(QUI).operai)
   // Un server che ha risposto a tutto quello che gli è stato chiesto in questo giro non è più muto.
   for (const via of risposto) if (!muti.has(via)) delete mem.muti[via]
 

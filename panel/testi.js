@@ -139,7 +139,7 @@ const TESTI = {
     goTo: (laCoda) => `Go to ${laCoda}`,
     working: (n) => `${n} working`
   },
-  schede: { overview: 'Overview', queue: 'Queue', flows: 'Flows', office: 'Office', overlaps: 'Overlaps', hierarchy: 'Hierarchy' },
+  schede: { overview: 'Overview', chats: 'Chats', queue: 'Queue', flows: 'Flows', office: 'Office', overlaps: 'Overlaps', hierarchy: 'Hierarchy' },
 
   // Agent statistics (model, effort, context, cache, sub-agents).
   stat: {
@@ -697,6 +697,44 @@ const TESTI = {
     treeLegendTeam: 'team',
     treeAria: (team, bot) => `Hierarchy: you, ${team}, ${bot}. Nodes can be clicked.`,
     treeHelp: 'One frame per team. Inside, each bot hangs under the bots it reports to; the top row reports to you. A red tag on a card is something outside the rules: “↗ You” is a bot that asked you directly instead of its lead, “↗” and a name is a message to a bot it may not write to. Point at the card, or reach it with Tab, and a red line runs from who wrote to who received; click the tag to keep the line shown. Change teams and levels in the Hierarchy view.'
+  },
+
+  // The Chats view (chat.js): one row per chat, whatever its bot is.
+  chat: {
+    home: 'Home',
+    newChat: 'New chat',
+    ofBots: 'Chats of your bots',
+    nOpen: ['open', 'open'],
+    agents: 'Other agents, by project',
+    elsewhere: 'elsewhere',
+    openChat: 'Open this chat in Orca',
+    fold: 'fold',
+    unfold: 'unfold',
+    filterBy: 'Show only these chats',
+    filterKey: (n) => `show only these, or stop (key ${n})`,
+    none: 'No bot and no agent yet.',
+    noneOpen: 'no open chat',
+    noneMatch: 'No open chat is in these states.',
+    showClosed: (n) => `▸ ${n} closed recently`,
+    hideClosed: '▾ closed recently',
+    via: (bot) => `via ${bot}`,
+    stati: { 'aspetta te': 'Needs you', 'al lavoro': 'Working', errore: 'Failed', finito: 'Done', fermo: 'Idle' },
+    // Why a row has its status: the first rule that held (src/chat.ts).
+    perche: {
+      risposta: 'waiting for your answer',
+      worker: (n) => (n === 1 ? 'a worker is waiting for you' : `${n} workers are waiting for you`),
+      item: (n) => (n === 1 ? '1 item needs you' : `${n} items need you`),
+      risponde: 'replying now',
+      workerAlLavoro: (n) => (n === 1 ? '1 worker running' : `${n} workers running`),
+      turnoFallito: 'its last turn failed',
+      workerFallito: (n) => (n === 1 ? 'a worker failed' : `${n} workers failed`),
+      nonLetto: 'finished, not read yet',
+      daPoco: 'finished recently',
+      ferma: '',
+      senzaRiquadro: 'not open in Orca',
+      chiusa: 'closed'
+    },
+    help: 'One row per chat. The status is the first of these that holds: Needs you (it asks you something, one of its workers does, or one of its queue items is waiting), Working (it is replying, or a worker it started is running), Failed (its last turn, or a worker in the last half hour), Done (finished in the last half hour, or not read yet), Idle. A click opens that chat in Orca; a closed one is opened again. Under each bot are its five most recently closed chats. Agents outside the bots’ homes are grouped by project, with the bot that started them.'
   },
 
   // Messages of the glue (regia.js), and the fixed words of the page (index.html).

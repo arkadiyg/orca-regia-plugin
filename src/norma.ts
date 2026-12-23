@@ -670,8 +670,8 @@ export function normaAutomazioni(lista: Grezzo[]): Quadro['automazioni'] {
 
 export type CliGrezza = {
   bots: Grezzo[]
-  /** Per id del bot. `chatAlle`: quando `bot chats` ha risposto l'ultima volta. */
-  perBot: Record<string, { item?: Grezzo; lavori?: Grezzo; chat?: Grezzo; chatAlle?: number }>
+  /** Per id del bot. `chatAlle`: quando `bot chats` ha risposto l'ultima volta; `chatTutte`: gli si sono chieste anche le chat chiuse. */
+  perBot: Record<string, { item?: Grezzo; lavori?: Grezzo; chat?: Grezzo; chatAlle?: number; chatTutte?: boolean }>
   schede: Grezzo[]
   automazioni: Grezzo[]
   posta: Grezzo[]
@@ -757,7 +757,8 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
     const suoServer = serverDi(b)
     const server = suoServer?.via && muti.has(suoServer.via) ? { ...suoServer, vecchio: true } : suoServer
     const dati = grezza.perBot[String(b.id)] ?? {}
-    const chat: Grezzo[] = dati.chat?.chats ?? []
+    // Con la vista «Chats» aperta si leggono anche le chat chiuse (`--all`): qui contano solo quelle aperte, come sempre.
+    const chat: Grezzo[] = (dati.chat?.chats ?? []).filter((c: Grezzo) => c?.closed !== true)
     for (const c of chat) chatDi.set(String(c.id), nome)
     const item = (dati.item?.items ?? []).map((i: Grezzo) => {
       const domanda = normaDomanda(i.question, casa)

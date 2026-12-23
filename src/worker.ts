@@ -15,11 +15,12 @@
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { apriChatDi, CASE_BOT, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
+import { apriChatDi, CASE_BOT, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
+import { chatCheAspettano, componiChat } from './chat'
 import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
-import type { AnteprimaRegole, Bersaglio, BotScelte, EsitoRegola, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
+import type { AnteprimaRegole, Bersaglio, BotScelte, EsitoRegola, ElencoChat, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
 
 /** L'id della voce nella barra di stato e quello del comando, come nel manifest. */
 const VOCE = EDIZIONE.voce ?? 'status'
@@ -96,6 +97,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // L'ultima richiesta di un pannello, e se il worker è a riposo perché nessun pannello è aperto.
   let ultimoPannello = -Infinity
   let riposo = false
+  // L'ultima volta che un pannello ha chiesto le righe della vista «Chats»: finché la mostra, le chiede a ogni quadro nuovo.
+  let ultimaVistaChat = -Infinity
+  const vistaChat = (): boolean => dip.adesso() - ultimaVistaChat < PANNELLO_VIVO_MS
   let viva = true
   // Cosa deve fare il prossimo giro: i file locali (Motore, case dei bot) si rileggono sempre, la CLI solo
   // se `cli`, e tutta insieme se `tutto` (il primo giro, e quando si preme «refresh»).
@@ -226,7 +230,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
   async function giro(): Promise<Quadro> {
     const adesso = dip.adesso()
-    const conCli = daFare.cli, tutto = daFare.tutto
+    const conCli = daFare.cli, tutto = daFare.tutto, chatTutte = vistaChat()
     daFare.cli = daFare.tutto = daFare.ancora = false
     inCorsoTutto = conCli && tutto
     ultimoGiro = adesso
@@ -242,7 +246,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
         const quanti = Math.ceil((comandiARotazione(memoria.grezza?.bots.length ?? 0, 1 + (memoria.grezza?.server?.filter((s) => s.letto).length ?? 0)) * GIRO_CLI_MS) / (imp.secondi * 1000))
         // La coda si legge a ogni giro: gli item del bot scelto, o di tutti quando non ne è scelto nessuno.
         const orchestratore = quadro?.coda.presente && !quadro.coda.diTutti ? quadro.bot.find((b) => b.nome === quadro?.coda.bot)?.id : undefined
-        const grezza = await leggiCliAGiri(dip, imp.orca, memoria, { tutto, quanti, prioritario: orchestratore ?? imp.codaBot, tuttiGliItem: !imp.codaBot, server: server?.via, sforzi: await etichetteInVista(tutto) })
+        const grezza = await leggiCliAGiri(dip, imp.orca, memoria, { tutto, quanti, prioritario: orchestratore ?? imp.codaBot, tuttiGliItem: !imp.codaBot, server: server?.via, sforzi: await etichetteInVista(tutto), chatTutte })
         itemLetti = new Set(grezza.letti)
         cli = { parte: normaCli(grezza, dip.casa), quando: adesso, errore: null }
       } catch (e) {
@@ -319,6 +323,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     const scelta = await caricaLingua()
     if (scelta) nuovo.linguaScelta = scelta
     nuovo.scelte = await scelteDel(nuovo, conCli && !cli.errore && !cli.parte?.parziale && codaLetta(nuovo, imp), adesso)
+    if (cli.parte) nuovo.chatInAttesa = chatCheAspettano(elencoChat(nuovo))
     quadro = nuovo
     if (!viva) return nuovo
 
@@ -338,6 +343,10 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     orca.panels.post('regia.cambiato', { quando: nuovo.quando })
     return nuovo
   }
+
+  /** Le righe della vista «Chats», dai dati che ci sono già: non legge niente. */
+  const elencoChat = (q: Quadro): ElencoChat =>
+    componiChat(memoria.grezza, { adesso: dip.adesso(), casa: dip.casa, nomi: new Map(q.bot.map((b) => [b.id, b.nome])), legami: legamiNoti(memoria) })
 
   /** I server abbinati ascoltati nell'ultimo giro sulla CLI. */
   const ascoltati = (): { ok: Set<string>; interi: Set<string> } => {
@@ -1140,6 +1149,14 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   orca.panels.handle('regia.aggiorna', () => {
     visto()
     return tutto()
+  })
+  // La vista «Chats»: si risponde coi dati che ci sono; quando si apre, un giro subito porta anche le chat chiuse.
+  orca.panels.handle('regia.chat', async () => {
+    visto()
+    const aperta = vistaChat()
+    ultimaVistaChat = dip.adesso()
+    if (!aperta) chiedi(true)
+    return elencoChat(quadro ?? (await aggiorna()))
   })
   orca.panels.handle('regia.apri', (bersaglio) => apri(bersaglio))
   // Un'opzione premuta nella coda: la scelta va al bot dell'impostazione, se c'è. Solo da un clic nel pannello, mai da un giro.

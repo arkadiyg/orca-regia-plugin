@@ -2,6 +2,7 @@
 // Tutto l'HTML viene da viste.js. Il pannello non chiama mai la rete né la CLI: parla solo col worker.
 import * as V from './viste.js'
 import * as GER from './gerarchia.js'
+import * as CHAT from './chat.js'
 import { T } from './testi.js'
 import { avviaColori, sezioneColori } from './colors.js'
 import { sezioneModelli, PREF_MODELLI } from './models.js'
@@ -10,7 +11,7 @@ import { avviaLingua, interruttore } from './lingua.js'
 
 const api = globalThis.orca
 const $ = (id) => document.getElementById(id)
-const VISTE = { panoramica: V.panoramica, coda: V.coda, flussi: V.flussi, ufficio: V.ufficio, gerarchia: GER.gerarchia, contesto: V.contesto, incroci: V.incroci }
+const VISTE = { panoramica: V.panoramica, chat: CHAT.chat, coda: V.coda, flussi: V.flussi, ufficio: V.ufficio, gerarchia: GER.gerarchia, contesto: V.contesto, incroci: V.incroci }
 
 // Fermo: lo chiede il sistema («riduci movimento») oppure l'impostazione «Animations: off» del plugin, che
 // arriva col quadro e mette la classe `fermo` sulla pagina (il CSS ferma tutto anche lì).
@@ -35,7 +36,9 @@ let vista = 'panoramica'
 // o la voce esce dalla coda.
 // Della vista Hierarchy: `ger`, cioè l'anteprima di «Apply to bots» (le regole come le manderebbe il worker), gli
 // esiti dell'ultimo invio, e se una richiesta è in corso.
-const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {} }
+const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, chatStati: [], chatPiegate: [], chatChiuse: [] }
+// Le righe della vista «Chats» (`regia.chat`): si chiedono solo mentre la si guarda, e a ogni quadro nuovo.
+let elencoChat = null
 const CHIAVE_CHIUSE = 'coda.corsieChiuse'
 // Piattaforma e modello sulle schede: mostrarli o no, in breve o per intero (models.js; nello storage del pannello).
 let prefModelli = { ...PREF_MODELLI }
@@ -195,7 +198,7 @@ function disegnaQuadro(quadro, ora) {
   const schede = V.schede(quadro)
   if (quadro.fonti.motore.spento && !schede.some(([id]) => id === vista)) vista = 'panoramica'
   // Intanto la sua scheda resta, al suo posto: se no nessuna è selezionata, e Overlaps scivola dove stava Context.
-  if (vista === 'contesto' && !schede.some(([id]) => id === vista)) schede.splice(4, 0, ['contesto', T.contesto.tab, 0, ''])
+  if (vista === 'contesto' && !schede.some(([id]) => id === vista)) schede.splice(5, 0, ['contesto', T.contesto.tab, 0, ''])
   metti($('fonti'), V.fonti(quadro, ora), 'fonti')
   metti(
     $('schede'),
@@ -217,7 +220,7 @@ function disegnaQuadro(quadro, ora) {
     void el.offsetWidth
     el.classList.add(Number(el.textContent) > Number(prima) ? 'sale' : 'scende')
   }
-  metti($('vista'), VISTE[vista](q, ora, { ...scelte, nati: [...mosse.nati.keys()], spenti: [...mosse.spenti.keys()], usciti: mosse.usciti, entrati: [...mosse.entrati.keys()], partiti: mosse.partiti, passati: [...mosse.passati.keys()] }), 'vista')
+  metti($('vista'), VISTE[vista](q, ora, { ...scelte, elenco: elencoChat, nati: [...mosse.nati.keys()], spenti: [...mosse.spenti.keys()], usciti: mosse.usciti, entrati: [...mosse.entrati.keys()], partiti: mosse.partiti, passati: [...mosse.passati.keys()] }), 'vista')
   // La scheda della prova scelta sta sotto ogni vista: dal vivo finché gira, col registro quando è finita.
   const prova = scelte.prova ? (quadro.sandbox?.prove ?? []).find((p) => p.id === scelte.prova) : null
   if (prova) copiaProva = prova
@@ -344,6 +347,7 @@ async function carica(nome = 'regia.quadro') {
     scelte.esiti = esitiVivi(scelte.esiti, quadro)
     disegna()
     lampeggia(quadro)
+    void caricaChat()
   } catch (errore) {
     // Resta scritto nei log del plugin (`orca plugin logs`): un errore qui non deve passare in silenzio.
     console.error('[panel]', errore)
@@ -352,6 +356,22 @@ async function carica(nome = 'regia.quadro') {
   }
 }
 
+
+/** Le righe della vista «Chats», se è quella aperta. Una richiesta andata storta lascia le righe di prima. */
+async function caricaChat() {
+  if (vista !== 'chat') return
+  try {
+    const r = await api.plugin.request('regia.chat')
+    if (!r || !Array.isArray(r.bot)) return
+    elencoChat = r
+    if (vista === 'chat') disegna()
+  } catch (errore) {
+    console.error('[panel]', errore)
+  }
+}
+
+/** Mette `x` in un elenco di scelte, o lo toglie se c'è già. */
+const alterna = (elenco, x) => (elenco.includes(x) ? elenco.filter((y) => y !== x) : [...elenco, x])
 
 // ---------- andare a una scheda: si scorre fin lì e la si evidenzia un attimo ----------
 const spegni = new WeakMap()
@@ -680,6 +700,7 @@ document.addEventListener('click', async (evento) => {
     }
     disegna()
     scrollTo(0, 0)
+    void caricaChat()
   } else if (d.vai) {
     vai(d.vai)
   } else if ('scegli' in d) {
@@ -688,6 +709,15 @@ document.addEventListener('click', async (evento) => {
     if (scelte.scelto) scelte.prova = ''
     disegna()
     if (scelte.scelto) $('scheda-agente')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+  } else if ('chatStato' in d) {
+    scelte.chatStati = d.chatStato ? alterna(scelte.chatStati, d.chatStato) : []
+    disegna()
+  } else if (d.chatPiega) {
+    scelte.chatPiegate = alterna(scelte.chatPiegate, d.chatPiega)
+    disegna()
+  } else if (d.chatChiuse) {
+    scelte.chatChiuse = alterna(scelte.chatChiuse, d.chatChiuse)
+    disegna()
   } else if ('ufficioLista' in d) {
     scelte.lista = Boolean(d.ufficioLista)
     disegna()

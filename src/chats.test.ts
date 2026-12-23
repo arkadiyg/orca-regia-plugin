@@ -1,7 +1,8 @@
 // The chats of the bots: opening the very chat that was clicked (`orca bot chats open`), and the Chats view.
 import { assert, mockHost, mountWorker, test, afterEach } from 'orca/testing'
 import { BOTS, CHATS, HOME, demoChats, demoHomes } from '../demo/demo.mjs'
-import { argomentiChat, argomentiDi, ID_CHAT, memoriaCli, apriChatDi, SCADENZA_CHAT_MS, type Dipendenze } from './fonti'
+import { argomentiChat, argomentiDi, argomentiLegame, ID_CHAT, memoriaCli, apriChatDi, SCADENZA_CHAT_MS, type Dipendenze } from './fonti'
+import { componiChat, FINITA_DA_POCO_MS, leggiLegame, oraDelDatabase } from './chat'
 import { avvia, deactivate } from './worker'
 
 const NOW = Date.UTC(2026, 5, 10, 12, 0, 0)
@@ -142,4 +143,187 @@ test('a chat of a bot on a paired server is opened there, then its home here; a 
   const { host, worker } = await monta(f, {}, { 'workspace.list': { workspaces: [{ id: 'folder:there', kind: 'folder', name: 'Nova', path: '/home/there/nova', branch: null, hostId: 'runtime:hub' }], truncated: false } })
   assert.deepEqual(await worker.request('regia.apri', { percorso: '/home/there/nova', terminale: null, server: 'hub', bot: BOTS.nova.id, chat: CHATS.nova }), { aperto: true, come: 'scheda' })
   assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'folder:there' }])
+})
+
+// ---------- the Chats view: the rows ----------
+
+/** The next timed round: the clock moves on and the last timer fires. Then the replies in the background get to land. */
+async function avanti(f: Finte, worker: { request: (...a: any[]) => Promise<any> }, ms = 5000) {
+  f.ora.adesso += ms
+  f.timer.at(-1)?.fn()
+  const q = await worker.request('regia.quadro')
+  for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r))
+  return q
+}
+/** The Chats view open for a few rounds. */
+async function aperta(f: Finte, worker: { request: (...a: any[]) => Promise<any> }) {
+  await worker.request('regia.aggiorna')
+  for (let i = 0; i < 4; i++) {
+    await worker.request('regia.chat')
+    await avanti(f, worker)
+  }
+  return worker.request('regia.chat')
+}
+const righe = (x: any) => Object.fromEntries([...x.bot, ...x.progetti].flatMap((g: any) => g.aperte.map((r: any) => [r.chiave, r])))
+
+/** One bot with a Home and one more chat; `cambia` edits the raw data. */
+const casi = (cambia: { stato?: string; unread?: boolean; min?: number; outcome?: string; operai?: any[]; item?: any[]; altri?: any[] }) => {
+  const g = { orcaSessionId: 'home', paneKey: 'structured-agent-session-home:home', agentType: 'claude', state: cambia.stato ?? 'done', updatedAt: NOW - (cambia.min ?? 120) * 60_000, mainAgent: { outcome: cambia.outcome ?? 'success' } }
+  const grezza: any = {
+    bots: [{ id: BOTS.atlas.id, name: 'Atlas' }],
+    perBot: { [BOTS.atlas.id]: { chat: { chats: [{ id: 'home', title: 'x', home: true }] }, item: { items: cambia.item ?? [] } } },
+    schede: [{ repo: 'Bots', botHome: true, bot: 'Atlas', path: `${HOME}/.orca/bots/atlas`, agents: [g, ...(cambia.altri ?? [])] }],
+    operai: cambia.operai ?? [], automazioni: [], posta: []
+  }
+  const legami = Object.fromEntries((cambia.operai ?? []).map((w) => [w.dispatchId, { creatore: 'home', incaricato: w.di ?? '', finita: w.finita ?? null }]))
+  const r = componiChat(grezza, { adesso: NOW, casa: HOME, legami }).bot[0].aperte.find((x) => x.home)
+  return r ? [r.stato, r.perche, r.n] : null
+}
+
+test('a chat has one status: the first rule that holds', () => {
+  const live = (di = '') => ({ dispatchId: 'd-' + di, state: 'running', liveness: 'live', di })
+  const suo = (state: string) => ({ orcaSessionId: 'w', paneKey: 'tab:leaf', state })
+  const item = { number: 3, status: 'needs_you' }
+  assert.deepEqual(casi({ stato: 'blocked', operai: [live()], item: [item] }), ['aspetta te', 'risposta', 0])
+  assert.deepEqual(casi({ stato: 'waiting' }), ['aspetta te', 'risposta', 0])
+  assert.deepEqual(casi({ stato: 'working', operai: [live('w')], altri: [suo('blocked')], item: [item] }), ['aspetta te', 'worker', 1])
+  // An item waiting on you counts for the chat it names; for the Home when it names none, or one that is not there.
+  assert.deepEqual(casi({ stato: 'working', item: [item, { ...item, chat: { id: 'gone' } }, { number: 4, status: 'in_progress' }] }), ['aspetta te', 'item', 2])
+  assert.deepEqual(casi({ stato: 'working', outcome: 'failure' }), ['al lavoro', 'risponde', 0])
+  assert.deepEqual(casi({ operai: [live()], outcome: 'failure' }), ['al lavoro', 'workerAlLavoro', 1])
+  // A live worker whose turn is over waits on who started it: it is neither running nor asking.
+  assert.deepEqual(casi({ operai: [live('w')], altri: [suo('done')] }), ['fermo', 'ferma', 0])
+  assert.deepEqual(casi({ outcome: 'failure', min: 5 }), ['errore', 'turnoFallito', 0])
+  const fallito = (min: number) => ({ dispatchId: 'f', state: 'failed', liveness: 'exited', finita: NOW - min * 60_000 })
+  assert.deepEqual(casi({ operai: [fallito(5)] }), ['errore', 'workerFallito', 1])
+  assert.deepEqual(casi({ operai: [fallito(5), live()] }), ['al lavoro', 'workerAlLavoro', 1])
+  assert.deepEqual(casi({ operai: [fallito(31)] }), ['fermo', 'ferma', 0])
+  assert.deepEqual(casi({ min: 29 }), ['finito', 'daPoco', 0])
+  assert.deepEqual(casi({ min: FINITA_DA_POCO_MS / 60_000 }), ['fermo', 'ferma', 0])
+})
+
+test('who started a worker: only the reply about that very dispatch counts, and Orca\'s database times are UTC', () => {
+  assert.equal(oraDelDatabase('2026-06-10 11:20:00'), Date.UTC(2026, 5, 10, 11, 20))
+  assert.equal(oraDelDatabase('2026-06-10T11:20:00Z'), Date.UTC(2026, 5, 10, 11, 20))
+  assert.equal(oraDelDatabase(null), null)
+  assert.equal(oraDelDatabase('soon'), null)
+  const d = { id: 'ctx_1', creator_orca_session_id: 'a', assignee_orca_session_id: 'b', completed_at: null, body: 'private' }
+  assert.deepEqual(leggiLegame({ dispatch: d }, 'ctx_1'), { creatore: 'a', incaricato: 'b', finita: null })
+  assert.equal(leggiLegame({ dispatch: d }, 'ctx_2'), null)
+  assert.equal(leggiLegame(null, 'ctx_1'), null)
+  assert.throws(() => argomentiLegame('--help'), /invalid task id/)
+})
+
+test('the closed chats and who started the workers are read only while the Chats view is open', async () => {
+  const f = finte()
+  const { worker } = await monta(f)
+  const prima = await worker.request('regia.aggiorna')
+  await avanti(f, worker)
+  const inPiu = () => f.lanci.filter((c) => c.includes('--all') || c.includes('dispatch-show'))
+  assert.deepEqual(inPiu(), [])
+  // The view opens: one round reads every bot's chats with the closed ones, once each, not at every round.
+  await worker.request('regia.chat')
+  f.lanci.length = 0
+  await avanti(f, worker)
+  const bots = Object.values(BOTS).map((b: any) => b.id)
+  assert.deepEqual(f.lanci.filter((c) => c.includes('--all')).map((c) => c.split(' ').at(-1)).sort(), [...bots].sort())
+  assert.ok(f.lanci.some((c) => c.startsWith('orchestration dispatch-show --task ')))
+  assert.equal(f.lanci.some((c) => c.startsWith('bot chats --bot')), false)
+  const legami = f.lanci.filter((c) => c.includes('dispatch-show'))
+  assert.equal(new Set(legami).size, legami.length)
+  f.lanci.length = 0
+  await worker.request('regia.chat')
+  const q = await avanti(f, worker)
+  assert.ok(f.lanci.filter((c) => c.includes('--all')).length < bots.length)
+  assert.deepEqual(f.lanci.filter((c) => c.includes('dispatch-show')), [])
+  // The closed chats change nothing in the rest of the picture.
+  const chatDi = (x: any) => x.bot.map((b: any) => [b.id, b.chatHome?.id])
+  assert.deepEqual(chatDi(q), chatDi(prima))
+  // The view closes (nobody asks for the rows any more): back to the plain reads.
+  await avanti(f, worker, 16_000)
+  f.lanci.length = 0
+  for (let i = 0; i < 6; i++) await avanti(f, worker)
+  assert.deepEqual(inPiu(), [])
+  assert.ok(f.lanci.some((c) => c.startsWith('bot chats --bot')))
+})
+
+test('the rows: one per open chat, the workers under their projects with the bot that started them, five closed chats', async () => {
+  const f = finte()
+  const { worker } = await monta(f)
+  const x = await aperta(f, worker)
+  const r = righe(x)
+  assert.equal(r[CHATS.atlas].home, true)
+  assert.equal(r[CHATS.pricing].stato, 'aspetta te')
+  assert.equal(r[CHATS.pricing].perche, 'item')
+  assert.deepEqual([r[CHATS.audit].stato, r[CHATS.audit].perche], ['errore', 'turnoFallito'])
+  assert.equal(r[CHATS.newsletter].stato, 'finito')
+  assert.deepEqual([r[CHATS.migration].genere, r[CHATS.migration].via], ['agente', 'Pixel'])
+  const atlas = x.bot.find((b: any) => b.id === BOTS.atlas.id)
+  assert.equal(atlas.aperte.length, 3)
+  assert.deepEqual(atlas.chiuse.map((c: any) => [c.titolo, c.perche]), ['Icon set', 'Sprint notes', 'Status page', 'Old onboarding', 'Domain renewal'].map((t) => [t, 'chiusa']))
+  // No agent is both a chat of a bot and a row of a project, and Orca's own workspace ids stay out of the panel.
+  const chiavi = [...x.bot, ...x.progetti].flatMap((g: any) => g.aperte.map((y: any) => y.chiave))
+  assert.equal(new Set(chiavi).size, chiavi.length)
+  assert.equal(JSON.stringify(x).includes('folder:demo-home'), false)
+  // The number on the tab is the rows that need you.
+  const q = await worker.request('regia.quadro')
+  assert.equal(q.chatInAttesa, chiavi.filter((c) => r[c].stato === 'aspetta te').length)
+  assert.ok(q.chatInAttesa > 0)
+  // A click on a closed chat opens it again.
+  f.lanci.length = 0
+  assert.deepEqual(await worker.request('regia.apri', atlas.chiuse[0].apri), { aperto: true, come: 'chat' })
+  assert.deepEqual(f.lanci, [`bot chats open --chat ${atlas.chiuse[0].chiave} --bot ${BOTS.atlas.id} --focus`])
+})
+
+test('a chat Orca shows in a bot\'s home before `bot chats` names it is a new chat of that bot; a terminal there is an agent', async () => {
+  const f = finte()
+  const casa = (f.cli['worktree ps --limit 300'].worktrees as any[]).find((w) => w.bot === 'Atlas' && w.botHome)
+  casa.agents.push({ orcaSessionId: 'just-born', paneKey: 'structured-agent-session-just-born:just-born', agentType: 'claude', state: 'working', updatedAt: NOW }, { orcaSessionId: 'shell', paneKey: 'tab-1:leaf-1', agentType: 'codex', state: 'working', updatedAt: NOW })
+  const { worker } = await monta(f)
+  const x = await aperta(f, worker)
+  const nuova = x.bot.find((b: any) => b.id === BOTS.atlas.id).aperte.find((r: any) => r.chiave === 'just-born')
+  assert.deepEqual([nuova.titolo, nuova.home, nuova.stato, nuova.apri.chat], ['', false, 'al lavoro', 'just-born'])
+  assert.equal(x.progetti.flatMap((p: any) => p.aperte).find((r: any) => r.chiave === 'shell').genere, 'agente')
+})
+
+// ---------- the Chats view: the page ----------
+
+test('the view: a fold for a bot with two or more open chats, filters that add up, closed chats on request, both languages', async () => {
+  const f = finte()
+  const { worker } = await monta(f)
+  const elenco = await aperta(f, worker)
+  const q = await worker.request('regia.quadro')
+  const V = await import('../panel/viste.js'), { chat, STATI_CHAT } = await import('../panel/chat.js'), { impostaLingua } = await import('../panel/testi.js')
+  assert.deepEqual(V.schede(q).slice(0, 3).map((s: any) => s[0]), ['panoramica', 'chat', 'coda'])
+  assert.ok(chat(q, NOW, {}).includes('class="scheletro"'))
+  const html = chat(q, NOW, { elenco })
+  assert.equal(/undefined|NaN|\[object|style=/.test(html), false)
+  const quante = (h: string) => (h.match(/data-chat-r=/g) || []).length
+  const tutte = [...elenco.bot, ...elenco.progetti].flatMap((g: any) => g.aperte)
+  assert.equal(quante(html), tutte.length)
+  for (const b of elenco.bot) assert.equal(html.includes(`data-chat-piega="b:${b.id}"`), b.aperte.length > 1, b.nome)
+  assert.ok(html.includes('via Pixel'))
+  const piegata = chat(q, NOW, { elenco, chatPiegate: [`b:${BOTS.atlas.id}`] })
+  assert.equal(quante(piegata), tutte.length - 3)
+  assert.ok(piegata.includes('aria-expanded="false"'))
+  // Two filters show both states; a folded group opens for what it holds.
+  const filtrata = chat(q, NOW, { elenco, chatStati: ['errore', 'aspetta te'], chatPiegate: [`b:${BOTS.atlas.id}`] })
+  assert.equal(quante(filtrata), tutte.filter((r: any) => ['errore', 'aspetta te'].includes(r.stato)).length)
+  assert.equal((filtrata.match(/data-chat-stato="[^"]+"[^>]*aria-pressed="true"/g) || []).length, 2)
+  assert.equal(quante(chat(q, NOW, { elenco, chatChiuse: [`b:${BOTS.atlas.id}`] })), tutte.length + 5)
+  assert.equal(STATI_CHAT.length, 5)
+  assert.ok(chat(q, NOW, { elenco: { quando: NOW, bot: [], progetti: [] } }).includes('class="niente"'))
+  impostaLingua('zh-CN')
+  try {
+    const zh = chat(q, NOW, { elenco })
+    assert.ok(zh.includes('等你处理') && !zh.includes('Needs you') && !/undefined|\[object/.test(zh))
+  } finally {
+    impostaLingua('en')
+  }
+  // Whatever a bot writes comes out escaped.
+  const cattivo = '"><img src=x onerror=alert(1)>'
+  const avvelena = (x: any, k = ''): any => (typeof x === 'string' ? (['stato', 'perche', 'genere'].includes(k) ? x : x + cattivo) : Array.isArray(x) ? x.map((y) => avvelena(y, k)) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([n, y]) => [n, avvelena(y, n)])) : x)
+  const sporca = chat(q, NOW, { elenco: avvelena(elenco), chatChiuse: elenco.bot.map((b: any) => `b:${b.id}${cattivo}`) })
+  assert.equal(sporca.includes('<img src=x'), false)
+  assert.ok(sporca.includes('&lt;img src=x'))
 })

@@ -465,8 +465,48 @@ export type EsitoRegola = { bot: string; nome: string; stato: 'inviata' | 'gia' 
 /** Quello che il pannello sa delle regole da mandare: una per bot, e l'impronta dell'insieme (la conferma deve portarla uguale). */
 export type AnteprimaRegole = { impronta: string; regole: RegolaPerBot[] }
 
+/** Lo stato di una chat nella vista «Chats», con le parole del resto del quadro. */
+export type StatoChat = 'aspetta te' | 'al lavoro' | 'errore' | 'finito' | 'fermo'
+/** Perché una chat ha quello stato: la regola che è valsa. Il pannello la dice a parole (`T.chat.perche`). */
+export type PercheChat = 'risposta' | 'worker' | 'item' | 'risponde' | 'workerAlLavoro' | 'turnoFallito' | 'workerFallito' | 'nonLetto' | 'daPoco' | 'ferma' | 'senzaRiquadro' | 'chiusa'
+/** Una riga della vista «Chats»: una chat di un bot, o un agente fuori dalle case dei bot. */
+export type RigaChat = {
+  chiave: string
+  genere: 'chat' | 'agente'
+  /** Vuoto: la Home, o una chat appena nata che non ha ancora un titolo. */
+  titolo: string
+  home: boolean
+  stato: StatoChat
+  perche: PercheChat
+  /** Quanti (worker o item), quando il perché li conta; altrimenti 0. */
+  n: number
+  quando: number | null
+  /** L'ultima cosa che ha detto, in breve. */
+  anteprima: string
+  /** Il programma, a parole («Claude Code»). */
+  agente: string
+  /** I worker che questa chat ha avviato. */
+  worker: { lavorano: number; aspettano: number; falliti: number }
+  /** I suoi item che aspettano una risposta. */
+  item: number
+  /** Il bot della chat; vuoto per un agente. */
+  bot: string
+  /** Per un agente avviato da un bot: il nome di quel bot. */
+  via: string
+  progetto: string
+  scheda: string
+  server?: string
+  apri: Bersaglio
+}
+export type BotConChat = { id: string; nome: string; inPausa: boolean; stato: StatoChat; quando: number | null; aperte: RigaChat[]; chiuse: RigaChat[] }
+export type ProgettoConChat = { nome: string; stato: StatoChat; quando: number | null; aperte: RigaChat[] }
+/** Quello che mostra la vista «Chats». */
+export type ElencoChat = { quando: number; bot: BotConChat[]; progetti: ProgettoConChat[] }
+
 export type Quadro = {
   quando: number
+  /** Quante chat aspettano chi usa il pannello, con le regole della vista «Chats»: il numero sulla sua scheda. */
+  chatInAttesa?: number
   /** Le animazioni sono spente nelle impostazioni: il pannello si comporta come con «riduci movimento». */
   fermo: boolean
   /**
@@ -535,6 +575,11 @@ declare module 'orca' {
     'regia.aggiorna': { output: Quadro }
     /** Porta Orca su una chat di un bot, su una scheda o su un terminale. Non scrive a nessuno; una chat chiusa si riapre. */
     'regia.apri': { input: Bersaglio; output: { aperto: boolean; come?: 'chat' | 'terminale' | 'scheda'; motivo?: string } }
+    /**
+     * Le righe della vista «Chats». Finché il pannello le chiede (a ogni quadro nuovo, con la vista aperta) i giri leggono
+     * anche le chat chiuse e chi ha avviato ogni worker. Non scrive niente.
+     */
+    'regia.chat': { output: ElencoChat }
     /** L'immagine caricata di un bot (per id), tra quelle già lette dalle case dei bot. Null: non ne ha. */
     'regia.foto': { input: { bot: string }; output: { impronta: string; url: string } | null }
     /**

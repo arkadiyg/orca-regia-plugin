@@ -141,7 +141,7 @@ export const ZH = {
     goTo: (laCoda) => `前往${laCoda}`,
     working: (n) => `${n} 个工作中`
   },
-  schede: { overview: '总览', queue: '队列', flows: '流转', office: '办公室', overlaps: '重叠', hierarchy: '层级结构' },
+  schede: { overview: '总览', chats: '聊天', queue: '队列', flows: '流转', office: '办公室', overlaps: '重叠', hierarchy: '层级结构' },
 
   stat: {
     noData: '没有数据：不会凭空编造',
@@ -670,6 +670,42 @@ export const ZH = {
     treeLegendTeam: '团队',
     treeAria: (team, bot) => `层级结构：你、${team}、${bot}。节点可以点击。`,
     treeHelp: '每个团队一个框。框内，每个 Bot 挂在它汇报对象的下方；最上面一行向你汇报。卡片上的红色标签表示规则之外的情况：“↗ 你”是某个 Bot 没有找它的负责人而直接问了你，“↗”加名字是它给不应写消息的 Bot 发了消息。把鼠标移到卡片上，或用 Tab 键选中它，就会出现一条从发送方到接收方的红线；点击标签可让这条线一直显示。团队和层级在“层级结构”视图里修改。'
+  },
+
+  chat: {
+    home: 'Home',
+    newChat: '新聊天',
+    ofBots: 'Bot 的聊天',
+    nOpen: due('个已打开'),
+    agents: '其他智能体（按项目）',
+    elsewhere: '其他位置',
+    openChat: '在 Orca 中打开此聊天',
+    fold: '收起',
+    unfold: '展开',
+    filterBy: '只显示这些聊天',
+    filterKey: (n) => `只显示这些，再按一次取消（按键 ${n}）`,
+    none: '还没有 Bot 或智能体。',
+    noneOpen: '没有打开的聊天',
+    noneMatch: '没有处于这些状态的已打开聊天。',
+    showClosed: (n) => `▸ 最近关闭的 ${n} 个`,
+    hideClosed: '▾ 最近关闭',
+    via: (bot) => `由 ${bot} 启动`,
+    stati: { 'aspetta te': '等你处理', 'al lavoro': '工作中', errore: '失败', finito: '已完成', fermo: '空闲' },
+    perche: {
+      risposta: '等你回答',
+      worker: (n) => `${n} 个 Worker 在等你`,
+      item: (n) => `${n} 个事项等你处理`,
+      risponde: '正在回复',
+      workerAlLavoro: (n) => `${n} 个 Worker 运行中`,
+      turnoFallito: '上一轮失败',
+      workerFallito: (n) => `${n} 个 Worker 失败`,
+      nonLetto: '已完成，尚未阅读',
+      daPoco: '刚刚完成',
+      ferma: '',
+      senzaRiquadro: '未在 Orca 中打开',
+      chiusa: '已关闭'
+    },
+    help: '每个聊天一行。状态取以下第一个成立的：等你处理（它在问你、它的某个 Worker 在问你，或它的某个队列事项在等你）、工作中（正在回复，或它启动的 Worker 正在运行）、失败（上一轮失败，或半小时内有 Worker 失败）、已完成（半小时内完成，或尚未阅读）、空闲。点击会在 Orca 中打开该聊天；已关闭的会重新打开。每个 Bot 下方是它最近关闭的五个聊天。不在 Bot 主目录中的智能体按项目分组，并标出启动它们的 Bot。'
   },
 
   pannello: {

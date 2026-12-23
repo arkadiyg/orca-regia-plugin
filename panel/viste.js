@@ -71,7 +71,7 @@ const CHIAVE = { 'al lavoro': 'lavoro', 'aspetta te': 'aspetta', finito: 'finito
 // Glifi da terminale: il lavoro gira (/ - \\ |), il resto è un carattere fermo.
 const SEGNI = { lavoro: '/', aspetta: '⚠\uFE0E', finito: '✓', errore: '✗', fermo: '·', previsto: '◌' }
 export const chiave = (s) => CHIAVE[s] || 'fermo'
-const segno = (k) => `<span class="segno c-${k}${k === 'lavoro' ? ' gira' : ''}" aria-hidden="true">${SEGNI[k]}</span>`
+export const segno = (k) => `<span class="segno c-${k}${k === 'lavoro' ? ' gira' : ''}" aria-hidden="true">${SEGNI[k]}</span>`
 /** La barra del design system: piena fin dove serve, tratteggiata nel resto. Senza stili in linea. */
 const barra = (pct, classe = '') => `<svg class="barra-v ${classe}" viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true"><rect width="${Math.max(0, Math.min(100, pct))}" height="9"/></svg>`
 const nn = (i) => String(i + 1).padStart(2, '0')
@@ -136,7 +136,8 @@ const apri = (bersaglio) =>
 // corsia), data-filtro-coda e data-filtro-progetto (i filtri della coda), data-scelta (un'opzione di una
 // domanda della coda: la manda al bot del menu «Send choices to», o copia e apre la chat), data-bot-scelte
 // (quel menu: sceglie il bot, non manda niente), data-server-scelto (il menu «Paired servers»: quali server
-// abbinati leggere). data-info è il riquadro che compare
+// abbinati leggere). Nella vista Chats (chat.js): data-chat-stato (i filtri per stato), data-chat-piega (richiude un
+// gruppo), data-chat-chiuse (mostra le chat chiuse di un bot). data-info è il riquadro che compare
 // al passaggio del mouse e col fuoco da tastiera: la prima riga è il titolo.
 const bersaglio = (b) => e(JSON.stringify(doveVa(b)))
 export const azApri = (b, ripiego = '') => (siApre(b) ? ` data-apri="${bersaglio(b)}"${ripiego ? ` data-ripiego="${e(ripiego)}"` : ''}` : ripiego ? ` data-vai="${e(ripiego)}"` : '')
@@ -447,6 +448,8 @@ export function piede(q) {
 export function schede(q) {
   return [
     ['panoramica', T.schede.overview, q.bot.length, ''],
+    // Il numero è quante chat aspettano una risposta.
+    ['chat', T.schede.chats, q.chatInAttesa || 0, q.chatInAttesa ? 'aspetta' : ''],
     ['coda', T.schede.queue, q.coda.decidi.length, q.coda.decidi.length ? 'aspetta' : ''],
     ['flussi', T.schede.flows, q.messaggi.length, ''],
     ['ufficio', T.schede.office, contiTabellone(q).agenti, ''],
