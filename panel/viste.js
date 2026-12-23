@@ -618,6 +618,17 @@ const rigaStat = (classe, nome, valore) => `<span class="r ${classe}${valore ? '
 /** Un agente di cui non si sa niente: tutte le righe risultano mancanti. */
 const SCONOSCIUTO = { modello: '', sforzo: '', contesto: null, finestra: null, contestoPct: null, cacheScade: null, subAttivi: 0, subConclusi: null }
 
+/** La riga «context»: la barra e «37% di 1M»; senza la finestra i token soltanto; senza niente, una lineetta (e il perché, se si sa). */
+function rigaContesto(a) {
+  const pct = a.contestoPct
+  const tono = pct >= 80 ? 'c-errore' : pct >= 60 ? 'c-aspetta' : 'c-menta'
+  const finestra = a.finestra ? gettoni(a.finestra) : ''
+  const senzaPct = CTX.valoreSenza(a)
+  return pct === null
+    ? `<span class="r ctx vuota"><span class="k">${T.stat.context}</span><span class="v">${senzaPct || MANCA()}${finestra ? ` <span class="muto">${T.stat.of(finestra)}</span>` : ''}</span></span>`
+    : `<span class="r ctx" title="${T.stat.contextUsed(e(gettoni(a.contesto)), e(finestra))}"><span class="k">${T.stat.context}</span>${barra(pct, tono)}<span class="v${pct >= 60 ? ` ${tono} vivo` : ''}"><b class="num">${pct}%</b> ${T.stat.of(e(finestra))}</span></span>`
+}
+
 /**
  * Modello, sforzo, contesto, cache e sub-agenti. Lo sforzo a segmenti (▮▮▮▯▯), il contesto come barra
  * col vuoto tratteggiato e «37% di 1M» (ambra dal 60%, rosso dall'80%), la cache come conto alla
@@ -627,20 +638,14 @@ export function statistiche(a, ora, prima = '') {
   a = a || SCONOSCIUTO
   const pieni = SFORZI[a.sforzo]
   const sforzo = a.sforzo ? `${pieni ? `<span class="seg" aria-hidden="true"><b>${'▮'.repeat(pieni)}</b>${'▯'.repeat(5 - pieni)}</span> ` : ''}${e(a.sforzo)}` : ''
-  const pct = a.contestoPct
-  const tono = pct >= 80 ? 'c-errore' : pct >= 60 ? 'c-aspetta' : 'c-menta'
-  const finestra = a.finestra ? gettoni(a.finestra) : ''
-  const contesto =
-    pct === null
-      ? `<span class="r ctx vuota"><span class="k">${T.stat.context}</span><span class="v">${MANCA()}${finestra ? ` <span class="muto">${T.stat.of(finestra)}</span>` : ''}</span></span>`
-      : `<span class="r ctx" title="${T.stat.contextUsed(e(gettoni(a.contesto)), e(finestra))}"><span class="k">${T.stat.context}</span>${barra(pct, tono)}<span class="v${pct >= 60 ? ` ${tono} vivo` : ''}"><b class="num">${pct}%</b> ${T.stat.of(e(finestra))}</span></span>`
+  const conCtx = a.contestoPct !== null || CTX.valoreSenza(a)
   const resta = a.cacheScade === null ? null : (a.cacheScade - ora) / 1000
   const cache = resta === null ? '' : resta > 0 ? `<span class="muto lungo">${T.stat.expiresIn}</span><span class="conto num" data-scade="${a.cacheScade}">${conto(resta)}</span>` : `<span class="fredda">${T.stat.cold}</span><span class="muto lungo">${T.tempo.forDur(durata(-resta))}</span>`
   const sub = a.subConclusi === null && !a.subAttivi ? '' : `${a.subAttivi ? `<span class="c-lavoro vivo">${a.subAttivi} ${T.stato.working}</span>` : `0 ${T.stato.working}`}${a.subConclusi === null ? '' : ` · ${a.subConclusi} ${T.stato.done}`}`
-  const mancano = [[T.stat.model, a.modello], [T.stat.effort, sforzo], [T.stat.context, pct !== null], [T.stat.cache, cache], [T.stat.subAgents, sub]].filter(([, c]) => !c).map(([n]) => n)
+  const mancano = [[T.stat.model, a.modello], [T.stat.effort, sforzo], [T.stat.context, conCtx], [T.stat.cache, cache], [T.stat.subAgents, sub]].filter(([, c]) => !c).map(([n]) => n)
   // File di stato fermo: i valori sono gli ultimi che portava. Restano, spenti, con «not updated since 10:53».
   const vecchia = a.vecchio !== undefined
-  return `<span class="stat${vecchia ? ' vecchia' : ''}">${vecchia ? nonAggiornato(a.vecchio) : ''}${prima}${rigaStat('modello', T.stat.model, e(a.modello))}${rigaStat('sforzo', T.stat.effort, sforzo)}${contesto}${rigaStat('cache', T.stat.cache, cache)}${rigaStat(`sub${a.subAttivi || a.subConclusi ? '' : ' zero'}`, T.stat.subAgents, sub)}${mancano.length ? `<span class="mancanti">${T.stat.missingList(mancano.join(', '))}</span>` : ''}</span>`
+  return `<span class="stat${vecchia ? ' vecchia' : ''}">${vecchia ? nonAggiornato(a.vecchio) : ''}${prima}${rigaStat('modello', T.stat.model, e(a.modello))}${rigaStat('sforzo', T.stat.effort, sforzo)}${rigaContesto(a)}${rigaStat('cache', T.stat.cache, cache)}${rigaStat(`sub${a.subAttivi || a.subConclusi ? '' : ' zero'}`, T.stat.subAgents, sub)}${mancano.length ? `<span class="mancanti">${T.stat.missingList(mancano.join(', '))}</span>` : ''}</span>`
 }
 
 // ---------- lo stato di un bot, uguale nel diagramma e nelle tabelle ----------
@@ -1709,7 +1714,7 @@ function tabellaBot(b, ora, n, q, vista) {
   // Senza il file di stato facoltativo modello, sforzo, contesto e cache non esistono: si mostra solo la sessione.
   const conSegno = EDIZIONE.segniNelleSchede && s && fornitoreDi(s) !== 'altri'
   const prime = rigaStat('agente', T.stat.agent, conSegno ? marchio(fornitoreDi(s), { vivo: s.stato === 'al lavoro', loghi: conLoghi(q) }) : e(s ? s.agente : EDIZIONE.segniNelleSchede ? '' : b.agente || '')) + rigaStat('sessione', T.stat.session, sessione)
-  const scheda = q.fonti.motore.spento ? `<span class="stat">${prime}</span>` : `${statistiche(s, ora, prime)}${perche ? `<p class="senza muto">${T.bot.cannotRead(perche)}</p>` : ''}`
+  const scheda = q.fonti.motore.spento ? `<span class="stat">${prime}${q.fonti.trascrizioni ? rigaContesto(s || { ...SCONOSCIUTO, ctxManca: 'noSession' }) : ''}</span>` : `${statistiche(s, ora, prime)}${perche ? `<p class="senza muto">${T.bot.cannotRead(perche)}</p>` : ''}`
   // La scheda del bot che tiene la coda la porta dentro: sotto la scheda nel pannello stretto, accanto in quello largo.
   const eLaCoda = !q.coda.diTutti && b.nome === q.coda.bot
   const chiude = (resto) => `<article class="bot box c-${k}${k === 'fermo' ? '' : ' acceso'}${lavora ? ' anche-lavoro' : ''}${eLaCoda ? ' con-coda' : ''}" data-bot="${e(b.nome)}" tabindex="-1"><span class="tag">${nn(n)} ${T.bot.tag}</span>${eLaCoda ? `<div class="bot-sx">${testa}${scheda}${resto}</div>${codaInBreve(q, ora)}` : `${testa}${scheda}${resto}`}</article>`
@@ -1887,7 +1892,7 @@ function scrivania(a, ora, n = 0, fotoBot = new Map(), q = null, prove = null) {
       <span class="nome taglia">${suServer(a)}${e(nomeBreve(a))}</span>${numeroCtx(a)}
       ${a.insieme ? `<span class="s taglia">${dueSegni(a.insieme)}</span>` : `<span class="s taglia">${segno(k)} <span class="da">${e(da)}</span></span>`}${suCosa(a, q)}
       ${fa ? `<span class="fa">${e(fa)}</span>` : ''}</span>
-    ${q && q.fonti.motore.spento ? '' : statistiche(a, ora)}
+    ${q && q.fonti.motore.spento ? (q.fonti.trascrizioni ? `<span class="stat">${rigaContesto(a)}</span>` : '') : statistiche(a, ora)}
     ${altro.length ? `<span class="meta">${altro.map((t) => `<span>${e(t)}</span>`).join('')}</span>` : ''}
   </button>${tastiSandbox(prove, 'lista:' + (a.chiave || a.nome))}</li>`
 }
@@ -1916,7 +1921,7 @@ export function ufficio(q, ora, vista = {}) {
   const vuote = progetti.filter((p) => !p.agenti.length)
   const fotoBot = new Map(q.bot.map((b) => [b.nome.toLowerCase(), { ico: chiaveIcona(b), foto: b.foto, sua: suaDi(b), emoji: b.emoji ?? null }]))
   const nota = q.fonti.motore.spento
-    ? T.ufficio.notes.cliOff[q.fonti.ufficioDa] || ''
+    ? (T.ufficio.notes.cliOff[q.fonti.ufficioDa] || '') + (q.fonti.trascrizioni ? T.contesto.officeNote : '')
     : q.fonti.ufficioDa === 'cli' && q.fonti.motore.ultimi ? T.ufficio.notes.cliWithLast : (T.ufficio.notes.full[q.fonti.ufficioDa] || '') + (q.fonti.ufficioDa === 'motore' && CTX.presente(q) ? T.contesto.officeNote : '')
   const filtri = `<div class="filtri legenda"><button type="button" data-filtro-stato="" aria-pressed="${!filtro}"><i></i>${T.coda.all} <b>${tutti.length}</b></button>${fornitore ? `<button type="button" class="c-menta" data-vista="ufficio" data-stato="${e(filtro)}" data-fornitore="" aria-pressed="true" aria-label="${e(T.ufficio.onlyAria(nomeFornitore))}">${marchio(fornitore, { loghi: conLoghi(q), dice: nomeFornitore })}${T.ufficio.only}</button>` : ''}${stati.map((s) => `<button type="button" class="c-${chiave(s)}" data-filtro-stato="${s}" aria-pressed="${filtro === s}"><i></i>${dici(s)} <b>${conta(s)}</b></button>`).join('')}</div>`
   const modo = `<div class="modo-ufficio" role="group" aria-label="${T.ufficio.howToShow}"><button type="button" data-ufficio-lista="" data-k="modo:mappa" aria-pressed="${!vista.lista}">${T.ufficio.map}</button><button type="button" data-ufficio-lista="1" data-k="modo:lista" aria-pressed="${Boolean(vista.lista)}">${T.ufficio.list}</button></div>`
@@ -2069,7 +2074,7 @@ function avatar(p, stanza, id, dati) {
   const prove = a.esce ? null : a.sbx, pv = prove ? provaInVista(prove) : null
   const bloccati = prove ? prove.reduce((n, pr) => n + pr.bloccati, 0) : 0
   // Su cosa gira (models.js) entra nel fumetto solo con un modello o uno sforzo: la piattaforma da sola è già nella prima riga.
-  const dice = [`${a.nome} · ${tipo}`, nomeServer(a) ? T.server.livesOn(nomeServer(a)) : '', a.esce || a.ospite || !(a.modello || a.sforzo) ? '' : suCosaInfo(a, dati.q), a.esce ? T.figlio.gone : ins ? T.stato.both(ins.lavora, ins.aspetta) : `${dici(a.stato)}${secondi === null ? '' : T.tempo.forDur(durata(secondi))}`, pv ? T.sandbox.hover(pv.comando || pv.nome, bloccati) : '', a.stato === 'aspetta te' && a.domanda ? a.domanda : pv ? '' : a.dettaglio, ctx ? CTX.riga1(ctx, a) : '', a.subAttivi ? (a.vecchio !== undefined ? T.fermo.subsThen(plurale(a.subAttivi, ...T.n.subAgent)) : plurale(a.subAttivi, ...T.n.subAgentWorking)) : '', a.vecchio !== undefined && !a.esce ? T.fermo.avatar(Boolean(a.statoVecchio), oraDi(a.vecchio)) : '', a.esce ? '' : a.ospite ? T.sandbox.clickRun : pv ? T.sandbox.clickCardOrLock : T.hover.itsCard]
+  const dice = [`${a.nome} · ${tipo}`, nomeServer(a) ? T.server.livesOn(nomeServer(a)) : '', a.esce || a.ospite || !(a.modello || a.sforzo) ? '' : suCosaInfo(a, dati.q), a.esce ? T.figlio.gone : ins ? T.stato.both(ins.lavora, ins.aspetta) : `${dici(a.stato)}${secondi === null ? '' : T.tempo.forDur(durata(secondi))}`, pv ? T.sandbox.hover(pv.comando || pv.nome, bloccati) : '', a.stato === 'aspetta te' && a.domanda ? a.domanda : pv ? '' : a.dettaglio, ctx ? CTX.riga1(ctx, a) : a.esce || a.ospite ? '' : CTX.riga0(a), a.subAttivi ? (a.vecchio !== undefined ? T.fermo.subsThen(plurale(a.subAttivi, ...T.n.subAgent)) : plurale(a.subAttivi, ...T.n.subAgentWorking)) : '', a.vecchio !== undefined && !a.esce ? T.fermo.avatar(Boolean(a.statoVecchio), oraDi(a.vecchio)) : '', a.esce ? '' : a.ospite ? T.sandbox.clickRun : pv ? T.sandbox.clickCardOrLock : T.hover.itsCard]
   const mossa = mossaDi(a, dati)
   const presa = `<rect class="presa" x="${x - 3}" y="${y - (p.seduto ? 15 : 2)}" width="${s + 6}" height="${s + (p.seduto ? 28 : 4)}"/>`
   const lucch = pv ? `<g class="lucch-m${bloccati ? ' blk' : ''}" data-prova="${e(pv.id)}"><rect x="${x + s - 6}" y="${y + s - 7}" width="12" height="12"/>${lucchetto(` x="${x + s - 4}" y="${y + s - 5}" width="8" height="8"`)}<rect class="lampo-b" data-blocchi="${e(pv.id)}" x="${x + s - 6}" y="${y + s - 7}" width="12" height="12"/></g>` : ''

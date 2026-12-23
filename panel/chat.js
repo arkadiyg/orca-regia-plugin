@@ -3,6 +3,7 @@
 // alla pagina. Un clic su una riga apre quella chat in Orca. «close», solo per un agente in un terminale, chiede conferma
 // nella riga stessa: il comando parte dal secondo clic, con la conferma che il worker ha dato al primo (regia.js).
 import { etichettaModello } from './models.js'
+import { sezioneSpunte } from './prefs.js'
 import { T } from './testi.js'
 import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, nomeBreve, plurale, ritratto, segno, suaDi, suServer } from './viste.js'
 
@@ -17,53 +18,18 @@ export function tokenCorti(n) {
   const m = n / 1e6
   return `${m < 99.95 ? m.toFixed(1).replace(/\.0$/, '') : Math.round(m)}M`
 }
-/**
- * La sezione dei prefs, come `sezioneModelli` (models.js): legge la preferenza, la salva quando cambia e, a cose salvate,
- * chiama `cambiate`: solo allora ha senso richiedere le righe. Lo storage che non risponde non rompe niente.
- */
-export async function sezioneChat({ storage, cambiate }) {
-  const leggi = async () => {
-    try {
-      return campiDa(await storage?.get(CHIAVE_CAMPI))
-    } catch {
-      return campiDa(null)
-    }
-  }
-  const salva = async () => {
-    try {
-      await storage?.set(CHIAVE_CAMPI, campi)
-    } catch {
-      // Non si salva: il worker non lo sa, e le righe restano com'erano.
-    }
-    cambiate()
-  }
-  let campi = await leggi()
-  const spunta = (campo, testo) => `<label class="pref-r"><input type="checkbox"${campi[campo] ? ' checked' : ''} data-pref="chat-${campo}"><span>${e(testo)}</span></label>`
-  const sezione = {
+/** La sezione «chats view» dei prefs. */
+export const sezioneChat = ({ storage, cambiate }) =>
+  sezioneSpunte({
+    storage,
+    cambiate,
     id: 'chat',
-    disegna: () => `<fieldset class="pref"><legend class="pref-t">${e(T.chat.prefsHead)}</legend>${spunta('modello', T.chat.prefModel)}${spunta('token', T.chat.prefTokens)}${spunta('anteprima', T.chat.prefPreview)}</fieldset><p class="pref-n muto">${e(T.chat.prefWhere)}</p><p class="pref-n muto">${e(T.chat.prefPreviewWhat)}</p>`,
-    cambia: (el) => {
-      const campo = { 'chat-modello': 'modello', 'chat-token': 'token', 'chat-anteprima': 'anteprima' }[el.dataset.pref]
-      if (!campo) return false
-      campi = { ...campi, [campo]: el.checked }
-      void salva()
-      return true
-    }
-  }
-  try {
-    storage?.onDidChange?.((cambio) => {
-      if (cambio && typeof cambio.key === 'string' && cambio.key !== CHIAVE_CAMPI) return
-      void leggi().then((nuovi) => {
-        if (Object.keys(nuovi).every((k) => nuovi[k] === campi[k])) return
-        campi = nuovi
-        cambiate(true)
-      })
-    })
-  } catch {
-    // Un Orca senza questo evento: la scelta fatta altrove arriva alla prossima apertura.
-  }
-  return { sezione }
-}
+    chiave: CHIAVE_CAMPI,
+    da: campiDa,
+    titolo: () => T.chat.prefsHead,
+    voci: () => ({ modello: T.chat.prefModel, token: T.chat.prefTokens, anteprima: T.chat.prefPreview }),
+    note: () => [T.chat.prefWhere, T.chat.prefPreviewWhat]
+  })
 
 /** Gli stati, dal più urgente: è l'ordine delle righe, dei filtri e dei tasti 1–5. */
 export const STATI_CHAT = ['aspetta te', 'al lavoro', 'errore', 'finito', 'fermo']

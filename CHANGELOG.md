@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.6-ag.3 — 2026-12-23
+
+Same capabilities and settings as 0.9.6-ag.2, so updating needs no new approval.
+
+### New
+
+- **Context use without a state file.** "Show context use", in the new **agents** section of **[ prefs ]**, off at first, fills the Context view, the rings and the scoreboard from the last reply in each Claude Code chat's own transcript. Only numbers reach the panel, never text. The percentage shows only when the model's window is documented; otherwise the panel gives the tokens and "window unknown". An agent with no number has a dash with the reason. A state file, if set, wins for the agents it covers. While the box is off nothing more is read.
+
+### Changed
+
+- **Transcripts are found in every Claude Code folder Orca uses**, not only in `~/.claude`: also Orca's Claude profiles and the configuration folders it has seen in use. Before, "show the model of each chat" missed those chats.
+
 ## 0.9.6-ag.2 — 2026-12-23
 
 Fixes from a security review of 0.9.6-ag.1. Same capabilities and settings.

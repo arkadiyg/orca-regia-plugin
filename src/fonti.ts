@@ -1200,10 +1200,13 @@ export async function leggiFoto(dip: Dipendenze, cartella = CASE_BOT, prima: Fot
  * su macOS sotto `Library/Application Support`, su Windows sotto `%APPDATA%`, altrove sotto `$XDG_CONFIG_HOME`
  * o `~/.config`. Se la cartella non c'è (un'altra versione, un'Orca installata altrove) non si legge niente.
  */
-export function depositoOrca(casa: string, posto: Posto = postoVero()): string {
-  if (posto.sistema === 'win32') return `${envPerLaCli(posto.ambiente, casa, 'win32').APPDATA}\\orca\\Local Storage\\leveldb`
-  if (posto.sistema === 'darwin') return `${casa}/Library/Application Support/orca/Local Storage/leveldb`
-  return `${posto.ambiente.XDG_CONFIG_HOME?.trim() || `${casa}/.config`}/orca/Local Storage/leveldb`
+export const depositoOrca = (casa: string, posto: Posto = postoVero()): string =>
+  datiOrca(casa, posto) + (posto.sistema === 'win32' ? '\\Local Storage\\leveldb' : '/Local Storage/leveldb')
+/** La cartella dei dati dell'app di Orca su questo computer. */
+export function datiOrca(casa: string, posto: Posto = postoVero()): string {
+  if (posto.sistema === 'win32') return `${envPerLaCli(posto.ambiente, casa, 'win32').APPDATA}\\orca`
+  if (posto.sistema === 'darwin') return `${casa}/Library/Application Support/orca`
+  return `${posto.ambiente.XDG_CONFIG_HOME?.trim() || `${casa}/.config`}/orca`
 }
 /** I file del deposito: il registro delle scritture e le tabelle, col nome che dà loro LevelDB. Nessun altro si apre. */
 const FILE_DEPOSITO = /^\d{6}\.(log|ldb)$/

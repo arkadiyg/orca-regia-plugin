@@ -2,7 +2,8 @@
 import { assert, mockHost, mountWorker, test, afterEach } from 'orca/testing'
 import { BOTS, CHATS, HOME, demoChats, demoHomes, demoSessioni } from '../demo/demo.mjs'
 import { argomentiChat, argomentiChiudi, argomentiDi, argomentiLegame, argomentiTerminali, COMANDI, ID_CHAT, memoriaCli, apriChatDi, SCADENZA_CHAT_MS, type Dipendenze } from './fonti'
-import { CHIAVE_CAMPI, leggiModello, normaSessioni, sessioneDi, ultimoModello, type MemoriaModelli } from './campi'
+import { CHIAVE_AGENTI, CHIAVE_CAMPI, dalFondo, finestraDi, FONDO_BYTE, leggiTrascrizione, memoriaTrascrizioni, normaSessioni, sessioneCerta, sessioneDi, type MemoriaTrascrizioni } from './campi'
+import { componi, normaCli, normaMotore } from './norma'
 import { componiChat, FINITA_DA_POCO_MS, inUnTerminale, leggiLegame, oraDelDatabase } from './chat'
 import { avvia, deactivate } from './worker'
 
@@ -471,6 +472,8 @@ test('an agent on a paired server says so on its row, and so does the group of a
 
 // ---------- the optional fields: model and tokens ----------
 
+const ultimoModello = (testo: string) => dalFondo(testo).modello
+const leggiModello = async (...x: Parameters<typeof leggiTrascrizione>) => (await leggiTrascrizione(...x))?.modello ?? ''
 const risposta = (model: string, altro = {}) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', model, content: [] }, ...altro })
 /** The transcripts of Claude Code on this machine, by session id; `letti`: which ones were opened. */
 function trascrizioni(f: Finte, file: Record<string, { testo: string; modificato: number }>) {
@@ -508,10 +511,10 @@ test('a session belongs to a chat by workspace and title: the running one first,
 })
 
 test('a transcript is read again only when it changed; a missing one is looked for again after a minute', async () => {
-  const f = finte(), id = 'd3500000-0000-4000-8000-000000000001', file: Record<string, any> = {}, mem: MemoriaModelli = new Map()
+  const f = finte(), id = 'd3500000-0000-4000-8000-000000000001', file: Record<string, any> = {}, mem: MemoriaTrascrizioni = memoriaTrascrizioni()
   const letti = trascrizioni(f, file)
   assert.equal(await leggiModello(f.dip, mem, '../../secret'), '')
-  assert.equal(mem.size, 0)
+  assert.equal(mem.sessioni.size, 0)
   assert.equal(await leggiModello(f.dip, mem, id), '')
   file[id] = { testo: risposta('claude-opus-5-5'), modificato: 1 }
   assert.equal(await leggiModello(f.dip, mem, id), '')
@@ -589,11 +592,11 @@ test('a transcript behind a link is never opened: neither its folder nor the fil
   const letti = trascrizioni(f, file), stato = f.dip.stato
   // The project folder is a link to somewhere else.
   f.dip.vero = async (p) => p.replace(`${radice}/demo-b`, '/elsewhere')
-  assert.equal(await leggiModello(f.dip, new Map(), id), '')
+  assert.equal(await leggiModello(f.dip, memoriaTrascrizioni(), id), '')
   assert.deepEqual(letti, [])
   // `~/.claude/projects` itself may be one: people keep it elsewhere.
   f.dip.vero = async (p) => p.replace(radice, '/moved/projects')
-  const mem: MemoriaModelli = new Map()
+  const mem: MemoriaTrascrizioni = memoriaTrascrizioni()
   assert.equal(await leggiModello(f.dip, mem, id), 'claude-opus-5-5')
   assert.equal(letti.length, 1)
   // The file is replaced by a link after the first read.
@@ -601,6 +604,234 @@ test('a transcript behind a link is never opened: neither its folder nor the fil
   f.dip.stato = async (p) => ({ ...(await stato(p)), file: false })
   assert.equal(await leggiModello(f.dip, mem, id), '')
   assert.equal(letti.length, 1)
+})
+
+// ---------- the context in use, from the same transcripts ----------
+
+/** A reply with its usage: `token` is what was in the context, split as Claude Code writes it. */
+const conUso = (model: string, token: number, altro: any = {}) => JSON.stringify({ type: 'assistant', isSidechain: false, message: { role: 'assistant', model, content: [], usage: { input_tokens: 10, cache_creation_input_tokens: 90, cache_read_input_tokens: token - 100, output_tokens: 7777 } }, ...altro })
+const COMPATTATA = JSON.stringify({ type: 'system', subtype: 'compact_boundary', compactMetadata: { preTokens: 900_000, postTokens: 1234 } })
+const S = (n: number) => `d3500000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+test('the context in use is the input of the last reply of the chat itself, cache included and output left out', () => {
+  assert.deepEqual(dalFondo([conUso('claude-opus-5-5', 100_000), conUso('claude-opus-5-5', 250_000)].join('\n')).uso, { token: 250_000, modello: 'claude-opus-5-5' })
+  // After it: a sub-agent, a made-up reply, an error, a cut line, lines that are not what they look like.
+  const dopo = [conUso('claude-haiku-5-5', 5_000, { isSidechain: true }), conUso('<synthetic>', 200), conUso('claude-opus-5-5', 300, { isApiErrorMessage: true }), '{"type":"assistant","message":{"model":"claude-', '"model"', 'null "model"', '["model"]']
+  assert.deepEqual(dalFondo([conUso('claude-opus-5-5', 250_000), ...dopo].join('\n')), { modello: 'claude-opus-5-5', uso: { token: 250_000, modello: 'claude-opus-5-5' } })
+  // Numbers that are not numbers give none, not a zero.
+  for (const usage of [undefined, null, {}, { input_tokens: '12' }, { input_tokens: -5 }, { input_tokens: 0 }, { input_tokens: 1, cache_read_input_tokens: 1.5 }]) {
+    assert.equal(dalFondo(JSON.stringify({ type: 'assistant', message: { model: 'claude-opus-5-5', usage } })).uso, 'nessuna', JSON.stringify(usage))
+  }
+})
+
+test('after a compaction the number of before is not shown: none until the next reply', () => {
+  const riassunto = JSON.stringify({ type: 'user', isCompactSummary: true, message: { role: 'user', content: 'x' } })
+  assert.deepEqual(dalFondo([conUso('claude-opus-5-5', 380_000), COMPATTATA, riassunto].join('\n')), { modello: 'claude-opus-5-5', uso: 'compattata' })
+  assert.equal(dalFondo([conUso('claude-opus-5-5', 380_000), riassunto].join('\n')).uso, 'compattata')
+  assert.deepEqual(dalFondo([conUso('claude-opus-5-5', 380_000), COMPATTATA, conUso('claude-opus-5-5', 30_000)].join('\n')).uso, { token: 30_000, modello: 'claude-opus-5-5' })
+  // The compaction of a sub-agent is not one of the chat.
+  assert.deepEqual(dalFondo([conUso('claude-opus-5-5', 30_000), JSON.stringify({ type: 'system', subtype: 'compact_boundary', isSidechain: true })].join('\n')).uso, { token: 30_000, modello: 'claude-opus-5-5' })
+})
+
+test('the window is the documented one of that exact model, or it is unknown', () => {
+  for (const m of ['claude-opus-5-5', 'claude-opus-4-7', 'claude-sonnet-5', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-4-6[1m]', 'claude-sonnet-4-6[1m]']) assert.equal(finestraDi(m, 1000), 1_000_000, m)
+  for (const m of ['claude-haiku-4-5-20251001', 'claude-opus-4-5', 'claude-sonnet-4-20250514']) assert.equal(finestraDi(m, 1000), 200_000, m)
+  // Both sizes exist for these, or nobody has said.
+  for (const m of ['claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-9', 'claude-opus-5-55', 'gpt-5', 'constructor', 'claude-constructor-1', '']) assert.equal(finestraDi(m, 1000), null, m)
+  // More tokens than the window holds: that is not its window.
+  assert.equal(finestraDi('claude-opus-4-5', 200_001), null)
+})
+
+test('a last reply beyond the tail keeps its number only if nothing was skipped in between', async () => {
+  const f = finte(), id = S(1), mem = memoriaTrascrizioni()
+  let testo = conUso('claude-opus-5-5', 50_000), byte = 1000, modificato = 1
+  trascrizioni(f, { [id]: { testo: '', modificato: 1 } })
+  f.dip.stato = async (p) => (p.endsWith(`/demo-b/${id}.jsonl`) ? { file: true, byte, modificato } : Promise.reject(new Error('ENOENT')))
+  f.dip.leggiFondo = async (_p, massimo) => (assert.equal(massimo, FONDO_BYTE), testo)
+  const uso = async () => (await leggiTrascrizione(f.dip, mem, id))?.uso
+  const dopo = (t: string, n: number) => void ((testo = t), (byte += n), modificato++)
+  assert.deepEqual(await uso(), { token: 50_000, modello: 'claude-opus-5-5' })
+  dopo('{"type":"user"}', FONDO_BYTE / 2)
+  assert.deepEqual(await uso(), { token: 50_000, modello: 'claude-opus-5-5' })
+  dopo('{"type":"user"}', FONDO_BYTE)
+  assert.equal(await uso(), 'lontana')
+  dopo(conUso('claude-opus-5-5', 60_000), 10)
+  assert.deepEqual(await uso(), { token: 60_000, modello: 'claude-opus-5-5' })
+  // Rewritten shorter: what was known is gone.
+  dopo('{"type":"user"}', 500 - byte)
+  assert.equal(await uso(), 'nessuna')
+})
+
+test('transcripts are looked for in the known folders only: ~/.claude, Orca\'s account profiles and the folders Orca has seen in use', async () => {
+  const f = finte(), orca = `${HOME}/Library/Application Support/orca`, id = S(1)
+  f.dip.posto = { sistema: 'darwin', ambiente: {} } as any
+  const file: Record<string, { uso: number; modificato: number }> = {}, elencate: string[] = [], elenco = `${orca}/claude-observed-config-dirs.json`
+  let viste: any = [`${HOME}/altro-profilo`, `${HOME}/altro-profilo/`, '/etc', `${HOME}/../etc`, `${HOME}finto`, 'relativo', 7]
+  let unFile = true
+  f.dip.elenca = async (c) => {
+    elencate.push(c)
+    if (c === `${orca}/claude-profiles`) return ['uno', '..', 'a/b']
+    if (c.endsWith('/projects')) return ['demo-b']
+    throw new Error('ENOENT')
+  }
+  f.dip.stato = async (p) => {
+    if (p === elenco) return { file: unFile, byte: 100, modificato: 1 }
+    if (!file[p]) throw new Error('ENOENT')
+    return { file: true, byte: 100, modificato: file[p].modificato }
+  }
+  f.dip.leggiByte = async (p, massimo) => (assert.equal(p, elenco), assert.ok(massimo <= 64 * 1024), new TextEncoder().encode(typeof viste === 'string' ? viste : JSON.stringify(viste)))
+  f.dip.leggiFondo = async (p) => conUso('claude-opus-5-5', file[p].uso)
+  const uso = async (mem = memoriaTrascrizioni()) => ((await leggiTrascrizione(f.dip, mem, id))?.uso as any)?.token
+  const inR = (r: string) => `${r}/projects/demo-b/${id}.jsonl`
+  file[inR(`${HOME}/altro-profilo`)] = { uso: 7000, modificato: 5 }
+  assert.equal(await uso(), 7000)
+  assert.deepEqual(elencate.filter((c) => c.endsWith('/projects')), [`${HOME}/.claude/projects`, `${orca}/claude-profiles/uno/home/projects`, `${HOME}/altro-profilo/projects`])
+  // The same session in two places: the one written last.
+  file[inR(`${orca}/claude-profiles/uno/home`)] = { uso: 8000, modificato: 9 }
+  assert.equal(await uso(), 8000)
+  // A profile that is a link to ~/.claude is that folder, and is not gone through twice.
+  elencate.length = 0
+  f.dip.vero = async (p) => p.replace(`${orca}/claude-profiles/uno/home/projects`, `${HOME}/.claude/projects`)
+  assert.equal(await uso(), 7000)
+  assert.equal(elencate.some((c) => c.includes('claude-profiles/uno')), false)
+  // Orca's list replaced by a link, or by something else: only the other folders.
+  f.dip.vero = async (p) => p
+  unFile = false
+  delete file[inR(`${orca}/claude-profiles/uno/home`)]
+  assert.equal(await uso(), undefined)
+  unFile = true
+  for (viste of ['not json', { a: 1 }, null]) assert.equal(await uso(), undefined)
+})
+
+test('a number needs one session: two running with the same title, or an old one with that title, give none', () => {
+  const s = (id: string, altro = {}) => ({ id, agente: 'claude', titolo: 'Plan', scheda: 'w', quando: NOW, gira: false, token: 1, ...altro })
+  assert.equal(sessioneCerta([s('a', { gira: true }), s('b', { gira: true })], ['w'], ['Plan']), 'ambigua')
+  assert.equal((sessioneCerta([s('a', { gira: true }), s('b')], ['w'], ['Plan']) as any).id, 'a')
+  assert.equal((sessioneCerta([s('a')], ['w'], ['Plan'], NOW + 60_000) as any).id, 'a')
+  assert.equal(sessioneCerta([s('a')], ['w'], ['Plan'], NOW + 10 * 60_000), null)
+  assert.equal(sessioneCerta([], ['w'], ['Plan']), null)
+})
+
+/** The demo with a transcript for the sessions of `demoSessioni`. */
+const conTrascrizioni = (f: Finte) =>
+  trascrizioni(f, { [S(1)]: { testo: conUso('claude-opus-5-5', 640_000), modificato: 1 }, [S(2)]: { testo: conUso('claude-opus-4-6', 90_000), modificato: 1 }, [S(4)]: { testo: [conUso('claude-opus-5-5', 380_000), COMPATTATA].join('\n'), modificato: 1 }, [S(6)]: { testo: conUso('claude-sonnet-5-5', 187_000), modificato: 1 } })
+const tuttiGliAgenti = (q: any): any[] => q.progetti.flatMap((p: any) => p.agenti)
+
+test('show context use is off until turned on: no history, no transcript, no new field in what the panel gets', async () => {
+  const f = finte(), letti = conTrascrizioni(f)
+  let elencate = 0
+  const elenca = f.dip.elenca
+  f.dip.elenca = async (c) => (c.endsWith('/projects') || c.includes('claude-profiles') ? elencate++ : 0, elenca(c))
+  const { host, worker } = await monta(f, {}, { 'agent.listSessions': demoSessioni(NOW) })
+  await worker.request('regia.aggiorna')
+  const q = await avanti(f, worker)
+  assert.equal(host.callsOf('agent.listSessions').length + letti.length + elencate, 0)
+  assert.equal(/"(misura|ctxDa|ctxManca|trascrizioni|home)":/.test(JSON.stringify({ p: q.progetti, s: q.schede, f: q.fonti })), false)
+  const V = await import('../panel/viste.js')
+  assert.equal(V.schede(q).some(([id]: any) => id === 'contesto'), false)
+  // A value that is not a plain yes is a no.
+  await host.bridge.call('storage.set', { key: CHIAVE_AGENTI, value: { contesto: 'yes' } })
+  await avanti(f, worker)
+  assert.equal(host.callsOf('agent.listSessions').length + letti.length, 0)
+})
+
+test('with it on every agent has its number, its tokens or the reason why not, and only numbers reach the panel', async () => {
+  const f = finte(), letti = conTrascrizioni(f)
+  for (const w of f.cli['worktree ps --limit 300'].worktrees) for (const g of w.agents) if (g.orcaSessionId === CHATS.pricing) g.conversationName = 'Pricing page copy'
+  const { host, worker } = await monta(f, { [CHIAVE_AGENTI]: { contesto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
+  await worker.request('regia.aggiorna')
+  const q = await avanti(f, worker), agenti = tuttiGliAgenti(q)
+  assert.equal(q.fonti.trascrizioni, true)
+  // The avatar of a bot has the number of its Home Chat, known from `bot chats`; its other chat has a row of its own.
+  const atlas = agenti.find((a) => a.bot && a.nome === 'Atlas')
+  assert.deepEqual([atlas.contesto, atlas.finestra, atlas.contestoPct, atlas.ctxDa], [640_000, 1_000_000, 64, 'trascrizione'])
+  assert.equal('nonHome' in atlas || 'home' in atlas || 'vecchio' in atlas, false)
+  const altra = atlas.altreChat.find((c: any) => c.contesto === 90_000)
+  assert.deepEqual([altra.finestra, altra.contestoPct, altra.titolo], [null, null, 'Pricing page copy'])
+  assert.deepEqual([agenti.find((a) => a.terminale === 'term_demo_web1').contesto, agenti.find((a) => a.terminale === 'term_demo_sync').ctxManca], [187_000, 'programma'])
+  for (const a of agenti) assert.ok(a.contesto !== null ? a.ctxDa === 'trascrizione' && !a.ctxManca : a.ctxManca, a.nome)
+  // Not the session ids, not the paths of the transcripts.
+  assert.equal(/d3500000-|\.jsonl|\.claude/.test(JSON.stringify({ p: q.progetti, s: q.schede })), false)
+  // Unchanged files are not read again; the history at most twice a minute.
+  const n = letti.length
+  await avanti(f, worker)
+  assert.equal(letti.length, n)
+  assert.equal(host.callsOf('agent.listSessions').length, 1)
+
+  const V = await import('../panel/viste.js'), { contesto, righeContesto } = await import('../panel/contesto.js')
+  const r = righeContesto(q, NOW), html = contesto(q, NOW)
+  assert.equal(r.con[0].a.nome, 'Atlas')
+  assert.deepEqual(r.ignote.map((x: any) => x.a.contesto), [90_000])
+  assert.ok(html.includes('Window unknown') && html.includes('90k') && html.includes('not a Claude Code chat') && html.includes('64%'))
+  for (const [nome, t] of [['contesto', html], ['panoramica', V.panoramica(q, NOW, {})], ['ufficio', V.ufficio(q, NOW, { scelto: 'term_demo_sync' })], ['lista', V.ufficio(q, NOW, { lista: true })]]) assert.equal(/undefined|NaN|null%|\[object/.test(t), false, nome)
+  assert.ok(V.tabellone(q).includes('60-80%') && !V.tabellone(q).includes('context ≥80%'))
+
+  // Turned off again: the next picture has none of it.
+  await host.bridge.call('storage.set', { key: CHIAVE_AGENTI, value: { contesto: false } })
+  const spento = await avanti(f, worker), dopo = await worker.request('regia.quadro')
+  assert.equal(/"(misura|ctxDa|ctxManca|trascrizioni)":/.test(JSON.stringify(dopo ?? spento)), false)
+})
+
+test('with no panel open nothing is read, and the last numbers stay', async () => {
+  const f = finte(), file: any = { [S(1)]: { testo: conUso('claude-opus-5-5', 640_000), modificato: 1 } }, letti = trascrizioni(f, file)
+  const { host, worker } = await monta(f, { [CHIAVE_AGENTI]: { contesto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
+  await worker.request('regia.aggiorna')
+  const storie = host.callsOf('agent.listSessions').length, n = letti.length
+  assert.deepEqual([storie, n], [1, 1])
+  file[S(1)] = { testo: conUso('claude-opus-5-5', 700_000), modificato: 2 }
+  for (let i = 0; i < 3; i++) {
+    f.ora.adesso += 61_000
+    f.timer.at(-1)?.fn()
+    for (let k = 0; k < 40; k++) await new Promise((r) => setImmediate(r))
+  }
+  assert.deepEqual([host.callsOf('agent.listSessions').length, letti.length], [storie, n])
+  // The panel comes back: first what was known, then the new number.
+  const di = (q: any) => tuttiGliAgenti(q).find((a) => a.bot && a.nome === 'Atlas').contesto
+  assert.equal(di(await worker.request('regia.quadro')), 640_000)
+  await avanti(f, worker)
+  assert.equal(di(await worker.request('regia.quadro')), 700_000)
+})
+
+test('when Orca\'s history does not answer, every Claude Code chat says so and none gets a number', async () => {
+  const f = finte(), letti = conTrascrizioni(f)
+  const { worker } = await monta(f, { [CHIAVE_AGENTI]: { contesto: true } }, { 'agent.listSessions': () => { throw new Error('permission_denied') } })
+  const q = await worker.request('regia.aggiorna')
+  assert.ok(tuttiGliAgenti(q).every((a) => a.contesto === null && a.ctxManca))
+  assert.equal(tuttiGliAgenti(q).find((a) => a.terminale === 'term_demo_web1').ctxManca, 'cronologia')
+  assert.deepEqual(letti, [])
+})
+
+test('a state file wins for the agents it covers; the transcript fills only the others, and is not marked as not updated', () => {
+  const cartella = '/work/api', agente = (address: string, titolo: string, misura: any) => ({ g: { agentType: 'claude', state: 'working', conversationName: titolo, address }, misura })
+  const tre = [agente('t1', 'One', { contesto: 111_000, finestra: 1_000_000 }), agente('t2', 'Two', { contesto: 222_000, finestra: 1_000_000 }), agente('t3', 'Three', { contesto: 333_000, finestra: null })]
+  const parte = normaCli({ bots: [], perBot: {}, schede: [{ worktreeId: 'w', repo: 'api', displayName: 'main', path: cartella, workspaceKind: 'git', agents: tre.map((x) => x.g) }], automazioni: [], posta: [] }, HOME)
+  const conMisure = (si: boolean) => ({ parte: { ...parte, schede: parte.schede.map((s) => ({ ...s, agenti: s.agenti.map((g, i) => (si ? { ...g, misura: tre[i].misura } : g)) })) }, quando: NOW, errore: null })
+  const a = (nome: string, altro: any) => ({ nome, tipo: 'interattiva', stato: 'al lavoro', cartella, ...altro })
+  const stato = { aggiornato: new Date(NOW - 5000).toISOString(), progetti: [{ nome: 'api', schede: ['main'], agenti: [a('One', { terminaleOrca: 't1', contesto: 500_000, finestra: 1_000_000 }), a('Two', { terminaleOrca: 't2' }), a('Three', {}), a('Outside Orca', {})] }] }
+  const quadro = (adesso: number, si = true) => componi({ adesso, cli: conMisure(si), trascrizioni: si, motore: { parte: normaMotore(stato, [], HOME), errore: null }, api: { workspaces: null }, botInArrivo: [], casa: HOME })
+  const di = (q: any) => Object.fromEntries(tuttiGliAgenti(q).map((x) => [x.nome, [x.contesto, x.ctxDa ?? x.ctxManca]]))
+  const attesi = { One: [500_000, undefined], Two: [222_000, 'trascrizione'], Three: [333_000, 'trascrizione'], 'Outside Orca': [null, 'sessione'] }
+  assert.deepEqual(di(quadro(NOW)), attesi)
+  // The same with the file stopped: its own numbers are marked, the others are not.
+  const fermo = quadro(NOW + 10 * 60_000)
+  assert.deepEqual(di(fermo).One, attesi.One)
+  assert.deepEqual(di(fermo).Two, attesi.Two)
+  assert.ok(tuttiGliAgenti(fermo).find((x) => x.nome === 'One').vecchio)
+  // With the preference off the picture is the one of the state file alone.
+  assert.deepEqual(di(quadro(NOW, false)), { One: [500_000, undefined], Two: [null, undefined], Three: [null, undefined], 'Outside Orca': [null, undefined] })
+})
+
+test('the agents section of the prefs: one box, empty at first, saved under its own key', async () => {
+  const { sezioneAgenti, CHIAVE_AGENTI: chiave, ctxDi } = await import('../panel/contesto.js')
+  const salvati: any[] = []
+  const { sezione } = await sezioneAgenti({ storage: { get: async () => ({ contesto: 1 }), set: async (k: string, v: any) => void salvati.push([k, v]) }, cambiate: () => {} })
+  assert.equal(chiave, CHIAVE_AGENTI)
+  assert.equal(/ checked/.test(sezione.disegna()), false)
+  assert.equal(sezione.cambia({ dataset: { pref: 'agenti-contesto' }, checked: true }), true)
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(salvati, [[CHIAVE_AGENTI, { contesto: true }]])
+  assert.equal(ctxDi({ contesto: 5, finestra: 10, vecchio: 1, ctxDa: 'trascrizione' }).vecchio, false)
+  assert.equal(ctxDi({ contesto: 5, finestra: 10, vecchio: 1 }).vecchio, true)
 })
 
 // ---------- closing the terminal of an agent ----------

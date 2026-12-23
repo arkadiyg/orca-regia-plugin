@@ -1,6 +1,6 @@
 // Il tasto «[ prefs ]» della barra e il suo riquadro: le preferenze di chi guarda, fatte di sezioni indipendenti.
 // Il riquadro non sa cosa c'è dentro: ogni sezione porta il suo HTML e gestisce i suoi input. Oggi ci sono «platform
-// and model» (models.js) e «colors» (colors.js), montate in regia.js;
+// and model» (models.js), «colors» (colors.js), «chats view» (chat.js) e «agents» (contesto.js), montate in regia.js;
 // un'altra si aggiunge passando un oggetto in più a `montaPrefs`. Una sezione che disegna '' non compare.
 //
 // Una sezione è un oggetto:
@@ -109,4 +109,53 @@ export function montaPrefs({ tasto, riquadro, sezioni }) {
       ridisegna()
     }
   }
+}
+
+/**
+ * Una sezione fatta di caselle, spente finché non si accendono, salvate insieme sotto `chiave`. `da`: quello che c'è nello
+ * storage, un sì o un no per campo; `voci`: le parole di ogni casella; `note`: le righe sotto. Legge la preferenza, la salva
+ * quando cambia e, a cose salvate, chiama `cambiate`: chi legge lo storage è il worker, e prima non lo sa. `cambiate(true)`:
+ * la scelta è cambiata altrove. Lo storage che non risponde non rompe niente.
+ */
+export async function sezioneSpunte({ storage, cambiate, id, chiave, da, titolo, voci, note }) {
+  const leggi = async () => {
+    try {
+      return da(await storage?.get(chiave))
+    } catch {
+      return da(null)
+    }
+  }
+  const salva = async () => {
+    try {
+      await storage?.set(chiave, campi)
+    } catch {
+      // Non si salva: il worker non lo sa, e resta tutto com'era.
+    }
+    cambiate()
+  }
+  let campi = await leggi()
+  const sezione = {
+    id,
+    disegna: () => `<fieldset class="pref"><legend class="pref-t">${e(titolo())}</legend>${Object.entries(voci()).map(([campo, testo]) => `<label class="pref-r"><input type="checkbox"${campi[campo] ? ' checked' : ''} data-pref="${id}-${campo}"><span>${e(testo)}</span></label>`).join('')}</fieldset>${note().map((t) => `<p class="pref-n muto">${e(t)}</p>`).join('')}`,
+    cambia: (el) => {
+      const campo = Object.keys(voci()).find((c) => el.dataset.pref === `${id}-${c}`)
+      if (!campo) return false
+      campi = { ...campi, [campo]: el.checked }
+      void salva()
+      return true
+    }
+  }
+  try {
+    storage?.onDidChange?.((cambio) => {
+      if (cambio && typeof cambio.key === 'string' && cambio.key !== chiave) return
+      void leggi().then((nuovi) => {
+        if (Object.keys(nuovi).every((k) => nuovi[k] === campi[k])) return
+        campi = nuovi
+        cambiate(true)
+      })
+    })
+  } catch {
+    // Un Orca senza questo evento: la scelta fatta altrove arriva alla prossima apertura.
+  }
+  return { sezione }
 }

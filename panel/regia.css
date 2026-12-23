@@ -1111,7 +1111,7 @@ button.fin:hover { background: var(--pan2); }
 .fin .pfp { --lato: 18px; }
 .fin-n { color: var(--testo); font-weight: 600; }
 .fin-p { text-align: right; color: var(--k); font-weight: 700; }
-.fin.k-ok .fin-p { color: var(--testo); font-weight: 600; }
+.fin.k-ok .fin-p, .fin.ignota .fin-p { color: var(--testo); font-weight: 600; }
 .fin-s { font-size: 10.5px; }
 .fin.in-ciclo .fin-s { color: var(--testo2); }
 .fin.vecchio .barra-f, .fin.vecchio .fin-p { opacity: 0.55; }

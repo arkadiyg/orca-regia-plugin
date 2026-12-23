@@ -1,10 +1,13 @@
 // I tre campi in più delle righe della vista «Chats», spenti finché non si accendono nel riquadro «[ prefs ]»: il modello
 // su cui gira una chat, i token che ha usato, e l'anteprima del testo (che viene dalla CLI, in src/chat.ts). Qui: la preferenza, l'abbinamento con la cronologia delle sessioni di Orca
-// (`agent.listSessions` dell'API dei plugin), e il modello che nomina la trascrizione di Claude Code.
+// (`agent.listSessions` dell'API dei plugin), e quello che si prende dal fondo della trascrizione di Claude Code: il modello e,
+// se è acceso «show context use», quanti token c'erano nel contesto dell'ultima risposta. Mai il testo.
 //
 // L'abbinamento per scheda e titolo, e il modello preso dal fondo della trascrizione, vengono da Mission Control 0.2.0 di
 // Junior Sartori (licenza MIT, in NOTICE.md).
-import { stessoPercorso, type Dipendenze } from './fonti'
+import { datiOrca, stessoPercorso, type Dipendenze } from './fonti'
+import { ms } from './norma'
+import type { Misura, SenzaMisura } from './protocol'
 
 /** La chiave della preferenza nello storage: la scrive il pannello (panel/chat.js), il worker la legge soltanto. */
 export const CHIAVE_CAMPI = 'chat.campi'
@@ -41,75 +44,207 @@ export function sessioneDi(sessioni: Sessione[], schede: string[], titoli: unkno
   return migliore
 }
 
+/** Una sessione che non gira in un terminale, ferma da più di così quando l'agente ha cambiato stato, è una di prima con lo stesso titolo. */
+const SESSIONE_DI_PRIMA_MS = 2 * 60_000
+/**
+ * Come `sessioneDi`, ma per un numero che va detto di quell'agente e di nessun altro. Se più d'una sessione con quel titolo
+ * gira nella stessa scheda non si sa quale sia: `ambigua`. Una che non gira vale solo se è stata scritta anche dopo che
+ * l'agente è entrato nel suo stato (`da`): se no è una chat vecchia, e quella nuova non è ancora nella cronologia.
+ */
+export function sessioneCerta(sessioni: Sessione[], schede: string[], titoli: unknown[], da: number | null = null): Sessione | 'ambigua' | null {
+  const s = sessioneDi(sessioni, schede, titoli)
+  if (s?.gira) return sessioneDi(sessioni.filter((x) => x !== s && x.gira), schede, titoli) ? 'ambigua' : s
+  return s && da !== null && da - s.quando > SESSIONE_DI_PRIMA_MS ? null : s
+}
+
+/**
+ * Di quale sessione è ogni agente di `worktree ps`, o perché non si sa. `righe`: la cronologia (null: non risponde).
+ * `idDi`: gli id con cui Orca può chiamare una scheda. `chat`: le chat dei bot, per id. Due agenti sulla stessa sessione non
+ * si distinguono: nessuno dei due la prende.
+ */
+export function abbina(schede: any[], righe: Sessione[] | null, idDi: (scheda: any) => string[], chat: Map<string, { titolo: unknown; home: boolean }>): Map<any, { sessione: string } | { manca: SenzaMisura }> {
+  const esiti = new Map<any, { sessione: string } | { manca: SenzaMisura }>(), presa = new Map<string, any>()
+  for (const w of schede) {
+    for (const g of w?.agents ?? []) {
+      const sua = chat.get(String(g?.orcaSessionId ?? ''))
+      const s = w._server ? 'server' : String(g?.agentType ?? '').toLowerCase() !== 'claude' ? 'programma' : !righe ? 'cronologia' : (sessioneCerta(righe, idDi(w), sua ? [sua.titolo, sua.home ? 'Home' : ''] : [g.conversationName, g.taskTitle], ms(g.stateStartedAt)) ?? 'sessione')
+      if (typeof s === 'string' || s.agente !== 'claude') {
+        esiti.set(g, { manca: typeof s === 'string' ? s : 'sessione' })
+        continue
+      }
+      const altro = presa.get(s.id)
+      if (altro) esiti.set(altro, { manca: 'ambigua' })
+      else presa.set(s.id, g)
+      esiti.set(g, altro ? { manca: 'ambigua' } : { sessione: s.id })
+    }
+  }
+  return esiti
+}
+
 /** Le trascrizioni di Claude Code: una cartella per progetto, un file `<sessione>.jsonl` per sessione. */
 export const TRASCRIZIONI = '.claude/projects'
 /** Di una trascrizione si legge solo il fondo. */
 export const FONDO_BYTE = 256 * 1024
-/** Dopo quanto si ricerca una trascrizione che non c'era. */
+/** Dopo quanto si ricerca una trascrizione che non c'era, e si rilegge l'elenco delle radici. */
 const RICERCA_MS = 60_000
 const ID_SESSIONE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ID_MODELLO = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]+-]{0,79}$/
 
+// ---------- il contesto in uso ----------
+
+/** La chiave della preferenza «show context use» nello storage: la scrive il pannello (panel/contesto.js), il worker la legge soltanto. */
+export const CHIAVE_AGENTI = 'agenti.campi'
+export type CampiAgenti = { contesto: boolean }
+export const campiAgentiDa = (x: any): CampiAgenti => ({ contesto: x?.contesto === true })
+
+/** Quanto contesto usava l'ultima risposta, e con che modello. `compattata`: dopo non c'è ancora una risposta. `nessuna`: non ce n'è. `lontana`: è più su del fondo che si legge. */
+export type Uso = { token: number; modello: string } | 'compattata' | 'nessuna' | 'lontana'
+
 /**
- * L'ultimo modello con cui Claude ha risposto, dal fondo di una trascrizione: il campo `message.model` dell'ultima riga di
- * una risposta della chat (non di un sotto-agente). Una riga tagliata o che non si legge si salta. Vuoto: non lo dice.
+ * La finestra dei modelli che Claude Code fa girare sempre con la stessa, per nome esatto. Un milione: «Extended context» in
+ * code.claude.com/docs/en/model-config (i Fable, Sonnet 5 e successivi, Haiku 5.5, Opus 4.7 e successivi, senza suffisso
+ * `[1m]`). Duecentomila: «All models» in platform.claude.com/docs/en/models/overview. Opus 4.6 e Sonnet 4.6 non ci sono:
+ * hanno l'una o l'altra, e la trascrizione non dice quale. Un modello che non è qui ha una finestra che non si sa.
  */
-export function ultimoModello(testo: string): string {
+const FINESTRE: Record<string, number> = {
+  ...Object.fromEntries(['fable-5', 'fable-5-1', 'fable-5-2', 'opus-4-7', 'opus-4-8', 'opus-5', 'opus-5-5', 'opus-5-6', 'sonnet-5', 'sonnet-5-5', 'sonnet-5-6', 'haiku-5-5'].map((m) => [m, 1_000_000])),
+  ...Object.fromEntries(['opus-4', 'opus-4-1', 'opus-4-5', 'sonnet-4', 'sonnet-4-5', 'haiku-4-5'].map((m) => [m, 200_000]))
+}
+/** La finestra di un modello: `[1m]` in fondo al nome lo dice, se no la tabella. Null: non si sa, anche quando i token non ci starebbero. */
+export function finestraDi(modello: string, token = 0): number | null {
+  const m = /^claude-([a-z]+-\d{1,2}(?:-\d{1,2})?)(?:-\d{8})?(\[1m\])?$/i.exec(modello)
+  const finestra = m ? (m[2] ? 1_000_000 : Object.hasOwn(FINESTRE, m[1].toLowerCase()) ? FINESTRE[m[1].toLowerCase()] : null) : null
+  return finestra !== null && token <= finestra ? finestra : null
+}
+
+/** I token nel contesto di una risposta: quelli in ingresso, più quelli scritti e letti dalla cache. L'uscita non conta, come in Claude Code. */
+function usoDi(usage: any, modello: string): Uso {
+  const parti = [usage?.input_tokens, usage?.cache_creation_input_tokens ?? 0, usage?.cache_read_input_tokens ?? 0]
+  if (!parti.every((n) => Number.isSafeInteger(n) && n >= 0)) return 'nessuna'
+  const token = parti.reduce((a, b) => a + b, 0)
+  return token > 0 ? { token, modello } : 'nessuna'
+}
+
+/**
+ * Cosa dice il fondo di una trascrizione, dall'ultima riga in su: il modello dell'ultima risposta della chat, e il suo uso
+ * del contesto. Non contano i sotto-agenti (`isSidechain`), né le risposte finte e gli errori (`<synthetic>`). Se prima di
+ * una risposta si trova una compattazione, il numero di prima non vale più. `uso` null: qui non c'è né l'una né l'altra. Una
+ * riga tagliata o che non si legge si salta.
+ */
+export function dalFondo(testo: string): { modello: string; uso: Uso | null } {
   const righe = testo.split('\n')
-  for (let i = righe.length - 1; i >= 0; i--) {
-    if (!righe[i].includes('"model"')) continue
+  let modello = '', uso: Uso | null = null
+  for (let i = righe.length - 1; i >= 0 && !(modello && uso); i--) {
+    if (!/"model"|"compact_boundary"|"isCompactSummary"/.test(righe[i])) continue
+    let r: any
     try {
-      const r = JSON.parse(righe[i])
-      const m = r?.type === 'assistant' && r.isSidechain !== true ? r.message?.model : ''
-      if (typeof m === 'string' && ID_MODELLO.test(m)) return m
+      r = JSON.parse(righe[i])
     } catch {
       // La prima riga del fondo è quasi sempre tagliata.
+      continue
     }
+    if (!r || typeof r !== 'object' || r.isSidechain === true) continue
+    if ((r.type === 'system' && r.subtype === 'compact_boundary') || (r.type === 'user' && r.isCompactSummary === true)) {
+      uso ??= 'compattata'
+      continue
+    }
+    const m = r.type === 'assistant' && r.isApiErrorMessage !== true ? r.message?.model : ''
+    if (typeof m !== 'string' || !ID_MODELLO.test(m)) continue
+    modello ||= m
+    uso ??= usoDi(r.message.usage, m)
   }
-  return ''
+  return { modello, uso }
 }
+
+/** Quello che va al pannello del contesto di una sessione: due numeri, o il perché mancano. */
+export const misuraDa = (uso: Uso): Misura => (typeof uso === 'string' ? { manca: uso } : { contesto: uso.token, finestra: finestraDi(uso.modello, uso.token) })
+
+// ---------- la lettura ----------
 
 /** Per sessione: dov'è la trascrizione (vuoto: non c'è), quando la si è cercata, com'era l'ultima volta e cosa diceva. */
-export type MemoriaModelli = Map<string, { percorso: string; cercata: number; modificato: number; modello: string }>
+export type Trascrizione = { radice: string; percorso: string; cercata: number; modificato: number; byte: number; modello: string; uso: Uso }
+export type MemoriaTrascrizioni = { sessioni: Map<string, Trascrizione>; radici: { quando: number; elenco: string[] } | null }
+export const memoriaTrascrizioni = (): MemoriaTrascrizioni => ({ sessioni: new Map(), radici: null })
 
+/** Quante cartelle di Claude Code si guardano al massimo, e quanto può essere grande l'elenco che ne tiene Orca. */
+const MASSIMO_RADICI = 20
+const MASSIMO_ELENCO = 64 * 1024
 /**
- * Quando è cambiata una trascrizione. Lancia se il file, o la cartella del suo progetto, è un collegamento simbolico: si
- * leggono solo file che stanno davvero lì. La radice invece può esserlo: c'è chi tiene `~/.claude` altrove.
+ * Le cartelle `projects` in cui Claude Code può scrivere qui: `~/.claude`, i profili degli account di Orca, e le cartelle di
+ * configurazione che Orca ha visto usare (`CLAUDE_CONFIG_DIR`), dall'elenco che tiene nella cartella dei suoi dati. Solo dentro
+ * la casa di chi usa il computer, e ognuna una volta sola: più d'una può essere un collegamento alla stessa.
  */
-async function modificata(dip: Dipendenze, percorso: string): Promise<number> {
-  const radice = `${dip.casa}/${TRASCRIZIONI}`
-  const { file, modificato } = await dip.stato(percorso)
-  if (!file || !stessoPercorso(await dip.vero(percorso), (await dip.vero(radice)) + percorso.slice(radice.length))) throw new Error('not a regular file')
-  return modificato
+async function radiciDi(dip: Dipendenze, mem: MemoriaTrascrizioni): Promise<string[]> {
+  if (mem.radici && dip.adesso() - mem.radici.quando < RICERCA_MS) return mem.radici.elenco
+  const orca = datiOrca(dip.casa, dip.posto), elencoDiOrca = `${orca}/claude-observed-config-dirs.json`
+  const profili = (await dip.elenca(`${orca}/claude-profiles`).catch(() => [])).filter((n) => /^[\w-]{1,80}$/.test(n)).map((n) => `${orca}/claude-profiles/${n}/home`)
+  let viste: string[] = []
+  try {
+    const scritte = (await dip.stato(elencoDiOrca)).file ? JSON.parse(new TextDecoder().decode(await dip.leggiByte(elencoDiOrca, MASSIMO_ELENCO))) : []
+    const inCasa = (x: unknown): x is string => typeof x === 'string' && x.length <= 1000 && /^[\\/]/.test(x.slice(dip.casa.length)) && x.startsWith(dip.casa) && !x.split(/[\\/]/).includes('..')
+    viste = Array.isArray(scritte) ? scritte.filter(inCasa) : []
+  } catch {
+    // Orca non lo tiene, o lo tiene in un altro modo: restano le altre.
+  }
+  const elenco = [`${dip.casa}/${TRASCRIZIONI}`], vere = new Set([await dip.vero(elenco[0]).catch(() => elenco[0])])
+  for (const cartella of [...profili.slice(0, MASSIMO_RADICI), ...viste.slice(0, MASSIMO_RADICI)]) {
+    const radice = `${cartella.replace(/[\\/]+$/, '')}/projects`
+    const vera = await dip.vero(radice).catch(() => null)
+    if (vera === null || vere.has(vera)) continue
+    vere.add(vera)
+    elenco.push(radice)
+  }
+  mem.radici = { quando: dip.adesso(), elenco }
+  return elenco
 }
 
-/** Il modello di una sessione di Claude Code. Un file che non è cambiato non si rilegge. Non lancia mai errori: vuoto se non si sa. */
-export async function leggiModello(dip: Dipendenze, mem: MemoriaModelli, sessione: string): Promise<string> {
-  if (!ID_SESSIONE.test(sessione)) return ''
-  let sua = mem.get(sessione)
+/**
+ * Com'è adesso una trascrizione. Lancia se il file, o la cartella del suo progetto, è un collegamento simbolico: si
+ * leggono solo file che stanno davvero lì. La radice invece può esserlo: c'è chi tiene `~/.claude` altrove.
+ */
+async function comE(dip: Dipendenze, radice: string, percorso: string): Promise<{ modificato: number; byte: number }> {
+  const { file, modificato, byte } = await dip.stato(percorso)
+  if (!file || !stessoPercorso(await dip.vero(percorso), (await dip.vero(radice)) + percorso.slice(radice.length))) throw new Error('not a regular file')
+  return { modificato, byte }
+}
+
+/** Quello che dice la trascrizione di una sessione di Claude Code. Un file che non è cambiato non si rilegge. Non lancia mai errori: null se non c'è o non si può leggere. */
+export async function leggiTrascrizione(dip: Dipendenze, mem: MemoriaTrascrizioni, sessione: string): Promise<Trascrizione | null> {
+  if (!ID_SESSIONE.test(sessione)) return null
+  let sua = mem.sessioni.get(sessione)
   if (!sua?.percorso) {
-    if (sua && dip.adesso() - sua.cercata < RICERCA_MS) return ''
-    sua = { percorso: '', cercata: dip.adesso(), modificato: 0, modello: '' }
-    mem.set(sessione, sua)
-    const radice = `${dip.casa}/${TRASCRIZIONI}`
-    for (const cartella of await dip.elenca(radice).catch(() => [])) {
-      const percorso = `${radice}/${cartella}/${sessione}.jsonl`
-      if ((await modificata(dip, percorso).catch(() => null)) === null) continue
-      sua.percorso = percorso
-      break
+    if (sua && dip.adesso() - sua.cercata < RICERCA_MS) return null
+    sua = { radice: '', percorso: '', cercata: dip.adesso(), modificato: 0, byte: 0, modello: '', uso: 'nessuna' }
+    mem.sessioni.set(sessione, sua)
+    // La stessa sessione in due radici: vale quella scritta per ultima.
+    let ultima = -Infinity
+    for (const radice of await radiciDi(dip, mem)) {
+      for (const cartella of await dip.elenca(radice).catch(() => [])) {
+        const percorso = `${radice}/${cartella}/${sessione}.jsonl`
+        const c = await comE(dip, radice, percorso).catch(() => null)
+        if (!c || c.modificato <= ultima) continue
+        ultima = c.modificato
+        sua.radice = radice
+        sua.percorso = percorso
+      }
     }
-    if (!sua.percorso) return ''
+    if (!sua.percorso) return null
   }
   try {
-    const modificato = await modificata(dip, sua.percorso)
-    if (modificato !== sua.modificato) {
-      // Un turno lungo può riempire il fondo di soli risultati: allora vale il modello di prima.
-      sua.modello = ultimoModello(await dip.leggiFondo(sua.percorso, FONDO_BYTE)) || sua.modello
+    const { modificato, byte } = await comE(dip, sua.radice, sua.percorso)
+    if (modificato !== sua.modificato || byte !== sua.byte) {
+      const letto = dalFondo(await dip.leggiFondo(sua.percorso, FONDO_BYTE))
+      // Un turno lungo può riempire il fondo di soli risultati. Il modello di prima vale ancora; il contesto solo se tra una
+      // lettura e l'altra non è rimasto un pezzo non letto, dove può esserci stata una compattazione.
+      const diSeguito = sua.byte > 0 && byte >= sua.byte && byte - sua.byte <= FONDO_BYTE / 2
+      sua.uso = letto.uso ?? (diSeguito ? sua.uso : byte <= FONDO_BYTE ? 'nessuna' : 'lontana')
+      sua.modello = letto.modello || sua.modello
       sua.modificato = modificato
+      sua.byte = byte
     }
   } catch {
-    mem.delete(sessione)
-    return ''
+    mem.sessioni.delete(sessione)
+    return null
   }
-  return sua.modello
+  return sua
 }

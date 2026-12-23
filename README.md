@@ -18,7 +18,7 @@ The pictures on this page are mock-ups: the panel itself, on invented bots and p
 | **Flows** | The same diagram, and the recent messages between bots, coordinators and workers: subject and first line. |
 | **Office** | A map seen from above: one room per project, one avatar per bot and agent. A bot is one avatar however many chats it has, showing its most active one; the workers it started are agents of their own. Who is working sits at a desk, who waits on you has a question mark, who does both types with a question mark, the others rest on the couch. A click on an avatar opens its card, with the button for its chat or terminal. The list of before is one click away ("list"). |
 | **Hierarchy** | The teams your bots form, proposed from what the panel already reads and correctable by hand, and a builder for who reports to whom: levels you can drag, a level for each bot, and who may write to whom. “Apply to bots” sends each bot its rule, after a preview and your confirmation. Below, what is outside the rules right now. See "Teams and hierarchy". |
-| **Context** | Only with a state file that carries it (see "The optional state file"): bots and agents together, fullest context window first, with marks at 60% and 80%. Those the file has no number for are listed at the bottom with a dash. |
+| **Context** | Only with "show context use" on in **[ prefs ]** (see "Context use"), or with a state file that carries it (see "The optional state file"): bots and agents together, fullest context window first, with marks at 60% and 80%. Those with no number are listed at the bottom with a dash and the reason. |
 
 Above every view, a scoreboard counts the agents working now, then by provider (only providers with someone at work), and those waiting on you or failing. Hovering or pressing a number lists exactly those agents, and from there one click goes to the agent or to the Office already filtered. Providers are shown by the mark of the CLI the agent runs where the vendor's rules allow it (the `>_` of Codex, the mark of Grok CLI), and by a plain shape with the provider's name written next to it otherwise (Claude, Gemini). The name of the CLI is in the tooltip, and on top of an agent's card in the Office when its CLI has no mark of its own ("Claude Code", "Gemini CLI", "OpenCode"); when it is not known, or a provider's agents run more than one, the provider's name stays. See "CLI marks" below.
 
@@ -54,6 +54,18 @@ With a server picked, the plugin runs the same read commands against it (`--envi
 - A command to a server crosses the network, so those run up to six at a time; commands to this computer still run one after another. With a slow connection and many bots on the server a round can take long enough for "Not updating" to show for a moment.
 - Not shown for a server's bots: their pictures, which are files on the server.
 
+## Context use
+
+**Show context use**, in the **agents** section of **[ prefs ]**, shows how full each Claude Code chat's context window is, with no state file. It is off at first; while it is off nothing more is read or sent to the panel. While it is on, the rings, the scoreboard, the cards and the **Context** view work as described in "The optional state file".
+
+- **The tokens** are those of the last reply in the chat's own transcript: input, cache written and cache read, as Claude Code counts them. Replies of sub-agents and error messages do not count. After a compaction there is no number until the next reply.
+- **The window** is the one Anthropic's documentation gives for that exact model: 1M for the Fable models, Sonnet 5 and later, Haiku 5.5, and Opus 4.7 and later ([model configuration](https://code.claude.com/docs/en/model-config)), 200K for the older ones with a single window ([models overview](https://platform.claude.com/docs/en/models/overview)), 1M for a name that ends in `[1m]`. Opus 4.6 and Sonnet 4.6 can have either, and the transcript does not say which: for those, and for any model not listed, the panel shows the tokens and "window unknown", with no percentage.
+- **Which chat a transcript belongs to** is worked out from Orca's session history, by workspace and title. When two running sessions match, or none does, there is no number.
+- **No number, and why.** Agents of other CLIs, agents on a paired server, chats with no match, no transcript or no reply yet show a dash with the reason.
+- **With a state file too, the file wins** for every agent it gives a context for. The transcripts fill in only the others.
+
+It reads while a panel is open, at most the end of each transcript that changed, and asks Orca for the session history at most every 30 seconds.
+
 ## Platform and model
 
 Agents, bots, their workers and the Queue's items carry a small label with what they run on, such as "Claude · Opus 5.5"; the exact id and the effort are in the tooltip. The **platform and model** section of the **[ prefs ]** box, in the top bar, turns the labels off or makes them long ("Claude Code · claude-opus-5-5 · effort xhigh"). The model comes from the optional state file, or from Orca for orchestration workers. When neither says, the label shows the platform alone: nothing is guessed.
@@ -81,9 +93,9 @@ It asks Orca for seven capabilities:
 | `agent:read` | hearing when an agent's status changes. The CLI is read on the plugin's own timer, so an event does not start a read of its own |
 | `workspace:write` | the click: show a workspace, focus a terminal, show the right sidebar. Nothing else is written |
 | `notifications:show` | the desktop notification; a setting turns it off |
-| `storage:own` | remembering which waits you were already told about, which lanes you collapsed, which bot receives your choices, which paired servers you read, the colour template and how platform and model show, which optional fields the Chats view shows, which choices were already sent, the teams you corrected by hand and which bots were seen writing to each other, the hierarchy, and which bot was already sent which rule |
+| `storage:own` | remembering which waits you were already told about, which lanes you collapsed, which bot receives your choices, which paired servers you read, the colour template and how platform and model show, which optional fields the Chats view shows, whether context use shows, which choices were already sent, the teams you corrected by hand and which bots were seen writing to each other, the hierarchy, and which bot was already sent which rule |
 | `settings:own` | reading the settings below |
-| `history:read` | the model and the tokens on the rows of the Chats view, both off at first: while the view is open and one of them is on, the list of the 200 most recent agent sessions of this computer (`agent.listSessions`: title, workspace, tokens, never the conversation) |
+| `history:read` | the model and the tokens on the rows of the Chats view, and context use, all off at first: while the view (for context use, a panel) is open and one of them is on, the list of the 200 most recent agent sessions of this computer (`agent.listSessions`: title, workspace, tokens, never the conversation) |
 
 ### What it reads
 
@@ -92,7 +104,7 @@ It asks Orca for seven capabilities:
 - **Orca's own mascot pictures**, from the Orca app on your machine, for bots that use one. The plugin does not ship them.
 - **Orca's own list of the bots on your paired servers, only when `bot list` shows a bot that lives on one.** The CLI lists those bots without their picture, and the bot's folder is on the server. The Orca app on this computer keeps the list for its sidebar in its local storage (`Local Storage/leveldb` in Orca's data folder, entries named `orca.bots.pairedHostList…`). The plugin reads those files as bytes (only `NNNNNN.log` and `NNNNNN.ldb`, up to 8 MB each), keeps the entries with that name, and takes each bot's id, name and avatar from them. Nothing else in that storage is decoded or kept. With no bot on a paired server, the folder is never opened.
 - **`~/orca/sandbox/`, only if that folder exists**: the status files in `attive/` (only `*.json`, up to 64 kB each, links refused) and, when you open a finished run, its log in `registri/` (only a `.log` file named by that run's status file, up to 512 kB). See "The audit sandbox". If the folder is not there, nothing in it is read or watched.
-- **The end of Claude Code's own transcripts, only with "show the model of each chat" on in [ prefs ] and the Chats view open** (`~/.claude/projects/*/<session>.jsonl`, the last 256 kB, links refused for the file and its project folder, only the sessions that match a chat on screen, and only when the file changed). Those files hold the conversation; the plugin keeps the model id of the last reply and drops the rest.
+- **The end of Claude Code's own transcripts, only with "show the model of each chat" on in [ prefs ] and the Chats view open, or with "show context use" on and a panel open** (`<root>/*/<session>.jsonl`, the last 256 kB, links refused for the file and its project folder, only the sessions that match a chat or an agent on screen, and only when the file changed). Those files hold the conversation; the plugin keeps the model id and the token counts of the last reply and drops the rest. The roots are the `projects` folders of `~/.claude`, of Orca's own Claude profiles (`claude-profiles/<id>/home` in Orca's data folder), and of the configuration folders Orca has seen in use, which it lists in `claude-observed-config-dirs.json` in the same data folder (read up to 64 kB). Only folders inside your home, 20 of each kind at most; the disk is not searched.
 - **Nothing else.** In particular, no file of your projects.
 
 Messages between agents are read whole by the worker and cut to subject and first line before anything is shown or stored. Tool input and terminal previews are dropped.
@@ -220,7 +232,7 @@ A run that ends stays in the Office for a quarter of an hour, so its log can sti
 
 ### The optional state file
 
-Orca's CLI and plugin API tell the plugin which agents exist and what state they are in. For orchestration workers, `orchestration worker-list` also gives the agent and its model, and `orchestration worker-show` the effort it was started with (a dispatch that reuses a worker already running in the same terminal launches nothing, so it shows the effort of the dispatch that started that worker, with the same agent and model); for every other agent they do not tell which model it runs, nor how full its context window is or which files it touches. If you have a tool that writes that to a JSON file, give its path here and the Office gains model, effort, context and cache for each agent, and a fifth view, **Overlaps**, shows when two agents touch the same files.
+Orca's CLI and plugin API tell the plugin which agents exist and what state they are in. For orchestration workers, `orchestration worker-list` also gives the agent and its model, and `orchestration worker-show` the effort it was started with (a dispatch that reuses a worker already running in the same terminal launches nothing, so it shows the effort of the dispatch that started that worker, with the same agent and model); for every other agent they do not tell which model it runs, nor how full its context window is (for Claude Code chats, "Context use" above can work it out) or which files it touches. If you have a tool that writes that to a JSON file, give its path here and the Office gains model, effort, context and cache for each agent, and a fifth view, **Overlaps**, shows when two agents touch the same files.
 
 If the file also carries the context window (`contesto` and `finestra` below) of at least one agent, the panel shows it wherever that agent is:
 
@@ -230,7 +242,7 @@ If the file also carries the context window (`contesto` and `finestra` below) of
 
 ![The Context view: bots and agents, fullest context window first, with marks at 60% and 80%](assets/context-dark.webp)
 
-An agent without both numbers has no ring and no percentage: nothing is estimated. Without a state file, or with one that carries no context, none of this appears, and nothing else is read to find out.
+An agent without both numbers has no ring and no percentage: nothing is estimated. Without a state file, or with one that carries no context, none of this appears and nothing else is read to find out, unless you turn on "show context use" (see "Context use").
 
 A bot can have several chats, and its picture shows the most active one. Its ring and number are meant to be those of its **Home chat**: the one session in its folder whose `nome` is `Home`, as Orca titles that chat (Claude Code adds two words when the name is taken, `Home-quiet-river`). The bot's other sessions that carry both numbers get a row of their own, named after them and marked "other chat of …", in Context and in the two lists of the scoreboard. The bot has no number when no session is its Home, or when two are.
 
@@ -238,7 +250,7 @@ An earlier Home whose process is still running has the same name, so `orca bot c
 
 If that file stops being written (its `aggiornato` time is more than a minute old), the panel says so: a red band on top of every view and a red status bar item, "State file stopped", with since when. Its last data stays on screen, marked "not updated since 10:53", while agent states keep coming from the Orca CLI. Restart whatever writes the file, or clear the setting.
 
-Without a state file set none of this exists: nothing is missing from the other views, no file is looked for, and no warning about it is ever shown.
+Without a state file set, and with "show context use" off, none of this exists: nothing is missing from the other views, no file is looked for, and no warning about it is ever shown.
 
 #### What the file holds
 
@@ -314,6 +326,8 @@ That agent shows 66%, in amber.
 - Developed on macOS. The Windows and Linux support comes from contributors and is covered by tests that simulate those systems.
 - Tested on a real Windows 11 desktop (Orca 1.4.283, local) with 0.9.0: the CLI answers, the status bar and the panel load the bots. With 0.8.5 on the same Orca every CLI call failed, even with the CLI's full path set: so the worker there most likely still starts without `APPDATA`, and the fix is needed after 1.4.280 too.
 
+- Context use from the transcripts: Claude Code may compact a chat well before its window is full (near 367K tokens on models with a 1M window, unless you raise it with `/autocompact`), so on those the 60% and 80% marks may never light. With `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` those models have 200K, which the transcript does not say: the percentage is then too low. A chat whose last reply is more than 256 kB from the end of its transcript has no number until the next one. A chat renamed a moment ago may have none until Orca's history has the new title.
+
 ## CLI marks
 
 Where an agent's CLI is known, the scoreboard and the Office show its mark instead of the provider's name, or its name on the agent's card. What each vendor's trademark rules say was checked on 26 November 2026; the details are in [NOTICE](NOTICE.md).
@@ -345,7 +359,7 @@ orca plugin test . --json
 | `src/fonti.ts` | the sources outside the plugin API: the CLI's fixed command list, the bot folders, the optional state file, the audit sandbox |
 | `src/norma.ts` | pure functions: from raw data to the picture the panel draws |
 | `src/chat.ts` | pure functions: the rows of the Chats view and their status |
-| `src/campi.ts` | the two optional fields of the Chats view: Orca's session history, the model in a transcript |
+| `src/campi.ts` | what comes from Orca's session history and Claude Code's transcripts: the optional fields of the Chats view, context use |
 | `src/opzioni.ts` | the settings and their neutral defaults |
 | `src/protocol.ts` | the contract between worker and panel |
 | `panel/viste.js` | the views as pure functions: from the picture to HTML |

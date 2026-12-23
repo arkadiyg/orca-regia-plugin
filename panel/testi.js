@@ -555,7 +555,7 @@ const TESTI = {
   },
 
   // The context windows: the ring on the pictures, the two numbers in the scoreboard, the Context view. None of this
-  // shows unless the optional state file carries the context of at least one agent.
+  // shows unless «show context use» is on, or the optional state file carries the context of at least one agent.
   contesto: {
     tab: 'Context',
     used: 'Context used',
@@ -578,8 +578,28 @@ const TESTI = {
       notYet: 'no context in the file',
       unknown: 'no context in the file',
       noSession: 'no open session',
-      noHome: 'no reading for its Home chat'
+      noHome: 'no reading for its Home chat',
+      // With «show context use» on (src/campi.ts): why Claude Code's own transcript gives no number for this chat.
+      programma: 'not a Claude Code chat',
+      server: 'on a paired server',
+      cronologia: 'Orca’s session history does not answer',
+      sessione: 'no session in Orca’s history matches it',
+      ambigua: 'more than one session matches it',
+      trascrizione: 'its transcript was not found',
+      compattata: 'just compacted, no reply yet',
+      nessuna: 'no reply yet',
+      lontana: 'its last reply is too far back',
+      attesa: 'not read yet',
+      home: 'no open Home chat',
+      finestra: 'window unknown'
     },
+    // The «agents» section of [ prefs ].
+    prefsHead: 'agents',
+    prefShow: 'show context use',
+    prefWhere: 'Off at first. While a panel is open, it asks Orca for its agent session history and reads the end of Claude Code’s own transcripts: only the numbers of the last reply reach the panel, never the text. If a state file is set, its numbers win.',
+    tokensOnly: (n) => `Context used: ${n} tokens. The window of this model is not known for certain, so there is no percentage.`,
+    unknownWindow: 'Window unknown',
+    unknownWindowWhat: 'The tokens are known; how many this model has room for is not, so there is no percentage.',
     stoppedSince: (hm) => `State file stopped: not updated since ${hm}`,
     clickChat: CLICK + 'its chat',
     clickTerminal: CLICK + 'its terminal',
@@ -599,7 +619,7 @@ const TESTI = {
     noData: 'No data',
     // `officeNote` follows the Office's «how to read this» when there is a ring to read.
     officeNote: ' The frame around a face is the same context meter: it fills clockwise from the bottom-left corner, green below 60%, amber from 60%, red from 80%, with the number under the name; with no data the frame stays plain.',
-    how: () => 'Bots and agents together, fullest context window first. The bar is the context used out of the model window, with two fixed marks at 60% and 80%; the last column is what the session is doing and for how long. Both numbers come from the optional state file, as whoever writes it measured them: a session without them is listed at the bottom with a dash, never with a made-up number. A bot’s number is the one of its Home chat, the session named “Home”; its other chats have a row of their own, named after them, and without a Home session the bot has no number. Clicking a row opens that chat or terminal.'
+    how: (q) => 'Bots and agents together, fullest context window first. The bar is the context used out of the model window, with two fixed marks at 60% and 80%; the last column is what the session is doing and for how long. ' + (q?.fonti.trascrizioni ? 'The tokens are those of the last reply in Claude Code’s own transcript, and the window is the one its documentation gives for that model; for a session the optional state file covers, both come from there. Claude Code may compact a chat well before its window is full. A session' : 'Both numbers come from the optional state file, as whoever writes it measured them: a session') + ' without them is listed at the bottom with a dash, never with a made-up number. A bot’s number is the one of its Home chat, the session named “Home”; its other chats have a row of their own, named after them, and without a Home session the bot has no number. Clicking a row opens that chat or terminal.'
   },
 
   // Teams and the hierarchy builder (gerarchia.js), and the tree of the diagram when there is more than one team.

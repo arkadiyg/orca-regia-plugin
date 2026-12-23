@@ -14,7 +14,21 @@ export type AgenteScheda = {
   modello?: string
   /** Lo sforzo con cui Orca l'ha avviato, da `orchestration worker-show` (`xhigh`). Assente: non si sa. */
   sforzo?: string
+  /** Il contesto in uso, dalla trascrizione. Assente finché «show context use» è spento. */
+  misura?: Misura
+  /** È la Home Chat del suo bot, come dice `bot chats`. Solo insieme a `misura`. */
+  home?: true
 }
+
+/**
+ * Perché di un agente non c'è il contesto (il pannello lo dice a parole, `T.contesto.why`): è un altro programma; sta su un
+ * server; la cronologia di Orca non risponde, o non ha la sua sessione; ce n'è più d'una; la trascrizione non si trova;
+ * dopo una compattazione non ha ancora risposto; non ha ancora risposto; l'ultima risposta è troppo indietro; non si è ancora
+ * letto; di un bot, non si vede una sua Home.
+ */
+export type SenzaMisura = 'programma' | 'server' | 'cronologia' | 'sessione' | 'ambigua' | 'trascrizione' | 'compattata' | 'nessuna' | 'lontana' | 'attesa' | 'home'
+/** I token nel contesto dell'ultima risposta e la finestra del suo modello (null: non si sa, e non si dà una percentuale). O il motivo per cui mancano. */
+export type Misura = { contesto: number; finestra: number | null } | { manca: SenzaMisura }
 
 export type Scheda = {
   progetto: string
@@ -210,6 +224,12 @@ export type Agente = {
   contesto: number | null
   finestra: number | null
   contestoPct: number | null
+  /** Quei numeri vengono dalla trascrizione, non dal file di stato: `vecchio` non parla di loro. */
+  ctxDa?: 'trascrizione'
+  /** Con «show context use» acceso: perché mancano. */
+  ctxManca?: SenzaMisura
+  /** Solo con «show context use» acceso, e solo sulle sessioni: è la Home del suo bot. L'avatar dell'Office non lo porta. */
+  home?: true
   /** Quando scade la cache del prompt (ms). Nel passato: è fredda. Null: manca. */
   cacheScade: number | null
   ruolo: string
@@ -242,7 +262,7 @@ export type Agente = {
 }
 
 /** Una sessione di un bot che non è la sua Home (o che non si sa se lo sia), per leggerne la finestra a parte. */
-export type AltraChat = Pick<Agente, 'stato' | 'daSecondi' | 'da' | 'contesto' | 'finestra' | 'contestoPct' | 'terminale' | 'cartella' | 'vecchio' | 'server'> & {
+export type AltraChat = Pick<Agente, 'stato' | 'daSecondi' | 'da' | 'contesto' | 'finestra' | 'contestoPct' | 'terminale' | 'cartella' | 'vecchio' | 'server' | 'ctxDa' | 'ctxManca'> & {
   /** Il nome della sessione nel file di stato. Vuoto: non ne ha. */
   titolo: string
 }
@@ -358,6 +378,8 @@ export type Fonti = {
    */
   motore: { ok: boolean; aggiornato: number | null; errore: string | null; spento: boolean; ultimi?: boolean }
   ufficioDa: 'motore' | 'cli' | 'api' | 'niente'
+  /** «show context use» è acceso: chi non ha il contesto dal file di stato lo prende dalla sua trascrizione. */
+  trascrizioni?: true
   incrociDisponibili: boolean
 }
 

@@ -19,12 +19,12 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { randomUUID } from 'node:crypto'
 import { agenteVisto, apriChatDi, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type AgenteVisto, type Dipendenze, type Presa } from './fonti'
-import { campiDa, CHIAVE_CAMPI, leggiModello, MASSIMO_SESSIONI, normaSessioni, sessioneDi, SESSIONI_VALGONO_MS, type MemoriaModelli, type Sessione } from './campi'
+import { abbina, campiAgentiDa, campiDa, CHIAVE_AGENTI, CHIAVE_CAMPI, leggiTrascrizione, MASSIMO_SESSIONI, memoriaTrascrizioni, misuraDa, normaSessioni, sessioneDi, SESSIONI_VALGONO_MS, type CampiAgenti, type Sessione } from './campi'
 import { agenteDaChiudere, chatCheAspettano, chiaveAgente, componiChat, type Dettagli } from './chat'
 import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
-import type { AnteprimaRegole, Bersaglio, BotScelte, EsitoRegola, ElencoChat, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
+import type { AnteprimaRegole, Bersaglio, BotScelte, EsitoRegola, ElencoChat, EsitoScelta, Gerarchia, LinguaScelta, Misura, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
 
 /** L'id della voce nella barra di stato e quello del comando, come nel manifest. */
 const VOCE = EDIZIONE.voce ?? 'status'
@@ -116,6 +116,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   const memoria = memoriaCli()
   // Ultimi dati buoni della CLI: restano a schermo, con la loro età, se la CLI smette di rispondere.
   let cli: { parte: ParteCli | null; quando: number | null; errore: string | null } = { parte: null, quando: null, errore: null }
+  // Le righe di `worktree ps` da cui viene `cli.parte`, nello stesso ordine.
+  let schedeGrezze: any[] = []
   // I bot di cui nell'ultimo giro sulla CLI si sono letti davvero gli item.
   let itemLetti = new Set<string>()
   let schedeApi: { id: string; path: string; host: string | null }[] = []
@@ -256,6 +258,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
         const grezza = await leggiCliAGiri(dip, imp.orca, memoria, { tutto, quanti, prioritario: orchestratore ?? imp.codaBot, tuttiGliItem: !imp.codaBot, server: server?.via, sforzi: await etichetteInVista(tutto), chatTutte })
         itemLetti = new Set(grezza.letti)
         cli = { parte: normaCli(grezza, dip.casa), quando: adesso, errore: null }
+        schedeGrezze = (grezza.schede ?? []).map((w) => ({ ...w }))
       } catch (e) {
         cli = { ...cli, errore: messaggio(e) }
       } finally {
@@ -321,9 +324,10 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       }
     }
 
+    await conMisure(adesso)
     const automazioni = cli.parte ? null : ((await EDIZIONE.automazioni?.(orca)) ?? null)
 
-    const nuovo = componi({ ...inPiu, adesso, cli, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale) })
+    const nuovo = componi({ ...inPiu, adesso, cli, trascrizioni: campiAgenti.contesto, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale) })
     await segnaRegole(nuovo, adesso)
     if (!EDIZIONE.scelteAllaCoda) nuovo.invioScelte = destinoScelte(nuovo.bot, await caricaBotScelte())
     if (server) nuovo.serverScelto = server
@@ -355,33 +359,82 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   const elencoChat = (q: Quadro, anteprime = false, dettagli?: Dettagli): ElencoChat =>
     componiChat(memoria.grezza, { adesso: dip.adesso(), casa: dip.casa, nomi: new Map(q.bot.map((b) => [b.id, b.nome])), legami: legamiNoti(memoria), anteprime, dettagli })
 
-  // I campi in più della vista «Chats» (campi.ts): la cronologia di Orca e i modelli già letti.
-  let sessioni: { quando: number; righe: Sessione[] } | null = null
-  const modelli: MemoriaModelli = new Map()
+  // La cronologia di Orca e quello che si è già letto delle trascrizioni (campi.ts): per la vista «Chats» e per il contesto.
+  let sessioni: { quando: number; righe: Sessione[]; ok: boolean } | null = null
+  let sessioniInArrivo: Promise<Sessione[]> | null = null
+  const trascrizioni = memoriaTrascrizioni()
+  /** Le sessioni di Orca, al massimo una lettura ogni mezzo minuto. Una che non riesce lascia le righe di prima. */
+  async function cronologia(): Promise<Sessione[]> {
+    if (sessioni && dip.adesso() - sessioni.quando < SESSIONI_VALGONO_MS) return sessioni.righe
+    sessioniInArrivo ??= orca.host
+      .call('agent.listSessions', { limit: MASSIMO_SESSIONI })
+      .then((r) => ({ righe: normaSessioni(r), ok: true }), (e) => (orca.log('sessioni: ' + messaggio(e)), { righe: sessioni?.righe ?? [], ok: Boolean(sessioni?.ok) }))
+      .then((x) => {
+        sessioni = { quando: dip.adesso(), ...x }
+        const note = new Set(x.righe.map((s) => s.id))
+        for (const id of trascrizioni.sessioni.keys()) if (!note.has(id)) trascrizioni.sessioni.delete(id)
+        return x.righe
+      })
+      .finally(() => (sessioniInArrivo = null))
+    return sessioniInArrivo
+  }
+  /** Orca chiama una scheda con l'id di `worktree ps` o con quello del suo elenco: vanno bene tutti e due. */
+  const idDiScheda = (w: any): string[] => {
+    const suo = w?.path ? schedaPer(schedeApi.filter((s) => !s.host?.startsWith('runtime:')), String(w.path), dip.casa)?.id : undefined
+    return [String(w?.worktreeId ?? ''), suo ?? ''].filter(Boolean)
+  }
+
+  // I dati in più degli agenti, spenti in partenza: la preferenza, com'era all'ultimo giro.
+  let campiAgenti: CampiAgenti = campiAgentiDa(null)
+  /**
+   * Mette nelle schede della CLI il contesto di ogni agente (`misura`). Con la preferenza spenta non fa niente. Accesa, legge
+   * la cronologia e il fondo delle trascrizioni cambiate, solo se un pannello è aperto: se no vale quello che si sapeva.
+   */
+  async function conMisure(adesso: number): Promise<void> {
+    campiAgenti = campiAgentiDa(await orca.storage.get(CHIAVE_AGENTI).catch(() => null))
+    const parte = cli.parte
+    if (!parte) return
+    if (!campiAgenti.contesto) {
+      if (parte.schede.some((s) => s.agenti.some((g) => g.misura))) cli = { ...cli, parte: { ...parte, schede: parte.schede.map((s) => ({ ...s, agenti: s.agenti.map(({ misura: _, home: __, ...g }) => g) })) } }
+      return
+    }
+    const aperto = adesso - ultimoPannello < PANNELLO_VIVO_MS
+    if (aperto) await cronologia()
+    const chat = new Map<string, { titolo: unknown; home: boolean }>()
+    for (const d of Object.values(memoria.grezza?.perBot ?? {})) for (const c of d.chat?.chats ?? []) if (c?.id) chat.set(String(c.id), { titolo: c.title, home: c.home === true })
+    const esiti = abbina(schedeGrezze, sessioni?.ok ? sessioni.righe : null, idDiScheda, chat)
+    if (aperto) await Promise.all([...esiti.values()].map((x) => 'sessione' in x && leggiTrascrizione(dip, trascrizioni, x.sessione)))
+    const misura = (g: any): Misura => {
+      const x = esiti.get(g) ?? { manca: 'sessione' as const }
+      if ('manca' in x) return { manca: !sessioni && x.manca === 'cronologia' ? 'attesa' : x.manca }
+      const t = trascrizioni.sessioni.get(x.sessione)
+      return !t ? { manca: aperto ? 'trascrizione' : 'attesa' } : t.percorso ? misuraDa(t.uso) : { manca: 'trascrizione' }
+    }
+    const schede = parte.schede.map((s, i) => ({
+      ...s,
+      agenti: s.agenti.map((a, j) => {
+        const g = schedeGrezze[i]?.agents?.[j]
+        return { ...a, misura: misura(g), ...(chat.get(String(g?.orcaSessionId ?? ''))?.home ? { home: true as const } : {}) }
+      })
+    }))
+    cli = { ...cli, parte: { ...parte, schede } }
+  }
   /** Le righe con i campi accesi in «[ prefs ]». Tutti spenti, com'è in partenza: non si legge niente di più. */
   async function elencoConCampi(q: Quadro): Promise<ElencoChat> {
     // La preferenza si rilegge ogni volta: così una spunta vale subito, anche dove Orca non dice che lo storage è cambiato.
     const vedi = campiDa(await orca.storage.get(CHIAVE_CAMPI).catch(() => null))
     if (!vedi.modello && !vedi.token) return elencoChat(q, vedi.anteprima)
-    if (!sessioni || dip.adesso() - sessioni.quando >= SESSIONI_VALGONO_MS) {
-      // Una lettura che non riesce lascia le righe di prima, e si riprova tra mezzo minuto.
-      const righe = await orca.host.call('agent.listSessions', { limit: MASSIMO_SESSIONI }).then(normaSessioni, (e) => (orca.log('sessioni: ' + messaggio(e)), sessioni?.righe ?? []))
-      sessioni = { quando: dip.adesso(), righe }
-    }
-    const { righe } = sessioni, chieste = new Set<string>()
+    const righe = await cronologia(), chieste = new Set<string>()
     const dettagli: Dettagli = ({ scheda, titoli, operaio }) => {
-      // Orca chiama una scheda con l'id di `worktree ps` o con quello del suo elenco: vanno bene tutti e due.
-      const suo = scheda?.path ? schedaPer(schedeApi.filter((s) => !s.host?.startsWith('runtime:')), String(scheda.path), dip.casa)?.id : undefined
-      const s = sessioneDi(righe, [String(scheda?.worktreeId ?? ''), suo ?? ''].filter(Boolean), titoli)
+      const s = sessioneDi(righe, idDiScheda(scheda), titoli)
       if (s?.agente === 'claude') chieste.add(s.id)
-      const modello = (s && modelli.get(s.id)?.modello) || operaio
+      const modello = (s && trascrizioni.sessioni.get(s.id)?.modello) || operaio
       return { ...(vedi.modello && modello ? { modello } : {}), ...(vedi.token && s?.token ? { token: s.token } : {}) }
     }
     const elenco = elencoChat(q, vedi.anteprima, dettagli)
     if (!vedi.modello) return elenco
     // Il primo passaggio ha detto di quali sessioni serve il modello: solo quelle trascrizioni si guardano.
-    await Promise.all([...chieste].map((id) => leggiModello(dip, modelli, id)))
-    for (const id of modelli.keys()) if (!righe.some((s) => s.id === id)) modelli.delete(id)
+    await Promise.all([...chieste].map((id) => leggiTrascrizione(dip, trascrizioni, id)))
     return elencoChat(q, vedi.anteprima, dettagli)
   }
 
@@ -434,6 +487,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   try {
     ;(orca.storage as { onDidChange?: (fn: (cambio: { key?: string } | null) => void) => unknown }).onDidChange?.((cambio) => {
       if (!cambio || typeof cambio.key !== 'string' || cambio.key === CHIAVE_MODELLI) etichette = undefined
+      if (cambio?.key === CHIAVE_AGENTI) chiedi(false)
     })
   } catch {
     // Un Orca senza questo evento: la scelta arriva al prossimo giro completo.

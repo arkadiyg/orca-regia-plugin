@@ -5,7 +5,7 @@
 // messaggio o di un prompt.
 import { EDIZIONE } from './edizione'
 import { NOME, opzioniPredefinite, type Opzioni } from './opzioni'
-import type { Agente, AltraChat, Attesa, Bot, Coda, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, Team, Violazione, VoceCoda } from './protocol'
+import type { Agente, AgenteScheda, AltraChat, Attesa, Bot, Coda, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, Team, Violazione, VoceCoda } from './protocol'
 
 type Grezzo = any
 
@@ -1062,6 +1062,38 @@ export function normaMotore(stato: Grezzo, bots: (string | { nome: string; casa?
 /** Modello, sforzo, contesto e cache li sa solo il Motore: senza di lui mancano, e si dice. */
 const SENZA_MOTORE = { inSfondo: false, modello: '', sforzo: '', contesto: null, finestra: null, contestoPct: null, cacheScade: null } as const
 
+/** Il contesto di un agente dalla sua trascrizione, nei campi dell'Office. Niente, nemmeno un campo, finché la preferenza è spenta. */
+function misuraDi(g: AgenteScheda): Partial<Agente> {
+  const m = g.misura
+  if (!m) return {}
+  const home = g.home ? { home: true as const } : {}
+  if ('manca' in m) return { ctxManca: m.manca, ...home }
+  return { contesto: m.contesto, finestra: m.finestra, contestoPct: m.finestra ? Math.round((100 * m.contesto) / m.finestra) : null, ctxDa: 'trascrizione', ...home }
+}
+
+/**
+ * Il contesto dalle trascrizioni per chi viene dal file di stato. Il file vince: chi il contesto ce l'ha non si tocca. Gli
+ * altri si ritrovano tra gli agenti della CLI dal terminale; chi non ne ha uno, dalla cartella e dal nome della chat, se è
+ * uno solo. Senza la preferenza nessun agente ha una misura, e qui non cambia niente.
+ */
+function conLeMisure(progetti: Progetto[], schede: Scheda[]): Progetto[] {
+  const vivi = schede.filter((s) => !s.server).flatMap((s) => s.agenti.filter((g) => g.misura).map((g) => ({ g, cartella: s.percorso })))
+  const trova = (a: Agente): AgenteScheda | undefined => {
+    if (a.terminale) return vivi.find((v) => v.g.terminale === a.terminale)?.g
+    const nome = a.chat ?? a.nome, home = a.bot && NOME_HOME.test(nome)
+    const suoi = vivi.filter((v) => v.cartella === a.cartella && (home ? v.g.home : [v.g.scheda, v.g.titolo].some((t) => t && corto(t, 44) === corto(nome, 44))))
+    return suoi.length === 1 ? suoi[0].g : undefined
+  }
+  return progetti.map((p) => ({
+    ...p,
+    agenti: p.agenti.map((a) => {
+      if (a.contesto !== null || a.ctxManca || a.server) return a
+      const g = trova(a)
+      return { ...a, ...(g ? misuraDi(g) : { ctxManca: 'sessione' as const }) }
+    })
+  }))
+}
+
 /**
  * Ufficio senza Motore: dalle schede della CLI. Stati sì, contesto e file toccati no. Nella casa di un bot
  * ogni chat è il bot (col suo nome, non col titolo della chat): poi `unAvatarPerBot` ne tiene una. Un
@@ -1088,6 +1120,7 @@ export function ufficioDaSchede(schede: Scheda[]): Progetto[] {
         ...SENZA_MOTORE,
         // Modello e sforzo di un worker li dice anche la CLI (`orchestration worker-list` e `worker-show`).
         ...suCosaGira(g),
+        ...misuraDi(g),
         ruolo: g.worker ? 'worker' : '',
         inOrca: true,
         terminale: g.terminale,
@@ -1146,17 +1179,25 @@ function puoEssereLaHome(a: Agente, chat: Bot['chatHome'], scritto: number | nul
  */
 function conLaHome(avatar: Agente, sessioni: Agente[], chat: Bot['chatHome'], scritto: number | null): Agente {
   const candidate = sessioni.filter((a) => NOME_HOME.test(a.chat ?? '') && puoEssereLaHome(a, chat, scritto))
-  const home = candidate.length === 1 ? candidate[0] : null
+  // Con «show context use» la Home si sa anche dall'id (`bot chats`). Il file di stato resta il primo, se il numero lo porta.
+  const note = sessioni.filter((a) => a.home)
+  const home = candidate.length === 1 && (candidate[0].contesto !== null || !note.length) ? candidate[0] : note.length === 1 ? note[0] : candidate.length === 1 ? candidate[0] : null
+  const misurate = sessioni.some((a) => a.ctxDa || a.ctxManca)
+  const nome = (a: Agente): string => a.chat ?? (misurate ? a.scheda : '')
+  // La stessa chat può venire dal file di stato e dalla CLI: resta la riga del file.
+  const doppia = (a: Agente): boolean => a.chat === undefined && (Boolean(a.home) || sessioni.some((x) => x !== a && x.chat !== undefined && x.contesto !== null && corto(x.chat, 44) === corto(a.scheda, 44)))
   // Nel quadro non va mai un `undefined`: Orca rifiuta tutta la risposta. `da` è facoltativo, e il file di stato non lo dà.
   const altre = sessioni
-    .filter((a) => a !== home && a.contesto !== null && a.finestra !== null)
-    .map((a): AltraChat => ({ titolo: a.chat ?? '', stato: a.stato, daSecondi: a.daSecondi, da: a.da ?? null, contesto: a.contesto, finestra: a.finestra, contestoPct: a.contestoPct, terminale: a.terminale, cartella: a.cartella, ...(a.vecchio !== undefined ? { vecchio: a.vecchio } : {}), ...(a.server ? { server: a.server } : {}) }))
-  const { chat: _, ...resto } = avatar
+    .filter((a) => a !== home && ((a.contesto !== null && a.finestra !== null) || a.ctxDa || a.ctxManca) && !doppia(a))
+    .map((a): AltraChat => ({ titolo: nome(a), stato: a.stato, daSecondi: a.daSecondi, da: a.da ?? null, contesto: a.contesto, finestra: a.finestra, contestoPct: a.contestoPct, terminale: a.terminale, cartella: a.cartella, ...(a.vecchio !== undefined ? { vecchio: a.vecchio } : {}), ...(a.server ? { server: a.server } : {}), ...(a.ctxDa ? { ctxDa: a.ctxDa } : {}), ...(a.ctxManca ? { ctxManca: a.ctxManca } : {}) }))
+  const { chat: _, ctxDa: _da, ctxManca: _manca, home: _home, ...resto } = avatar
   return {
     ...resto,
     contesto: home?.contesto ?? null,
     finestra: home?.finestra ?? null,
     contestoPct: home?.contestoPct ?? null,
+    ...(home?.ctxDa ? { ctxDa: home.ctxDa } : {}),
+    ...(misurate && (home?.contesto ?? null) === null ? { ctxManca: home?.ctxManca ?? ('home' as const) } : {}),
     // Il numero di una Home non più aggiornata resta segnato anche se l'avatar è una chat che il file di stato non ha.
     ...(home?.vecchio !== undefined ? { vecchio: home.vecchio } : {}),
     ...(altre.length ? { altreChat: altre } : {}),
@@ -1628,6 +1669,8 @@ export type Ingressi = {
   opzioni?: Opzioni
   /** Il file di stato facoltativo non è stato chiesto: quella fonte è spenta, non guasta. */
   motoreSpento?: boolean
+  /** «show context use» è acceso: gli agenti delle schede portano la loro `misura`. */
+  trascrizioni?: boolean
   /** Le animazioni sono spente nelle impostazioni. */
   fermo?: boolean
   /** Le prove della sandbox, vive e appena finite. Null o assente: su questa macchina la sandbox non c'è. */
@@ -1705,6 +1748,7 @@ export function componi(x: Ingressi): Quadro {
       })
     }))
   }
+  if (cli && motore && x.trascrizioni && ufficioDa !== 'api') progetti = conLeMisure(progetti, cli.schede)
   // Gli agenti che ogni bot ha avviato: worker, agenti nei suoi spazi di lavoro, sub-agenti delle sue sessioni.
   bot = bot.map((b) => ({ ...b, ...figliDi(b, progetti, cli?.operai ?? []) }))
   const automazioni = cli?.automazioni ?? (x.api.automazioni ? normaAutomazioni(x.api.automazioni) : [])
@@ -1774,6 +1818,7 @@ export function componi(x: Ingressi): Quadro {
       cli: { ok: Boolean(cli) && !x.cli.errore, quando: x.cli.quando, errore: x.cli.errore, ...(cli?.parziale && !x.cli.errore ? { parziale: cli.parziale } : {}), ...(cli?.server?.length ? { server: cli.server.map(({ via, nome, letto, ok }) => ({ via, nome, letto, ok })) } : {}) },
       motore: { ok: motoreVivo, aggiornato: motore?.aggiornato ?? null, errore: x.motore.errore, spento: Boolean(x.motoreSpento), ...(agenti.some((a) => a.vecchio !== undefined) ? { ultimi: true } : {}) },
       ufficioDa,
+      ...(x.trascrizioni ? { trascrizioni: true as const } : {}),
       incrociDisponibili: ufficioDa === 'motore' && motoreVivo
     },
     conteggi: {
