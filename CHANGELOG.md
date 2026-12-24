@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.9.7 — 2026-12-24
+
+It asks for the same capabilities and settings as 0.9.6, so updating needs no new approval. It runs one more command of the Orca CLI, and only when you click a chat link: `orca bot chats open`, see below.
+
+Thank you to **arkadiyg**, who found that chat links stopped at the bot's workspace and pointed at the command that opens the chat itself (#33), and to **giangise1105**, who ran Regia with more than ten bots on Windows 11 and wrote up, with a test case for each, the four groups of problems fixed below (#29). Thank you to **PudiPara** (#28) and **ryanlawyer** (#16), who timed every CLI command on their machines and showed that the red banners were about a slow CLI and one slow read, not a dead one, and to **Avis-Rio** (#7), who first reported "Not updating" with a remote server. Thank you to **StaggerLee5**, who asked to see which sub-agents a worker runs and noticed the state file already had one entry for each (#30).
+
+### New
+
+- **Which sub-agents a worker is running.** A card used to say only how many sub-agents were at work. With a state file that says more about each one, the card now lists them under the count, one short line each: its agent type or description, then its model and how long it has been running, when the file gives them. In the file, an entry of `subAgentiAttivi` can be a line of text ("builder: Write the migration") or an object with `tipo`, `descrizione`, `modello` and `daSecondi` (Claude Code's `subagent_type`, `description` and `model` are read too). Four lines are shown, then "+N more"; the count is the real one. In English and in Chinese. A file that gives only the number shows what it did before. Orca itself does not say which sub-agents an agent runs, so without a state file there is nothing to list. Thanks to StaggerLee5 (#30).
+
+### Fixed
+
+- **"open chat" and "answer in <bot>'s chat" open the chat.** They used to open the bot's home folder as a workspace, so you landed on whatever chat that bot's tab last showed. Now the click runs one more command of the plugin's fixed list, `orca bot chats open <chat id> --bot <bot id> --focus`: "open chat" on a bot's card, in the Office and in the diagram opens its Home chat; "answer in <bot>'s chat" on a Queue item opens the chat that item belongs to, and the Home chat when Orca does not say which one it is. The command gives the chat its tab back (also a chat Orca had closed) and brings it to the front; it sends nothing to the bot. Only ids enter it: the bot's id from `bot list` and a chat id from `bot chats` or from the item, both checked before the command runs. For a bot on a paired server the command goes to that server (`--environment`), and the bot's workspace is opened as well. On an Orca that does not have the command yet, or when Orca refuses or does not answer, the click does what it did before, opens the bot's workspace, and a note says why the chat itself was not opened. Thanks to arkadiyg (#33).
+
+- **Slow is not stopped.** Three red banners came up for a CLI that was only slow:
+  - *"Bots: the Orca CLI is not answering".* Every read was stopped after 10 seconds; on Windows `bot list` alone can take 6 to 17. A read of a round now gets 30 seconds. After the first read that runs out, the rest of that round to the same computer gets 10 again, so a CLI that really is down costs about what it did. A single missed round with good data a few seconds old is no longer said in red: it is after a minute. No data at all is said at once, as before. Thanks to PudiPara (#28).
+  - *"Server … is not answering".* One read about one bot stopped by the limit (`bot chats` of a bot with many chats took 13 seconds) silenced the whole server for a minute, again and again. Now such a read only skips that bot and that read for a minute, as on this computer. A server is silent when its own lists do not answer or it cannot be reached; those are asked first, so a server that is down is found by the first group of commands. A server that had answered is named in the header when it has been silent for a minute; its bots are marked "not updated" at once. Thanks to ryanlawyer (#16).
+  - *"Not updating: last data from … ago".* It showed whenever the picture was older than 30 seconds, and a round that reads a slow CLI takes longer than that by itself. The picture now says how long its round took, and the banner waits 30 seconds plus twice that, five minutes at most. Thanks to Avis-Rio (#7), PudiPara (#28) and ryanlawyer (#16).
+
+  Nothing runs more often or more at once than before: commands to this computer one at a time, to a server six at most.
+- **Bots on a paired server: where #7 stands.** *Opening:* a chat link of a server's bot now opens that chat on the server (`orca bot chats open … --environment <server>`) and then the bot's workspace there; before, it opened the workspace only. *"Not updating":* see "Slow is not stopped" above. *Pictures:* a mascot or an emoji shows since 0.9.3; a picture uploaded on the server still shows only when a bot on this computer has the same upload, because neither `orca bot list --json` nor the plugin API gives it (checked again on Orca 1.4.320). Thanks to Avis-Rio (#7).
+- **Windows: bots are recognised from paths written with `\`.** Orca lists a bot's home as `C:\Users\you\.orca\bots\<name>`; the plugin looked for `/`, so on Windows a bot had no folder name (and with it no picture from its folder), and a click on its card or on an agent ended with "Cannot find this tab in Orca." Paths of Windows are now compared with either separator, `~\` expands like `~/`, and the folder of the state file is watched there too. The check that a picture or a log really is inside its folder, links refused, is unchanged. Thanks to giangise1105 (#29).
+- **A slow CLI no longer looks like a dead worker.** The panel waited 30 seconds for the picture, Orca's default; where each CLI command takes seconds (Windows, many bots) the first read and a refresh take longer, and the panel said the worker was not answering. It now waits two minutes, and "refresh" answers after 25 seconds at most with the picture it has while the full read goes on; the panel redraws when it ends. The background `worker-show` commands can no longer pile up: those in flight and those waiting are 24 at most together, and one whose dispatch is gone is dropped. Commands to this computer still run one at a time. Thanks to giangise1105 (#29).
+- **"What it is doing" is back on agent cards.** Recent versions of Orca no longer give `programStatus` in `worktree ps`, so the line was empty. It now falls back to the first line of the agent's last message, cut to 90 characters. (`activity`, in Orca 1.4.320, is the chat's title and state, not what the agent does: it is used only if it is plain text.) Thanks to giangise1105 (#29).
+- **The Office card of an agent** no longer shows the empty rows of the state file (context, cache, sub-agents, and what is missing) when no state file is set, like the other cards. Model and effort stay when Orca gives them for an orchestration worker. Thanks to giangise1105 (#29).
+
+### Changed
+
+- **More agents by name.** `opencode2` is OpenCode, `copilot` Copilot, `dsh` DeepSeek Harness, `muse` Muse and `omp` OMP: the ids and names Orca's own CLI lists. Any other id is still written as it is.
+
+### Limits
+
+- The Windows fixes were tried with Windows paths and answers on macOS, not on a Windows machine.
+- A worker whose `worktree ps` row has no `taskTitle` still gets no model from `worker-list` unless its terminal matches: on Orca 1.4.320 the title is there, and without it nothing tells a worker from a chat in the same workspace.
+
 ## 0.9.6 — 2026-12-22
 
 It asks for the same capabilities and settings as 0.9.5, so updating needs no new approval. It can now send one more kind of message, and only after you have read it and confirmed: see "Apply to bots" below. What it keeps is in the plugin's own storage.

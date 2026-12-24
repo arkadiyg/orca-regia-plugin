@@ -5,7 +5,7 @@
 // messaggio o di un prompt.
 import { EDIZIONE } from './edizione'
 import { NOME, opzioniPredefinite, type Opzioni } from './opzioni'
-import type { Agente, AltraChat, Attesa, Bot, Coda, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, Team, Violazione, VoceCoda } from './protocol'
+import type { Agente, AltraChat, Attesa, Bot, Coda, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, SubAgente, Team, Violazione, VoceCoda } from './protocol'
 
 type Grezzo = any
 
@@ -19,8 +19,16 @@ export const oraDi = (quando: number): string => {
   const d = new Date(quando)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
-/** La cartella di un bot sotto ~/.orca/bots, da un percorso che ci finisce dentro. */
-export const casaDa = (percorso: unknown): string | null => /\.orca\/bots\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/?$/.exec(String(percorso ?? ''))?.[1] ?? null
+/** La cartella di un bot sotto ~/.orca/bots, da un percorso che ci finisce dentro. Su Windows il percorso arriva con «\». */
+export const casaDa = (percorso: unknown): string | null => /\.orca[\\/]bots[\\/]([A-Za-z0-9][A-Za-z0-9._-]{0,63})[\\/]?$/.exec(String(percorso ?? ''))?.[1] ?? null
+/**
+ * Un percorso di Windows (`C:\Users\x`, `\\server\share`, `~\x`) con le barre dritte: è così che lo si confronta e lo si
+ * mette nel quadro, uguale a quelli degli altri sistemi. Ogni altro percorso resta com'è: fuori da Windows «\» è un
+ * carattere di un nome come gli altri.
+ */
+export const barre = (percorso: string): string => (/^[A-Za-z]:[\\/]|^\\\\|^~\\/.test(percorso) ? percorso.replace(/\\/g, '/') : percorso)
+/** Un percorso per il quadro: con le barre dritte, la casa accorciata in `~`, al massimo `n` caratteri. */
+const percorsoCorto = (percorso: unknown, n: number, casa = ''): string => corto(barre(String(percorso ?? '')), n, casa ? barre(casa) : '')
 
 export function corto(testo: unknown, n: number, casa = ''): string {
   let t = String(testo ?? '').replace(/\s+/g, ' ').trim()
@@ -294,7 +302,8 @@ const STATI: Record<string, string> = {
 }
 export const statoAgente = (s: unknown): string => STATI[String(s)] ?? 'fermo'
 
-const AGENTI: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', pi: 'Pi' }
+// Oltre ai primi, le sigle che la CLI di Orca nomina (`orca orchestration worker-start --help`, 1.4.320) col nome che dà loro.
+const AGENTI: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', gemini: 'Gemini', opencode: 'OpenCode', opencode2: 'OpenCode', cursor: 'Cursor', pi: 'Pi', copilot: 'Copilot', dsh: 'DeepSeek Harness', muse: 'Muse', omp: 'OMP' }
 /** Il tipo di agente in parole, dalla sigla che usa Orca (`claude`, `grok`…). Mai un marchio disegnato. */
 export function nomeAgente(sigla: unknown): string {
   const s = String(sigla ?? '').trim().toLowerCase()
@@ -397,6 +406,11 @@ export const facciaDi = (f: FotoBot | null): { foto: string | null; emoji: strin
  * caratteri di controllo, mai `local` (per la CLI è questo computer).
  */
 export const NOME_SERVER = /^(?![-\s])(?!local$)[^\p{Cc}\p{Zl}\p{Zp}'"`\\]{1,128}(?<!\s)$/iu
+/**
+ * L'id di una chat come lo dà Orca (`bot chats`, o `chat.id` di un item): oggi un UUID, che può portare `chat:` o
+ * `orca_session_id:` davanti. Lettere, cifre, `_`, `:`, `.` e `-`, mai un `-` in testa: solo così entra in un comando.
+ */
+export const ID_CHAT = /^[A-Za-z0-9][A-Za-z0-9_:.-]{0,119}$/
 
 /** Il server abbinato su cui vive un bot (`server` in `bot list`). Null: questo computer. `via` null: non si sa come chiederlo. */
 export function serverDi(bot: Grezzo): import('./protocol').ServerDiBot | null {
@@ -596,6 +610,18 @@ function modelloDiAgente(g: Grezzo, w: Grezzo, modelli: ModelliWorker | undefine
   return altri.length === 1 && altri[0][1].agente === tipo ? altri[0][1] : null
 }
 
+/**
+ * Cosa sta facendo un agente, in una riga corta: `programStatus.message` finché Orca lo dà; poi `activity` se è un testo;
+ * poi la prima riga dell'ultima cosa che ha detto (`lastAssistantMessage`). Dalla 1.4.31x `worktree ps` non dà più
+ * `programStatus`, e `activity` è un oggetto (stato e titolo della chat, che non dice cosa fa): di quello non si prende niente.
+ */
+function cosaFaDi(g: Grezzo, casa: string): string {
+  const stato = typeof g?.programStatus?.message === 'string' ? g.programStatus.message : ''
+  const attivita = typeof g?.activity === 'string' ? g.activity : ''
+  const detto = typeof g?.lastAssistantMessage === 'string' ? g.lastAssistantMessage : ''
+  return corto(stato, 90, casa) || primaRiga(attivita, 90, casa) || primaRiga(detto, 90, casa)
+}
+
 /** Modello e sforzo di un worker, solo quelli che si sanno: da mettere in un oggetto del quadro. */
 const suCosaGira = (m: { modello?: string; sforzo?: string } | null | undefined): { modello?: string; sforzo?: string } => ({
   ...(m?.modello ? { modello: m.modello } : {}),
@@ -620,7 +646,7 @@ export function normaSchede(worktrees: Grezzo[], casa = '', modelli?: ModelliWor
       progetto: String(w.repo ?? ''),
       nome: String(w.displayName ?? ''),
       // Il percorso di un server è di un altro computer: la casa di qui non lo accorcia, o un clic non lo ritroverebbe.
-      percorso: corto(w.path, 300, w._server ? '' : casa),
+      percorso: percorsoCorto(w.path, 300, w._server ? '' : casa),
       // Il server abbinato da cui è stata letta; senza: questo computer.
       ...(typeof w._server === 'string' && w._server ? { server: w._server } : {}),
       tipo: w.workspaceKind === 'git' ? 'worktree' : 'cartella',
@@ -644,7 +670,7 @@ export function normaSchede(worktrees: Grezzo[], casa = '', modelli?: ModelliWor
           stato: statoAgente(g.state),
           titolo: corto(g.taskTitle || g.conversationName || '', 70),
           scheda: corto(g.conversationName || '', 70),
-          cosaFa: corto(g.programStatus?.message ?? '', 90, casa),
+          cosaFa: cosaFaDi(g, casa),
           da: ms(g.stateStartedAt),
           worker: Boolean(g.taskTitle),
           terminale: typeof g.address === 'string' ? g.address : null,
@@ -688,7 +714,7 @@ export type CliGrezza = {
 }
 
 /** Un server abbinato in un giro: `letto` (acceso nel menu), `ok` (ha risposto), `intero` (di ogni suo bot gli item ci sono). */
-export type ServerLetto = ServerNoto & { letto: boolean; ok: boolean; intero: boolean }
+export type ServerLetto = ServerNoto & { letto: boolean; ok: boolean; intero: boolean; zittoDa?: number }
 
 /** Una consegna di orchestrazione, per terminale: com'è andata. */
 export type Operaio = { terminale: string; stato: 'lavoro' | 'aspetta' | 'finito' | 'errore' }
@@ -764,6 +790,8 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
       const creaBot = offertaCreaBot(i, domanda, String(b.name ?? ''))
       // Il titolo della chat serve solo da indizio nell'avviso «Create bot»: le altre voci non lo portano.
       const chatTitolo = creaBot ? corto(i.chat?.title, 120, casa) : ''
+      // La chat dell'item, per aprirla con un clic («answer in <bot>'s chat»). Un id che non ha la forma di un id non esce.
+      const chatId = typeof i.chat?.id === 'string' && ID_CHAT.test(i.chat.id) ? i.chat.id : ''
       const consegne = (i.links ?? []).map((l: Grezzo) => {
         if (l.ref) consegnaDi.set(String(l.ref), { bot: nome, titolo: String(l.title ?? '') })
         // Il worker della consegna, per id della consegna: un abbinamento esatto.
@@ -786,6 +814,7 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
         domanda,
         ...(creaBot ? { creaBot } : {}),
         ...(chatTitolo ? { chatTitolo } : {}),
+        ...(chatId ? { chat: chatId } : {}),
         consegne,
         ultimaAttivita: ms(i.lastActivityAt),
         nato: ms(i.createdAt)
@@ -955,8 +984,11 @@ export type ParteMotore = {
  * cartella di casa conterrebbe tutto: vale solo se è proprio quella.
  */
 export function schedaPer<T extends { path: string }>(schede: T[], percorso: string, casa: string): T | undefined {
+  // Su Windows lo stesso posto arriva scritto con «\» (da Orca) e con «/» (dal quadro): si confrontano con le barre dritte.
+  const cerco = barre(percorso), diCasa = barre(casa).replace(/\/$/, '')
+  const senza = (s: T): string => barre(s.path).replace(/\/$/, '')
   return schede
-    .filter((s) => percorso === s.path || (s.path.replace(/\/$/, '') !== casa && percorso.startsWith(s.path.replace(/\/$/, '') + '/')))
+    .filter((s) => cerco === barre(s.path) || cerco === senza(s) || (senza(s) !== diCasa && cerco.startsWith(senza(s) + '/')))
     .sort((x, y) => y.path.length - x.path.length)[0]
 }
 
@@ -988,7 +1020,46 @@ export function cartellaDi(riga: SchedaApribile, righe: SchedaApribile[]): Sched
 }
 
 /** La casa di un bot dentro un percorso: `~/.orca/bots/<casa>`. */
-const CASA_BOT = /\.orca\/bots\/([A-Za-z0-9][A-Za-z0-9._-]*)/
+const CASA_BOT = /\.orca[\\/]bots[\\/]([A-Za-z0-9][A-Za-z0-9._-]*)/
+
+/** Le righe dei sub-agenti di più sessioni messe insieme, al massimo `MASSIMO_SUB`; niente se nessuna ne ha. */
+const righeSub = (sessioni: Agente[]): { sub?: SubAgente[] } => {
+  const tutte = sessioni.flatMap((a) => a.sub ?? []).slice(0, MASSIMO_SUB)
+  return tutte.length ? { sub: tutte } : {}
+}
+
+/** Di quanti sub-agenti al lavoro il quadro porta la riga, al massimo. Il loro numero resta intero in `subAttivi`. */
+export const MASSIMO_SUB = 6
+
+/**
+ * Le righe dei sub-agenti al lavoro, da `subAgentiAttivi` del file di stato. Una voce può essere una riga già scritta
+ * («builder: Write the migration») o un oggetto: `tipo` e `descrizione` (o, come li chiama Claude Code, `subagent_type` e
+ * `description`), `modello` (o `model`), `daSecondi` (da quanti secondi gira). Di ognuno esce una riga corta, su una riga
+ * sola, con la casa accorciata; modello e durata solo se ci sono. Una lista di altro (numeri, oggetti vuoti: conta solo
+ * quanti sono) non dà righe.
+ */
+function subAgenti(lista: unknown, aggiornato: number | null, casa: string): { sub?: SubAgente[] } {
+  if (!Array.isArray(lista)) return {}
+  const righe: SubAgente[] = []
+  for (const x of lista) {
+    if (righe.length >= MASSIMO_SUB) break
+    const parola = (v: unknown, n: number): string => (typeof v === 'string' ? corto(v, n, casa) : '')
+    if (typeof x === 'string') {
+      const cosa = parola(x, 70)
+      if (cosa) righe.push({ cosa })
+      continue
+    }
+    if (!x || typeof x !== 'object') continue
+    const g = x as Grezzo
+    const tipo = parola(g.tipo ?? g.subagent_type, 30), descrizione = parola(g.descrizione ?? g.description, 70)
+    const cosa = corto([tipo, descrizione].filter(Boolean).join(': '), 70)
+    const modello = parola(g.modello ?? g.model, 40)
+    if (!cosa && !modello) continue
+    const da = typeof g.daSecondi === 'number' && Number.isFinite(g.daSecondi) && g.daSecondi >= 0 && aggiornato ? aggiornato - Math.round(g.daSecondi * 1000) : null
+    righe.push({ cosa, ...(modello ? { modello } : {}), ...(da === null ? {} : { da }) })
+  }
+  return righe.length ? { sub: righe } : {}
+}
 
 /**
  * `bots`: i bot che si conoscono, con la loro casa. Una sessione che lavora in `~/.orca/bots/<casa>`
@@ -1035,10 +1106,11 @@ export function normaMotore(stato: Grezzo, bots: (string | { nome: string; casa?
         ruolo: a.ruolo ? String(a.ruolo) : '',
         inOrca: Boolean(a.terminaleOrca),
         terminale: typeof a.terminaleOrca === 'string' ? a.terminaleOrca : null,
-        cartella: corto(a.cartella, 300, casa),
+        cartella: percorsoCorto(a.cartella, 300, casa),
         domanda: corto(a.domanda, 140, casa),
         tocca: tocca.slice(0, 4),
         subAttivi: (a.subAgentiAttivi ?? []).length,
+        ...subAgenti(a.subAgentiAttivi, aggiornato, casa),
         // Dentro un agente che non è Claude Code il Motore non legge: il suo «0 sub-agenti» non è un dato.
         subConclusi: !esterno && typeof a.subAgentiConclusi === 'number' ? a.subAgentiConclusi : null
       }
@@ -1184,7 +1256,7 @@ export function unAvatarPerBot(progetti: Progetto[], bot: Bot[], adesso = Date.n
   for (const [chiave, sessioni] of gruppi) {
     const scelta = [...sessioni].sort((x, y) => (PESO_SESSIONE[x.stato] ?? 3) - (PESO_SESSIONE[y.stato] ?? 3) || quando(y) - quando(x))[0]
     const conclusi = sessioni.filter((a) => a.subConclusi !== null)
-    const avatar = sessioni.length === 1 ? scelta : { ...scelta, subAttivi: sessioni.reduce((n, a) => n + a.subAttivi, 0), subConclusi: conclusi.length ? conclusi.reduce((n, a) => n + (a.subConclusi ?? 0), 0) : null }
+    const avatar = sessioni.length === 1 ? scelta : { ...scelta, subAttivi: sessioni.reduce((n, a) => n + a.subAttivi, 0), ...righeSub(sessioni), subConclusi: conclusi.length ? conclusi.reduce((n, a) => n + (a.subConclusi ?? 0), 0) : null }
     const chat = bot.find((b) => 'id:' + b.id === chiave)?.chatHome
     const valida = chat && (chat.letta === undefined || adesso - chat.letta <= CHAT_VECCHIE_MS) ? chat : undefined
     resta.set(scelta, conLaHome(avatar, sessioni, valida, scritto))
@@ -1261,7 +1333,7 @@ export function ufficioDaApi(workspaces: Grezzo[], casa = ''): Progetto[] {
         ruolo: '',
         inOrca: true,
         terminale: null,
-        cartella: corto(w.path, 300, casa),
+        cartella: percorsoCorto(w.path, 300, casa),
         domanda: '',
         tocca: [],
         subAttivi: 0,
@@ -1480,6 +1552,7 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
         domanda: i.domanda,
         ...(i.creaBot ? { creaBot: i.creaBot } : {}),
         ...(i.chatTitolo ? { chatTitolo: i.chatTitolo } : {}),
+        ...(i.chat ? { chat: i.chat } : {}),
         da: i.ultimaAttivita,
         chi: chiLavora(i, progetti, t.progetto),
         ...lavoraSu(i),
@@ -1766,7 +1839,7 @@ export function componi(x: Ingressi): Quadro {
     fermo: Boolean(x.fermo),
     ...(x.sandbox ? { sandbox: { prove: x.sandbox.prove } } : {}),
     fonti: {
-      cli: { ok: Boolean(cli) && !x.cli.errore, quando: x.cli.quando, errore: x.cli.errore, ...(cli?.parziale && !x.cli.errore ? { parziale: cli.parziale } : {}), ...(cli?.server?.length ? { server: cli.server.map(({ via, nome, letto, ok }) => ({ via, nome, letto, ok })) } : {}) },
+      cli: { ok: Boolean(cli) && !x.cli.errore, quando: x.cli.quando, errore: x.cli.errore, ...(cli?.parziale && !x.cli.errore ? { parziale: cli.parziale } : {}), ...(cli?.server?.length ? { server: cli.server.map(({ via, nome, letto, ok, zittoDa }) => ({ via, nome, letto, ok, ...(typeof zittoDa === 'number' ? { zittoDa } : {}) })) } : {}) },
       motore: { ok: motoreVivo, aggiornato: motore?.aggiornato ?? null, errore: x.motore.errore, spento: Boolean(x.motoreSpento), ...(agenti.some((a) => a.vecchio !== undefined) ? { ultimi: true } : {}) },
       ufficioDa,
       incrociDisponibili: ufficioDa === 'motore' && motoreVivo

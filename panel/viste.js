@@ -119,9 +119,9 @@ export function nellaLingua(q) {
 export const comeSiLegge = (testo) => `<details class="nota"><summary>${T.howToRead}</summary><p>${testo}</p></details>`
 
 /** Il bersaglio di un clic: la cartella, il terminale e, se la cosa sta su un server abbinato, quel server. */
-const doveVa = (b) => ({ percorso: b.percorso || null, terminale: b.terminale || null, ...(b.server ? { server: b.server } : {}), ...(b.server && b.bot ? { bot: b.bot } : {}) })
-/** C'è dove andare: una cartella, un terminale, o un bot di un server abbinato (la sua casa la trova il worker). */
-const siApre = (b) => Boolean(b && (b.percorso || b.terminale || (b.server && b.bot)))
+const doveVa = (b) => ({ percorso: b.percorso || null, terminale: b.terminale || null, ...(b.server ? { server: b.server } : {}), ...((b.server || b.chat) && b.bot ? { bot: b.bot } : {}), ...(b.chat && b.bot ? { chat: b.chat } : {}) })
+/** C'è dove andare: una cartella, un terminale, un bot di un server abbinato (la sua casa la trova il worker), o una chat di un bot. */
+const siApre = (b) => Boolean(b && (b.percorso || b.terminale || (b.bot && (b.server || b.chat))))
 /** Attributi di un elemento che, cliccato, porta Orca su una scheda o un terminale. */
 const apri = (bersaglio) =>
   siApre(bersaglio)
@@ -145,14 +145,20 @@ const azVista = (vista, stato) => ` data-vista="${vista}"${stato === undefined ?
 export const info = (...righe) => ` data-info="${e(righe.flat().filter(Boolean).join('\n'))}"`
 /** Un elemento del diagramma che si preme: col mouse, oppure con Tab e Invio. */
 const premibile = (chiaveFuoco, etichetta) => ` role="button" tabindex="0" data-k="${e(chiaveFuoco)}" aria-label="${e(etichetta)}"`
-/** La chat di un bot è la sua casa (~/.orca/bots/<nome>) come spazio di lavoro di Orca. */
-export const chatDi = (b) => {
+/**
+ * La chat di un bot: la sua casa (~/.orca/bots/<nome>) come spazio di lavoro di Orca e, quando se ne sa l'id, la chat da
+ * aprire lì dentro: `chat` (quella di un item) o la sua Home. Con l'id il worker apre proprio quella chat (`bot chats open`);
+ * senza, o se Orca non ci riesce, si apre la casa.
+ */
+export const chatDi = (b, chat = '') => {
   const percorso = b && ((b.sessione && b.sessione.percorso) || b.casaPercorso)
   // Di un bot di un server abbinato va anche l'id: chi apre da fuori di Orca lo trova con quello, e se le schede del server
   // non si sono lette (nessun percorso) la casa la cerca il worker.
   const suo = b?.server?.via ? { server: b.server.via, ...(b.id ? { bot: b.id } : {}) } : {}
-  if (percorso) return { percorso, terminale: null, ...suo }
-  return suo.bot ? { percorso: null, terminale: null, ...suo } : null
+  const id = chat || b?.chatHome?.id
+  const sua = b?.id && typeof id === 'string' && id ? { bot: b.id, chat: id } : {}
+  if (percorso) return { percorso, terminale: null, ...suo, ...sua }
+  return suo.bot || sua.chat ? { percorso: null, terminale: null, ...suo, ...sua } : null
 }
 /** Dove porta un clic su un agente: la chat del suo bot `b`. La casa di un bot senza una sessione aperta vale solo per un agente che non ha un terminale suo. */
 export const versoAgente = (a, b) => (b && (b.sessione || !a.terminale) && chatDi(b)) || { percorso: a.cartella, terminale: a.terminale, ...(a.server ? { server: a.server } : {}) }
@@ -176,16 +182,28 @@ export function motoreFermo(q, ora) {
   return `<div class="motore-fermo"><span class="mf-t">${segno('errore')}<b>${T.fermo.title}</b><span class="mf-da">${e(da)}</span></span><span class="mf-c">${e(cosa)}</span><span class="mf-r">${T.fermo.restart}</span></div>`
 }
 
+/** Da quanti secondi una fonte deve tacere, con dati buoni a schermo, prima che il pannello lo dica. */
+const TACE_DA_S = 60
+/**
+ * Dopo quanti secondi senza un quadro nuovo si dice «Not updating». Di solito 30. Dove la CLI è lenta un giro dura decine di
+ * secondi (`durataGiro`), e il quadro dopo arriva dopo un altro giro e la pausa tra i due: si aspettano due giri in più. Mai
+ * più di cinque minuti: un worker fermo si dice comunque.
+ */
+const attesaQuadro = (q) => Math.min(300, 30 + (typeof q.durataGiro === 'number' && q.durataGiro > 0 ? Math.round((2 * q.durataGiro) / 1000) : 0))
+
 export function fonti(q, ora) {
   const f = q.fonti
   const righe = []
   const eta = Math.max(0, Math.round((ora - q.quando) / 1000))
-  if (eta > 30) righe.push(T.fonti.notUpdating(fa(q.quando, ora)))
-  if (!f.cli.ok) righe.push(f.cli.quando ? T.fonti.botsCliStale(fa(f.cli.quando, ora)) : f.motore.spento ? T.fonti.botsCliDown : T.fonti.botsCliOnlyState)
+  if (eta > attesaQuadro(q)) righe.push(T.fonti.notUpdating(fa(q.quando, ora)))
+  // Un giro mancato con dati buoni di pochi secondi fa non è un allarme: lo diventa se dura (`TACE_DA_S`). Senza nessun dato si dice subito.
+  if (!f.cli.ok && (!f.cli.quando || (ora - f.cli.quando) / 1000 > Math.max(TACE_DA_S, attesaQuadro(q)))) righe.push(f.cli.quando ? T.fonti.botsCliStale(fa(f.cli.quando, ora)) : f.motore.spento ? T.fonti.botsCliDown : T.fonti.botsCliOnlyState)
   // Un server abbinato acceso nel menu che non risponde si segnala: quello che ha resta com'era.
   // Con «tutti» accesi, uno che non risponde e di cui a schermo non c'è niente (spento, o mai raggiunto) non è un allarme.
+  // Una lettura mancata nemmeno: si segnala quando tace da più di un minuto, cioè non ha risposto nemmeno alla riprova.
   const haQualcosa = (via) => q.bot.some((b) => b.server && b.server.via === via)
-  if (f.cli.ok) for (const s of f.cli.server ?? []) if (s.letto && !s.ok && (haQualcosa(s.via) || (q.serverScelto && q.serverScelto.via) !== '*')) righe.push(T.fonti.serverSilent(s.nome))
+  const taceDavvero = (s) => typeof s.zittoDa !== 'number' || (ora - s.zittoDa) / 1000 >= TACE_DA_S
+  if (f.cli.ok) for (const s of f.cli.server ?? []) if (s.letto && !s.ok && taceDavvero(s) && (haQualcosa(s.via) || (q.serverScelto && q.serverScelto.via) !== '*')) righe.push(T.fonti.serverSilent(s.nome))
   const avvisi = f.cli.ok && f.cli.parziale ? [T.fonti.botsPartial(fa(f.cli.parziale.da, ora), f.cli.parziale.secondi)] : []
   return motoreFermo(q, ora) + righe.map((t) => `<span class="fonte guasto">${segno('errore')}<span>${e(t)}</span></span>`).join('') + avvisi.map((t) => `<span class="fonte avviso">${segno('aspetta')}<span>${e(t)}</span></span>`).join('')
 }
@@ -198,7 +216,7 @@ const laCoda = (c) => (c.diTutti || !c.bot ? T.coda.theQueue : T.coda.botQueue(e
 const lisciaNome = (t) => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 /** Il lucchetto, disegnato a mano sulla griglia 24×24 delle icone: l'arco a tratto, il corpo pieno. */
 const lucchetto = (attributi = '') => `<svg class="lucch-i" viewBox="0 0 24 24" aria-hidden="true"${attributi}><path d="M7.5 11V8a4.5 4.5 0 0 1 9 0v3"/><rect class="p" x="5" y="11" width="14" height="10"/></svg>`
-const NOME_PROGRAMMA = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', 'cursor-agent': 'Cursor', pi: 'Pi' }
+const NOME_PROGRAMMA = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', opencode2: 'OpenCode', 'cursor-agent': 'Cursor', pi: 'Pi', copilot: 'Copilot', dsh: 'DeepSeek Harness', muse: 'Muse', omp: 'OMP' }
 /**
  * Chi è nella sandbox, adesso. Una prova si lega a un agente dell'Office dal suo terminale e, se non
  * basta, dal bot che l'ha lanciata (per casa o per nome, senza badare a maiuscole ed emoji). `perAgente`:
@@ -605,6 +623,37 @@ const rigaStat = (classe, nome, valore) => `<span class="r ${classe}${valore ? '
 /** Un agente di cui non si sa niente: tutte le righe risultano mancanti. */
 const SCONOSCIUTO = { modello: '', sforzo: '', contesto: null, finestra: null, contestoPct: null, cacheScade: null, subAttivi: 0, subConclusi: null }
 
+/** Quante righe di sub-agenti si mostrano su una scheda: oltre, una riga dice quanti altri sono al lavoro. */
+const SUB_IN_VISTA = 4
+/**
+ * I sub-agenti al lavoro, una riga corta per uno sotto il loro numero: cosa sono (tipo o descrizione), e a destra il modello
+ * e da quanto girano, quando il file di stato li dà. Niente righe se il file dà solo quanti sono.
+ */
+function righeSub(a, ora) {
+  // Le righe valgono solo insieme al numero: un agente che non ne ha al lavoro non ne mostra.
+  const sub = a.subAttivi > 0 && Array.isArray(a.sub) ? a.sub : []
+  if (!sub.length) return ''
+  const righe = sub.slice(0, SUB_IN_VISTA).map((s) => {
+    const dopo = [s.modello ? e(s.modello) : '', typeof s.da === 'number' ? e(durata((ora - s.da) / 1000)) : ''].filter(Boolean).join(' · ')
+    return `<span class="r sub-uno"><span class="su taglia" title="${e(s.cosa)}">↳ ${e(s.cosa || T.stat.subAgent)}</span><span class="v">${dopo}</span></span>`
+  })
+  const altri = Math.max(a.subAttivi || 0, sub.length) - righe.length
+  if (altri > 0) righe.push(`<span class="r sub-uno altri"><span class="su">${e(T.stat.subMore(altri))}</span></span>`)
+  return righe.join('')
+}
+
+/** Lo sforzo a segmenti (▮▮▮▯▯) e in parole. Vuoto: non si sa. */
+function segniSforzo(a) {
+  const pieni = SFORZI[a.sforzo]
+  return a.sforzo ? `${pieni ? `<span class="seg" aria-hidden="true"><b>${'▮'.repeat(pieni)}</b>${'▯'.repeat(5 - pieni)}</span> ` : ''}${e(a.sforzo)}` : ''
+}
+/**
+ * Senza un file di stato: contesto, cache e sub-agenti non li dà nessuno, e le loro righe vuote non si mostrano. Restano
+ * modello e sforzo quando li dà la CLI (i worker di orchestrazione), e solo quelli che dà.
+ */
+const statisticheSenzaStato = (a) =>
+  a && (a.modello || a.sforzo) ? `<span class="stat">${a.modello ? rigaStat('modello', T.stat.model, e(a.modello)) : ''}${a.sforzo ? rigaStat('sforzo', T.stat.effort, segniSforzo(a)) : ''}</span>` : ''
+
 /**
  * Modello, sforzo, contesto, cache e sub-agenti. Lo sforzo a segmenti (▮▮▮▯▯), il contesto come barra
  * col vuoto tratteggiato e «37% di 1M» (ambra dal 60%, rosso dall'80%), la cache come conto alla
@@ -612,8 +661,7 @@ const SCONOSCIUTO = { modello: '', sforzo: '', contesto: null, finestra: null, c
  */
 export function statistiche(a, ora, prima = '') {
   a = a || SCONOSCIUTO
-  const pieni = SFORZI[a.sforzo]
-  const sforzo = a.sforzo ? `${pieni ? `<span class="seg" aria-hidden="true"><b>${'▮'.repeat(pieni)}</b>${'▯'.repeat(5 - pieni)}</span> ` : ''}${e(a.sforzo)}` : ''
+  const sforzo = segniSforzo(a)
   const pct = a.contestoPct
   const tono = pct >= 80 ? 'c-errore' : pct >= 60 ? 'c-aspetta' : 'c-menta'
   const finestra = a.finestra ? gettoni(a.finestra) : ''
@@ -627,7 +675,7 @@ export function statistiche(a, ora, prima = '') {
   const mancano = [[T.stat.model, a.modello], [T.stat.effort, sforzo], [T.stat.context, pct !== null], [T.stat.cache, cache], [T.stat.subAgents, sub]].filter(([, c]) => !c).map(([n]) => n)
   // File di stato fermo: i valori sono gli ultimi che portava. Restano, spenti, con «not updated since 10:53».
   const vecchia = a.vecchio !== undefined
-  return `<span class="stat${vecchia ? ' vecchia' : ''}">${vecchia ? nonAggiornato(a.vecchio) : ''}${prima}${rigaStat('modello', T.stat.model, e(a.modello))}${rigaStat('sforzo', T.stat.effort, sforzo)}${contesto}${rigaStat('cache', T.stat.cache, cache)}${rigaStat(`sub${a.subAttivi || a.subConclusi ? '' : ' zero'}`, T.stat.subAgents, sub)}${mancano.length ? `<span class="mancanti">${T.stat.missingList(mancano.join(', '))}</span>` : ''}</span>`
+  return `<span class="stat${vecchia ? ' vecchia' : ''}">${vecchia ? nonAggiornato(a.vecchio) : ''}${prima}${rigaStat('modello', T.stat.model, e(a.modello))}${rigaStat('sforzo', T.stat.effort, sforzo)}${contesto}${rigaStat('cache', T.stat.cache, cache)}${rigaStat(`sub${a.subAttivi || a.subConclusi ? '' : ' zero'}`, T.stat.subAgents, sub)}${righeSub(a, ora)}${mancano.length ? `<span class="mancanti">${T.stat.missingList(mancano.join(', '))}</span>` : ''}</span>`
 }
 
 // ---------- lo stato di un bot, uguale nel diagramma e nelle tabelle ----------
@@ -1532,7 +1580,7 @@ function menuScelte(q) {
 /** Dove si risponde a una voce: la chat del bot che ce l'ha. Se Orca non la trova (o non si sa dov'è), la sua scheda nella Panoramica. */
 const versoChat = (q, v) => {
   const nome = (v && v.bot) || q.coda.bot
-  const chat = chatDi(q.bot.find((b) => b.nome === nome && (!v || (b.server?.via ?? '') === (v.server?.via ?? ''))))
+  const chat = chatDi(q.bot.find((b) => b.nome === nome && (!v || (b.server?.via ?? '') === (v.server?.via ?? ''))), (v && v.chat) || '')
   return { azione: azApri(chat, 'bot:' + nome), dice: chat ? T.coda.answerIn(nome) : T.coda.goCard(nome), inOrca: Boolean(chat) }
 }
 
@@ -2142,7 +2190,7 @@ function schedaAgente(a, stanza, dati) {
   const va = siApre(bersaglio) ? `<button type="button" class="tasto"${azApri(bersaglio)}>${a.bot ? T.ufficio.openChat : a.terminale ? T.ufficio.openTerminal : T.ufficio.openInOrca} ›</button>` : `<span class="muto">${T.ufficio.noTab}</span>`
   return `<aside class="scheda-agente box c-${k}${SVEGLIO(a) || a.insieme ? ' acceso' : ''}${a.insieme ? ' anche-lavoro' : ''}" id="scheda-agente" aria-label="${e(a.nome)}"><span class="tag">${e(tipo)} · ${e(stanza)}</span><button type="button" class="chiudi" data-scegli="" data-k="scheda:chiudi" aria-label="${T.ufficio.closeCard}" title="${T.ufficio.close}">✕</button>
     <div class="chi">${ritratto({ nome: a.nome, bot: a.bot, ...dati.fotoBot.get(a.nome.toLowerCase()), ...cartDi(a, dati.q), sbx: a.sbx, ctx: ctxDi(a) })}<div><div class="nome taglia">${suServer(a)}${e(nomeBreve(a))}</div>${numeroCtx(a, 'div')}${a.insieme ? `<div class="s">${dueSegni(a.insieme)}</div>` : `<div class="s c-${k}">${segno(k)} ${e(dici(a.stato))}${secondi === null ? '' : T.tempo.forDur(durata(secondi))}${a.statoVecchio ? ` · ${T.fermo.notUpdated}` : ''}</div>`}${suCosa(a, dati.q)}${tastiSandbox(a.sbx, 'scheda')}${fa ? `<div class="fa">${e(fa)}</div>` : `<div class="fa muto">${T.ufficio.nothingToReport}</div>`}</div></div>
-    ${statistiche(a, dati.ora)}${figli}${altro.length ? `<p class="meta">${altro.map((t) => `<span>${e(t)}</span>`).join('')}</p>` : ''}
+    ${dati.q.fonti.motore.spento ? statisticheSenzaStato(a) : statistiche(a, dati.ora)}${figli}${altro.length ? `<p class="meta">${altro.map((t) => `<span>${e(t)}</span>`).join('')}</p>` : ''}
     <p class="azioni">${va}</p></aside>`
 }
 

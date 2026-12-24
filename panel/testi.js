@@ -150,6 +150,9 @@ const TESTI = {
     context: 'context',
     cache: 'cache',
     subAgents: 'sub-agents',
+    // One sub-agent at work whose kind the state file does not say, and how many more are at work than the lines shown.
+    subAgent: 'sub-agent',
+    subMore: (n) => `+${n} more`,
     agent: 'agent',
     session: 'session',
     of: (w) => `of ${w}`,

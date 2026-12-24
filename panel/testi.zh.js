@@ -151,6 +151,8 @@ export const ZH = {
     context: '上下文',
     cache: '缓存',
     subAgents: '子智能体',
+    subAgent: '子智能体',
+    subMore: (n) => `另有 ${n} 个`,
     agent: '智能体',
     session: '会话',
     of: (w) => `共 ${w}`,
