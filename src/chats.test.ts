@@ -131,6 +131,31 @@ test('when Orca does not open the chat the click falls back to the bot\'s home, 
   assert.deepEqual(f.lanci, [])
 })
 
+test('an answer that does not name the chat is not a success: the bot\'s home opens, and the note says why', async () => {
+  const f = finte()
+  const { host, worker } = await monta(f)
+  await worker.request('regia.aggiorna')
+  const lancia = f.dip.lancia
+  f.dip.lancia = async (e, a, s) => (a.join(' ').startsWith('bot chats open ') ? JSON.stringify({ ok: true, result: { chatId: '', focused: true } }) : lancia(e, a, s))
+  const b = { percorso: `${HOME}/.orca/bots/atlas`, terminale: null, bot: BOTS.atlas.id, chat: CHATS.pricing }
+  assert.deepEqual(await worker.request('regia.apri', b), { aperto: true, come: 'scheda', motivo: "Opened Atlas's workspace, not the chat: the answer of Orca does not name this chat." })
+  assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'folder:demo-home-0' }])
+})
+
+test('a click that names a malformed server opens nothing: it never becomes a click on this computer', async () => {
+  const f = finte()
+  const { host, worker } = await monta(f)
+  await worker.request('regia.aggiorna')
+  const b = { percorso: `${HOME}/.orca/bots/atlas`, terminale: 'term_demo', bot: BOTS.atlas.id, chat: CHATS.pricing }
+  f.lanci.length = 0
+  for (const server of ['--all', ' hub', 'hub ', 'local', 'a"b', 'a\nb', 'x'.repeat(129), 7, 0, false, true, {}, ['hub']]) assert.deepEqual(await worker.request('regia.apri', { ...b, server }), { aperto: false, motivo: 'Cannot find this tab in Orca.' }, JSON.stringify(server))
+  assert.deepEqual(f.lanci, [])
+  assert.equal(host.callsOf('workspace.open').length + host.callsOf('terminal.focus').length, 0)
+  // No server, or an empty one, is this computer, as always.
+  for (const altro of [{}, { server: '' }]) assert.deepEqual(await worker.request('regia.apri', { ...b, ...altro }), { aperto: true, come: 'chat' })
+  assert.equal(f.lanci.length, 2)
+})
+
 test('"open chat" on a bot in the Office opens the chat it is showing, not always the Home Chat', async () => {
   const f = finte()
   const casa = (f.cli['worktree ps --limit 300'].worktrees as any[]).find((w) => w.bot === 'Atlas' && w.botHome)

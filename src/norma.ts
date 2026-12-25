@@ -411,6 +411,8 @@ export const NOME_SERVER = /^(?![-\s])(?!local$)[^\p{Cc}\p{Zl}\p{Zp}'"`\\]{1,128
  * `orca_session_id:` davanti. Lettere, cifre, `_`, `:`, `.` e `-`, mai un `-` in testa: solo così entra in un comando.
  */
 export const ID_CHAT = /^[A-Za-z0-9][A-Za-z0-9_:.-]{0,119}$/
+/** L'id nudo di una chat, per confrontarne due: senza i prefissi facoltativi e senza maiuscole. Vuoto se non è un id. */
+export const idChatNudo = (id: unknown): string => (typeof id === 'string' && ID_CHAT.test(id) ? id.replace(/^(?:chat:)?(?:orca_session_id:)?/, '').toLowerCase() : '')
 
 /** Il server abbinato su cui vive un bot (`server` in `bot list`). Null: questo computer. `via` null: non si sa come chiederlo. */
 export function serverDi(bot: Grezzo): import('./protocol').ServerDiBot | null {

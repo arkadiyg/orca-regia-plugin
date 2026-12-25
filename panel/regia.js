@@ -353,7 +353,7 @@ const ATTESA_QUADRO_MS = 120_000
 async function carica(nome = 'regia.quadro') {
   try {
     const prima = quadro
-    quadro = await api.plugin.request(nome, { timeoutMs: ATTESA_QUADRO_MS })
+    quadro = await api.plugin.request(nome, {}, { timeoutMs: ATTESA_QUADRO_MS })
     // Una lingua scelta altrove (un altro pannello, la finestra fuori da Orca) arriva col quadro: si segue la più recente.
     lingue?.segui(quadro?.linguaScelta)
     animazioni(quadro)

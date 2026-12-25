@@ -32,7 +32,7 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
-import { avatarDi, botUnici, ID_CHAT, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
+import { avatarDi, botUnici, ID_CHAT, idChatNudo, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
 import { agenteDaChiudere, daLegare, inUnTerminale, leggiLegame, type LegameWorker } from './chat'
 import type { SceltaInviata } from './protocol'
 
@@ -485,7 +485,7 @@ export type EsitoChat = { aperta: true; attiva: boolean } | { aperta: false; mot
 
 /**
  * Apre una chat di un bot con la CLI, un tentativo solo. `server`: il bot vive su quel server abbinato, e il comando va lì.
- * Vale solo una risposta che nomina la chat aperta (`chatId`): un'Orca che non ha ancora questo comando può rispondere
+ * Vale solo una risposta che nomina la chat chiesta (`chatId`): un'Orca che non ha ancora questo comando può rispondere
  * altro, o dire di no, e allora chi chiama ripiega sulla casa del bot.
  */
 export async function apriChat(dip: Dipendenze, eseguibile: string, x: { bot: string; chat: string; server?: string }): Promise<EsitoChat> {
@@ -498,6 +498,9 @@ export async function apriChat(dip: Dipendenze, eseguibile: string, x: { bot: st
   }
   if (!dati?.ok) return { aperta: false, motivo: motivoCorto(dati?.error?.message ?? dati?.error?.code ?? 'Orca refused') }
   if (typeof dati.result?.chatId !== 'string') return { aperta: false, motivo: 'this Orca cannot open a chat by its id yet (the command is `orca bot chats open`)' }
+  // Orca ripete l'id chiesto, col prefisso o senza: vuoto, malformato o di un'altra chat non dice che questa si è aperta.
+  const aperta = idChatNudo(dati.result.chatId)
+  if (!aperta || aperta !== idChatNudo(x.chat)) return { aperta: false, motivo: 'the answer of Orca does not name this chat' }
   return { aperta: true, attiva: dati.result.focused === true }
 }
 

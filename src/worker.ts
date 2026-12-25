@@ -1235,7 +1235,10 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
    */
   async function apri(b: Bersaglio): Promise<{ aperto: boolean; come?: 'terminale' | 'scheda' | 'chat'; motivo?: string }> {
     const chat = typeof b?.chat === 'string' && ID_CHAT.test(b.chat) ? b.chat : ''
-    const server = typeof b?.server === 'string' && NOME_SERVER.test(b.server) ? b.server : ''
+    // Senza server, o vuoto: questo computer. Un server detto ma malformato non diventa mai questo computer: non si apre niente.
+    const detto: unknown = b?.server ?? ''
+    if (detto !== '' && !(typeof detto === 'string' && NOME_SERVER.test(detto))) return { aperto: false, motivo: 'Cannot find this tab in Orca.' }
+    const server = detto as string
     const suo = chat && typeof b?.bot === 'string' && ID_BOT.test(b.bot) ? (memoria.grezza?.bots ?? []).find((x: any) => String(x?.id).toLowerCase() === String(b.bot).toLowerCase() && (serverDi(x)?.via ?? '') === server) : undefined
     if (!suo) return apriScheda(b)
     const muto = server && memoria.muti[server] !== undefined && dip.adesso() - memoria.muti[server] < RIPROVA_SERVER_MS

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.7-ag.2 — 2026-12-25
+
+Fixes from a review of 0.9.7-ag.1. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
+
+- **A click that names a malformed server opens nothing.** The bad name was read as "this computer", so with the id of a local bot and chat it could bring a local chat to the front. The panel itself does not send such names.
+- **A chat counts as opened only when Orca's answer names that chat.** Any text passed as its id, even an empty one, and the bot's workspace was then not opened instead. The id is compared without its optional prefixes (`chat:`, `orca_session_id:`).
+- **The panel now really waits two minutes for the picture.** The limit added in 0.9.7 was passed in the wrong place, so Orca's default of 30 seconds still applied.
+
 ## 0.9.7-ag.1 — 2026-12-24
 
 Regia 0.9.7 merged into the fork, on top of 0.9.6-ag.5. Same capabilities and settings as 0.9.6-ag.5. Everything in 0.9.7 below holds here, except as follows.

@@ -2541,6 +2541,19 @@ test('a chat link runs `bot chats open` with the chat and the bot, both validate
   assert.deepEqual(await prova('missing'), { aperta: false, motivo: 'spawn orca ENOENT' })
 })
 
+test('a chat counts as opened only when the answer names that very chat, with or without Orca\'s prefixes', async () => {
+  const { apriChat } = await import('./fonti')
+  const CHAT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  const f = finte()
+  const prova = (chat: string, chatId: unknown) => apriChat({ ...f.dip, lancia: async () => JSON.stringify({ ok: true, result: { chatId, focused: true } }) }, 'orca', { bot: ATLAS, chat })
+  for (const bad of ['', ' ', 'chat:', 'orca_session_id:', 'chat:orca_session_id:', '--focus', 'a b', `${CHAT} `, 'x'.repeat(121), 'dddddddd-dddd-4ddd-8ddd-dddddddddddd']) assert.deepEqual(await prova(CHAT, bad), { aperta: false, motivo: 'the answer of Orca does not name this chat' }, JSON.stringify(bad))
+  for (const bad of [null, undefined, 7, {}, [CHAT]]) assert.equal((await prova(CHAT, bad)).aperta, false, JSON.stringify(bad))
+  // A prefix alone names no chat, also when it is what was asked.
+  assert.equal((await prova('chat:', 'chat:')).aperta, false)
+  const forme = [CHAT, CHAT.toUpperCase(), `chat:${CHAT}`, `orca_session_id:${CHAT}`, `chat:orca_session_id:${CHAT}`]
+  for (const chiesta of forme) for (const detta of forme) assert.deepEqual(await prova(chiesta, detta), { aperta: true, attiva: true }, `${chiesta} ${detta}`)
+})
+
 // The effort of the orchestration workers: `worker-show --full`, in the background, once per dispatch.
 const DISPATCH_DEMO = ['ctx_demo_p2', 'ctx_demo_11', 'ctx_demo_n1', 'ctx_demo_9', 'ctx_demo_j3', 'ctx_demo_7']
 /** The dispatches `worker-show` was launched for, in order. */
@@ -2853,7 +2866,9 @@ test('the backlog of worker-show never grows past the cap, however many dispatch
 test('the panel waits two minutes for a picture, not the 30 seconds of the default: a slow CLI is not a dead worker', () => {
   const sorgente = readFileSync(new URL('../panel/regia.js', import.meta.url), 'utf8')
   assert.match(sorgente, /const ATTESA_QUADRO_MS = 120_000\b/)
-  assert.match(sorgente, /api\.plugin\.request\(nome, \{ timeoutMs: ATTESA_QUADRO_MS \}\)/)
+  // The options are the third argument: as the second they are the input, and the default stays.
+  assert.match(sorgente, /api\.plugin\.request\(nome, \{\}, \{ timeoutMs: ATTESA_QUADRO_MS \}\)/)
+  assert.doesNotMatch(sorgente, /plugin\.request\([^,()]+, \{ timeoutMs:/)
 })
 
 test('the Office card of an agent leaves out the five state-file rows when no state file is set', async () => {
