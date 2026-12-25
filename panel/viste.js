@@ -172,7 +172,7 @@ export const chatDi = (b, quale = '') => {
   // non si sono lette (nessun percorso) la casa la cerca il worker.
   const suo = b?.server?.via ? { server: b.server.via, ...(b.id ? { bot: b.id } : {}) } : {}
   const id = quale === null ? '' : quale || (b && b.chatHome && b.chatHome.id)
-  const chat = id && b?.id ? { bot: b.id, chat: id } : {}
+  const chat = typeof id === 'string' && id && b?.id ? { bot: b.id, chat: id } : {}
   if (percorso) return { percorso, terminale: null, ...suo, ...chat }
   return suo.bot || chat.chat ? { percorso: null, terminale: null, ...suo, ...chat } : null
 }
@@ -203,16 +203,28 @@ export function motoreFermo(q, ora) {
   return `<div class="motore-fermo"><span class="mf-t">${segno('errore')}<b>${T.fermo.title}</b><span class="mf-da">${e(da)}</span></span><span class="mf-c">${e(cosa)}</span><span class="mf-r">${T.fermo.restart}</span></div>`
 }
 
+/** Da quanti secondi una fonte deve tacere, con dati buoni a schermo, prima che il pannello lo dica. */
+const TACE_DA_S = 60
+/**
+ * Dopo quanti secondi senza un quadro nuovo si dice «Not updating». Di solito 30. Dove la CLI è lenta un giro dura decine di
+ * secondi (`durataGiro`), e il quadro dopo arriva dopo un altro giro e la pausa tra i due: si aspettano due giri in più. Mai
+ * più di cinque minuti: un worker fermo si dice comunque.
+ */
+const attesaQuadro = (q) => Math.min(300, 30 + (typeof q.durataGiro === 'number' && q.durataGiro > 0 ? Math.round((2 * q.durataGiro) / 1000) : 0))
+
 export function fonti(q, ora) {
   const f = q.fonti
   const righe = []
   const eta = Math.max(0, Math.round((ora - q.quando) / 1000))
-  if (eta > 30) righe.push(T.fonti.notUpdating(fa(q.quando, ora)))
-  if (!f.cli.ok) righe.push(f.cli.quando ? T.fonti.botsCliStale(fa(f.cli.quando, ora)) : f.motore.spento ? T.fonti.botsCliDown : T.fonti.botsCliOnlyState)
+  if (eta > attesaQuadro(q)) righe.push(T.fonti.notUpdating(fa(q.quando, ora)))
+  // Un giro mancato con dati buoni di pochi secondi fa non è un allarme: lo diventa se dura (`TACE_DA_S`). Senza nessun dato si dice subito.
+  if (!f.cli.ok && (!f.cli.quando || (ora - f.cli.quando) / 1000 > Math.max(TACE_DA_S, attesaQuadro(q)))) righe.push(f.cli.quando ? T.fonti.botsCliStale(fa(f.cli.quando, ora)) : f.motore.spento ? T.fonti.botsCliDown : T.fonti.botsCliOnlyState)
   // Un server abbinato acceso nel menu che non risponde si segnala: quello che ha resta com'era.
   // Con «tutti» accesi, uno che non risponde e di cui a schermo non c'è niente (spento, o mai raggiunto) non è un allarme.
+  // Una lettura mancata nemmeno: si segnala quando tace da più di un minuto, cioè non ha risposto nemmeno alla riprova.
   const haQualcosa = (via) => q.bot.some((b) => b.server && b.server.via === via)
-  if (f.cli.ok) for (const s of f.cli.server ?? []) if (s.letto && !s.ok && (haQualcosa(s.via) || (q.serverScelto && q.serverScelto.via) !== '*')) righe.push(T.fonti.serverSilent(s.nome))
+  const taceDavvero = (s) => typeof s.zittoDa !== 'number' || (ora - s.zittoDa) / 1000 >= TACE_DA_S
+  if (f.cli.ok) for (const s of f.cli.server ?? []) if (s.letto && !s.ok && taceDavvero(s) && (haQualcosa(s.via) || (q.serverScelto && q.serverScelto.via) !== '*')) righe.push(T.fonti.serverSilent(s.nome))
   const avvisi = f.cli.ok && f.cli.parziale ? [T.fonti.botsPartial(fa(f.cli.parziale.da, ora), f.cli.parziale.secondi)] : []
   return motoreFermo(q, ora) + righe.map((t) => `<span class="fonte guasto">${segno('errore')}<span>${e(t)}</span></span>`).join('') + avvisi.map((t) => `<span class="fonte avviso">${segno('aspetta')}<span>${e(t)}</span></span>`).join('')
 }
@@ -225,7 +237,7 @@ const laCoda = (c) => (c.diTutti || !c.bot ? T.coda.theQueue : T.coda.botQueue(e
 const lisciaNome = (t) => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 /** Il lucchetto, disegnato a mano sulla griglia 24×24 delle icone: l'arco a tratto, il corpo pieno. */
 const lucchetto = (attributi = '') => `<svg class="lucch-i" viewBox="0 0 24 24" aria-hidden="true"${attributi}><path d="M7.5 11V8a4.5 4.5 0 0 1 9 0v3"/><rect class="p" x="5" y="11" width="14" height="10"/></svg>`
-const NOME_PROGRAMMA = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', 'cursor-agent': 'Cursor', pi: 'Pi' }
+const NOME_PROGRAMMA = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', opencode2: 'OpenCode', 'cursor-agent': 'Cursor', pi: 'Pi', copilot: 'Copilot', dsh: 'DeepSeek Harness', muse: 'Muse', omp: 'OMP' }
 /**
  * Chi è nella sandbox, adesso. Una prova si lega a un agente dell'Office dal suo terminale e, se non
  * basta, dal bot che l'ha lanciata (per casa o per nome, senza badare a maiuscole ed emoji). `perAgente`:
@@ -645,6 +657,41 @@ function rigaContesto(a) {
     : `<span class="r ctx" title="${T.stat.contextUsed(e(gettoni(a.contesto)), e(finestra))}"><span class="k">${T.stat.context}</span>${barra(pct, tono)}<span class="v${pct >= 60 ? ` ${tono} vivo` : ''}"><b class="num">${pct}%</b> ${T.stat.of(e(finestra))}</span></span>`
 }
 
+/** Quante righe di sub-agenti si mostrano su una scheda: oltre, una riga dice quanti altri sono al lavoro. */
+const SUB_IN_VISTA = 4
+/**
+ * I sub-agenti al lavoro, una riga corta per uno sotto il loro numero: cosa sono (tipo o descrizione), e a destra il modello
+ * e da quanto girano, quando il file di stato li dà. Niente righe se il file dà solo quanti sono.
+ */
+function righeSub(a, ora) {
+  // Le righe valgono solo insieme al numero: un agente che non ne ha al lavoro non ne mostra.
+  const sub = a.subAttivi > 0 && Array.isArray(a.sub) ? a.sub : []
+  if (!sub.length) return ''
+  const righe = sub.slice(0, SUB_IN_VISTA).map((s) => {
+    const dopo = [s.modello ? e(s.modello) : '', typeof s.da === 'number' ? e(durata((ora - s.da) / 1000)) : ''].filter(Boolean).join(' · ')
+    return `<span class="r sub-uno"><span class="su taglia" title="${e(s.cosa)}">↳ ${e(s.cosa || T.stat.subAgent)}</span><span class="v">${dopo}</span></span>`
+  })
+  const altri = Math.max(a.subAttivi || 0, sub.length) - righe.length
+  if (altri > 0) righe.push(`<span class="r sub-uno altri"><span class="su">${e(T.stat.subMore(altri))}</span></span>`)
+  return righe.join('')
+}
+
+/** Lo sforzo a segmenti (▮▮▮▯▯) e in parole. Vuoto: non si sa. */
+function segniSforzo(a) {
+  const pieni = SFORZI[a.sforzo]
+  return a.sforzo ? `${pieni ? `<span class="seg" aria-hidden="true"><b>${'▮'.repeat(pieni)}</b>${'▯'.repeat(5 - pieni)}</span> ` : ''}${e(a.sforzo)}` : ''
+}
+/**
+ * Senza un file di stato: cache e sub-agenti non li dà nessuno, e le loro righe vuote non si mostrano. Restano modello e
+ * sforzo quando li dà la CLI (i worker di orchestrazione), l'account (`prima`) e, con `conCtx` (acceso «show context
+ * use»), la riga del contesto letta dalla trascrizione.
+ */
+const statisticheSenzaStato = (a, prima = '', conCtx = false) => {
+  if (!a) return ''
+  const righe = `${prima}${a.modello ? rigaStat('modello', T.stat.model, e(a.modello)) : ''}${a.sforzo ? rigaStat('sforzo', T.stat.effort, segniSforzo(a)) : ''}${conCtx ? rigaContesto(a) : ''}`
+  return righe ? `<span class="stat">${righe}</span>` : ''
+}
+
 /**
  * Modello, sforzo, contesto, cache e sub-agenti. Lo sforzo a segmenti (▮▮▮▯▯), il contesto come barra
  * col vuoto tratteggiato e «37% di 1M» (ambra dal 60%, rosso dall'80%), la cache come conto alla
@@ -652,8 +699,7 @@ function rigaContesto(a) {
  */
 export function statistiche(a, ora, prima = '') {
   a = a || SCONOSCIUTO
-  const pieni = SFORZI[a.sforzo]
-  const sforzo = a.sforzo ? `${pieni ? `<span class="seg" aria-hidden="true"><b>${'▮'.repeat(pieni)}</b>${'▯'.repeat(5 - pieni)}</span> ` : ''}${e(a.sforzo)}` : ''
+  const sforzo = segniSforzo(a)
   const conCtx = a.contestoPct !== null || CTX.valoreSenza(a)
   const resta = a.cacheScade === null ? null : (a.cacheScade - ora) / 1000
   const cache = resta === null ? '' : resta > 0 ? `<span class="muto lungo">${T.stat.expiresIn}</span><span class="conto num" data-scade="${a.cacheScade}">${conto(resta)}</span>` : `<span class="fredda">${T.stat.cold}</span><span class="muto lungo">${T.tempo.forDur(durata(-resta))}</span>`
@@ -661,7 +707,7 @@ export function statistiche(a, ora, prima = '') {
   const mancano = [[T.stat.model, a.modello], [T.stat.effort, sforzo], [T.stat.context, conCtx], [T.stat.cache, cache], [T.stat.subAgents, sub]].filter(([, c]) => !c).map(([n]) => n)
   // File di stato fermo: i valori sono gli ultimi che portava. Restano, spenti, con «not updated since 10:53».
   const vecchia = a.vecchio !== undefined
-  return `<span class="stat${vecchia ? ' vecchia' : ''}">${vecchia ? nonAggiornato(a.vecchio) : ''}${prima}${rigaStat('modello', T.stat.model, e(a.modello))}${rigaStat('sforzo', T.stat.effort, sforzo)}${rigaContesto(a)}${rigaStat('cache', T.stat.cache, cache)}${rigaStat(`sub${a.subAttivi || a.subConclusi ? '' : ' zero'}`, T.stat.subAgents, sub)}${mancano.length ? `<span class="mancanti">${T.stat.missingList(mancano.join(', '))}</span>` : ''}</span>`
+  return `<span class="stat${vecchia ? ' vecchia' : ''}">${vecchia ? nonAggiornato(a.vecchio) : ''}${prima}${rigaStat('modello', T.stat.model, e(a.modello))}${rigaStat('sforzo', T.stat.effort, sforzo)}${rigaContesto(a)}${rigaStat('cache', T.stat.cache, cache)}${rigaStat(`sub${a.subAttivi || a.subConclusi ? '' : ' zero'}`, T.stat.subAgents, sub)}${righeSub(a, ora)}${mancano.length ? `<span class="mancanti">${T.stat.missingList(mancano.join(', '))}</span>` : ''}</span>`
 }
 
 // ---------- lo stato di un bot, uguale nel diagramma e nelle tabelle ----------
@@ -2187,7 +2233,7 @@ function schedaAgente(a, stanza, dati) {
   const va = siApre(bersaglio) ? `<button type="button" class="tasto"${azApri(bersaglio)}>${a.bot ? T.ufficio.openChat : a.terminale ? T.ufficio.openTerminal : T.ufficio.openInOrca} ›</button>` : `<span class="muto">${T.ufficio.noTab}</span>`
   return `<aside class="scheda-agente box c-${k}${SVEGLIO(a) || a.insieme ? ' acceso' : ''}${a.insieme ? ' anche-lavoro' : ''}" id="scheda-agente" aria-label="${e(a.nome)}"><span class="tag">${e(tipo)} · ${e(stanza)}</span><button type="button" class="chiudi" data-scegli="" data-k="scheda:chiudi" aria-label="${T.ufficio.closeCard}" title="${T.ufficio.close}">✕</button>
     <div class="chi">${ritratto({ nome: a.nome, bot: a.bot, ...dati.fotoBot.get(a.nome.toLowerCase()), ...cartDi(a, dati.q), sbx: a.sbx, ctx: ctxDi(a) })}<div>${nomeInScheda(a, bot, 'nome', 'div')}${numeroCtx(a, 'div')}${a.insieme ? `<div class="s">${dueSegni(a.insieme)}</div>` : `<div class="s c-${k}">${segno(k)} ${e(dici(a.stato))}${secondi === null ? '' : T.tempo.forDur(durata(secondi))}${a.statoVecchio ? ` · ${T.fermo.notUpdated}` : ''}</div>`}${suCosa(a, dati.q)}${tastiSandbox(a.sbx, 'scheda')}${fa ? `<div class="fa">${e(fa)}</div>` : `<div class="fa muto">${T.ufficio.nothingToReport}</div>`}</div></div>
-    ${statistiche(a, dati.ora, rigaConto(a.conto, a.bot))}${figli}${altro.length ? `<p class="meta">${altro.map((t) => `<span>${e(t)}</span>`).join('')}</p>` : ''}
+    ${dati.q.fonti.motore.spento ? statisticheSenzaStato(a, rigaConto(a.conto, a.bot), Boolean(dati.q.fonti.trascrizioni)) : statistiche(a, dati.ora, rigaConto(a.conto, a.bot))}${figli}${altro.length ? `<p class="meta">${altro.map((t) => `<span>${e(t)}</span>`).join('')}</p>` : ''}
     <p class="azioni">${va}</p></aside>`
 }
 

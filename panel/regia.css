@@ -300,6 +300,10 @@ h2 small.num { margin-left: auto; color: var(--testo); font-weight: 600; font-si
 .fredda, .manca { color: var(--spento); }
 .manca { font-style: normal; }
 .stat .mancanti { display: none; color: var(--spento); }
+/* I sub-agenti al lavoro, una riga per uno sotto il loro numero: cosa sono a sinistra (tagliato se non ci sta), modello e durata a destra. */
+.stat .sub-uno { color: var(--tenue); gap: 7px; }
+.stat .sub-uno .su { flex: 1; min-width: 0; }
+.stat .sub-uno .v { color: var(--tenue); flex: none; }
 
 /* Panoramica: il diagramma in cima, poi le schede dei bot; nella scheda del bot che tiene la coda c'è la coda in breve */
 .diagramma { border: 1px solid var(--riga); background: var(--velo); padding: 10px 6px 6px; }
@@ -664,7 +668,7 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 /* I valori in fila sono separati da un punto che sta davanti a ognuno: quello a inizio riga resta fuori dal ritaglio. */
 .carta.ferma .stat { --sep: 18px; display: flex; flex-wrap: wrap; gap: 1px 0; font-size: 11px; margin-left: calc(-1 * var(--sep)); clip-path: inset(0 0 0 var(--sep)); }
 .carta.ferma .stat .r { flex: none; gap: 0; }
-.carta.ferma .stat .k, .carta.ferma .stat .vuota, .carta.ferma .stat .zero, .carta.ferma .stat .lungo { display: none; }
+.carta.ferma .stat .k, .carta.ferma .stat .vuota, .carta.ferma .stat .zero, .carta.ferma .stat .lungo, .carta.ferma .stat .sub-uno { display: none; }
 .carta.ferma .stat .r:not(.ctx)::before { content: "·"; color: var(--spento); width: var(--sep); text-align: center; flex: none; }
 .carta.ferma .stat .ctx, .carta.ferma .stat .mancanti { padding-left: var(--sep); }
 .carta.ferma .stat .v { color: var(--tenue); }

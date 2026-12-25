@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test, afterEach } from 'orca/testing'
 import { BOTS, CHATS, HOME, demoChats, demoHomes, demoSessioni } from '../demo/demo.mjs'
-import { agenteVisto, argomentiChat, argomentiChiudi, argomentiDi, argomentiLegame, argomentiTerminali, chiudiTerminaleDi, COMANDI, dipendenzeVere, ID_CHAT, leggiItem, mandaScelta, memoriaCli, apriChatDi, fondoDi as fondoDelFile, SCADENZA_CHAT_MS, type Dipendenze, type FileAperto } from './fonti'
+import { agenteVisto, argomentiChat, argomentiChiudi, argomentiDi, argomentiLegame, argomentiTerminali, chiudiTerminaleDi, COMANDI, dipendenzeVere, ID_CHAT, leggiItem, mandaScelta, memoriaCli, apriChat, fondoDi as fondoDelFile, type Dipendenze, type FileAperto } from './fonti'
 import { CHIAVE_AGENTI, CHIAVE_CAMPI, dalFondo, finestraDi, FONDO_BYTE, leggiTrascrizione, memoriaTrascrizioni, normaSessioni, sessioneCerta, sessioneDi, type MemoriaTrascrizioni } from './campi'
 import { contiDelle, normaConti, titolareDalFondo } from './conti'
 import { componi, normaCli, normaMotore, oggettoScelta } from './norma'
@@ -32,7 +32,7 @@ function finte(): Finte {
       const c = argomenti.filter((a) => a !== '--json').join(' ')
       lanci.push(c)
       if ([...rifiuta].some((r) => c.startsWith(r))) return JSON.stringify({ ok: false, error: { code: 'invalid_argument', message: 'No such chat' } })
-      if (/^bot chats open /.test(c)) return JSON.stringify({ ok: true, result: { opened: true } })
+      if (/^bot chats open /.test(c)) return JSON.stringify({ ok: true, result: { chatId: c.split(' ')[3], focused: true } })
       if (!(c in cli)) throw new Error('no such command in the demo: ' + c)
       return JSON.stringify({ ok: true, result: cli[c] })
     },
@@ -86,7 +86,7 @@ const bersagli = (html: string, segno: string) => [...html.matchAll(/<button[^>]
 // ---------- opening a chat ----------
 
 test('the command that opens a chat takes a bot id and a chat id, and nothing else', () => {
-  assert.deepEqual(argomentiChat(BOTS.atlas.id, CHATS.pricing), ['bot', 'chats', 'open', '--chat', CHATS.pricing, '--bot', BOTS.atlas.id, '--focus', '--json'])
+  assert.deepEqual(argomentiChat(BOTS.atlas.id, CHATS.pricing), ['bot', 'chats', 'open', CHATS.pricing, '--bot', BOTS.atlas.id, '--focus', '--json'])
   assert.deepEqual(argomentiChat(BOTS.atlas.id, CHATS.pricing, 'hub').slice(-3), ['--environment', 'hub', '--json'])
   for (const chat of ['', '--all', '-x', 'a b', '../x', 'x'.repeat(200)]) {
     assert.equal(ID_CHAT.test(chat), false, chat)
@@ -95,7 +95,7 @@ test('the command that opens a chat takes a bot id and a chat id, and nothing el
   assert.throws(() => argomentiChat('Atlas', CHATS.pricing), /invalid bot id/)
   assert.throws(() => argomentiChat(BOTS.atlas.id, CHATS.pricing, '--help'), /invalid server name/)
   // The general builder does not let the template through with its placeholder in it.
-  assert.throws(() => argomentiDi('apriChat', BOTS.atlas.id), /needs argomentiChat/)
+  assert.throws(() => argomentiDi('chatApri', BOTS.atlas.id), /needs argomentiChat/)
 })
 
 test('a bot card opens its Home Chat, a queue item the chat it came from, or the Home Chat when it does not say', async () => {
@@ -112,7 +112,7 @@ test('a bot card opens its Home Chat, a queue item the chat it came from, or the
   // The click opens that chat, and neither the folder nor a terminal.
   f.lanci.length = 0
   assert.deepEqual(await worker.request('regia.apri', voce(12)), { aperto: true, come: 'chat' })
-  assert.deepEqual(f.lanci, [`bot chats open --chat ${CHATS.pricing} --bot ${BOTS.atlas.id} --focus`])
+  assert.deepEqual(f.lanci, [`bot chats open ${CHATS.pricing} --bot ${BOTS.atlas.id} --focus`])
   assert.equal(host.callsOf('workspace.open').length + host.callsOf('terminal.focus').length, 0)
 })
 
@@ -122,36 +122,13 @@ test('when Orca does not open the chat the click falls back to the bot\'s home, 
   await worker.request('regia.aggiorna')
   const b = { percorso: `${HOME}/.orca/bots/atlas`, terminale: null, bot: BOTS.atlas.id, chat: CHATS.pricing }
   f.rifiuta.add('bot chats open')
-  assert.deepEqual(await worker.request('regia.apri', b), { aperto: true, come: 'scheda' })
+  assert.deepEqual(await worker.request('regia.apri', b), { aperto: true, come: 'scheda', motivo: "Opened Atlas's workspace, not the chat: No such chat." })
   assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'folder:demo-home-0' }])
   // Ids that are not ids never reach a command: straight to the fallback.
   f.lanci.length = 0
-  for (const male of [{ chat: '--all' }, { bot: 'Atlas' }]) assert.equal((await worker.request('regia.apri', { ...b, ...male })).come, 'scheda')
+  // Nor does the id of a bot that `bot list` did not give.
+  for (const male of [{ chat: '--all' }, { bot: 'Atlas' }, { bot: '00000000-0000-4000-8000-00000000dead' }]) assert.equal((await worker.request('regia.apri', { ...b, ...male })).come, 'scheda')
   assert.deepEqual(f.lanci, [])
-})
-
-test('a chat of a bot on a paired server is opened there, then its home here; a silent server is not asked again for a minute', async () => {
-  const f = finte()
-  const visti: { argomenti: string[]; scadenza?: number }[] = []
-  let muto = false
-  f.dip.lancia = async (_e, argomenti, scadenza) => {
-    visti.push({ argomenti, scadenza })
-    if (muto) throw Object.assign(new Error('Command failed'), { killed: true })
-    return JSON.stringify({ ok: true, result: { opened: true } })
-  }
-  const mem = memoriaCli()
-  assert.equal(await apriChatDi(f.dip, '', mem, BOTS.nova.id, CHATS.nova, 'hub'), true)
-  assert.ok(visti[0].argomenti.join(' ').includes('--environment hub'))
-  assert.equal(visti[0].scadenza, SCADENZA_CHAT_MS)
-  muto = true
-  assert.equal(await apriChatDi(f.dip, '', mem, BOTS.nova.id, CHATS.nova, 'hub'), false)
-  assert.equal(await apriChatDi(f.dip, '', mem, BOTS.nova.id, CHATS.nova, 'hub'), false)
-  assert.equal(visti.length, 2)
-  // Through the worker: `--focus` acts on the other computer's window, so the bot's home is opened here as well.
-  muto = false
-  const { host, worker } = await monta(f, {}, { 'workspace.list': { workspaces: [{ id: 'folder:there', kind: 'folder', name: 'Nova', path: '/home/there/nova', branch: null, hostId: 'runtime:hub' }], truncated: false } })
-  assert.deepEqual(await worker.request('regia.apri', { percorso: '/home/there/nova', terminale: null, server: 'hub', bot: BOTS.nova.id, chat: CHATS.nova }), { aperto: true, come: 'scheda' })
-  assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'folder:there' }])
 })
 
 test('"open chat" on a bot in the Office opens the chat it is showing, not always the Home Chat', async () => {
@@ -168,7 +145,7 @@ test('"open chat" on a bot in the Office opens the chat it is showing, not alway
   assert.deepEqual([bersaglio.bot, bersaglio.chat], [BOTS.atlas.id, CHATS.pricing])
   f.lanci.length = 0
   assert.deepEqual(await worker.request('regia.apri', bersaglio), { aperto: true, come: 'chat' })
-  assert.deepEqual(f.lanci, [`bot chats open --chat ${CHATS.pricing} --bot ${BOTS.atlas.id} --focus`])
+  assert.deepEqual(f.lanci, [`bot chats open ${CHATS.pricing} --bot ${BOTS.atlas.id} --focus`])
   // The bot itself (its card) still opens the Home Chat.
   assert.equal(V.chatDi(bot).chat, CHATS.atlas)
 })
@@ -324,7 +301,7 @@ test('the rows: one per open chat, the workers under their projects with the bot
   // A click on a closed chat opens it again.
   f.lanci.length = 0
   assert.deepEqual(await worker.request('regia.apri', atlas.chiuse[0].apri), { aperto: true, come: 'chat' })
-  assert.deepEqual(f.lanci, [`bot chats open --chat ${atlas.chiuse[0].chiave} --bot ${BOTS.atlas.id} --focus`])
+  assert.deepEqual(f.lanci, [`bot chats open ${atlas.chiuse[0].chiave} --bot ${BOTS.atlas.id} --focus`])
 })
 
 test('every chat that is not closed has its row, with or without a tab in Orca; only closed chats are cut to five', () => {

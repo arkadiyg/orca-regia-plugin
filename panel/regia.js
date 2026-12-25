@@ -343,10 +343,17 @@ function posa() {
   if (mosse.nati.size || mosse.spenti.size || mosse.usciti.length || mosse.entrati.size || mosse.partiti.length || mosse.passati.size) timerMosse = setTimeout(posa, 300)
 }
 
+/**
+ * Quanto aspetta il pannello un quadro. Il primo giro legge tutto, un comando della CLI dopo l'altro: dove ogni comando
+ * costa secondi (Windows, tanti bot, un server lontano) i 30 secondi di default non bastano, e il pannello diceva che il
+ * worker non rispondeva mentre stava solo leggendo.
+ */
+const ATTESA_QUADRO_MS = 120_000
+
 async function carica(nome = 'regia.quadro') {
   try {
     const prima = quadro
-    quadro = await api.plugin.request(nome)
+    quadro = await api.plugin.request(nome, { timeoutMs: ATTESA_QUADRO_MS })
     // Una lingua scelta altrove (un altro pannello, la finestra fuori da Orca) arriva col quadro: si segue la più recente.
     lingue?.segui(quadro?.linguaScelta)
     animazioni(quadro)

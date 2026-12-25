@@ -12,7 +12,7 @@
 // bot della gerarchia un messaggio di stato con la sua regola (`regola`, `mandaRegola`), una volta sola per regola.
 // Non tocca i file dei bot.
 //
-// Una terza, che non scrive a nessuno: aprire la chat di un bot su cui si è premuto (`apriChat`, `apriChatDi`). Mostra
+// Una terza, che non scrive a nessuno: aprire la chat di un bot su cui si è premuto (`chatApri`, `apriChat`). Mostra
 // la sua scheda in Orca, davanti; una chat chiusa la riapre. Parte solo da un clic.
 //
 // Una quarta, che ferma qualcosa: chiudere il terminale di un agente della vista «Chats» (`terminali`, `chiudi`,
@@ -32,7 +32,7 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
-import { avatarDi, botUnici, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
+import { avatarDi, botUnici, ID_CHAT, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
 import { agenteDaChiudere, daLegare, inUnTerminale, leggiLegame, type LegameWorker } from './chat'
 import type { SceltaInviata } from './protocol'
 
@@ -56,8 +56,6 @@ export const COMANDI = {
   // Chi ha avviato la consegna di un compito e chi ci lavora (`{compito}`, un id dato da `worker-list`). In sottofondo, solo
   // mentre la vista «Chats» è aperta, e solo per i worker accesi o falliti (vedi `chiediLegami`).
   legame: ['orchestration', 'dispatch-show', '--task', '{compito}'],
-  // Porta davanti, in Orca, proprio quella chat di quel bot (`{chat}`, un id dato da `bot chats` o da un item): solo su un clic.
-  apriChat: ['bot', 'chats', 'open', '--chat', '{chat}', '--bot', '{bot}', '--focus'],
   // I terminali di una cartella (`{scheda}`, `path:<percorso>` dato da `worktree ps`) e la chiusura di uno (`{terminale}`, il
   // suo handle dato da `terminal list` un attimo prima): solo dalla vista «Chats», dopo la conferma.
   terminali: ['terminal', 'list', '--worktree', '{scheda}'],
@@ -67,6 +65,9 @@ export const COMANDI = {
   // Gli account di Claude che Orca conosce, per dire su quale gira una chat: solo con «show last recorded account» acceso e un
   // pannello aperto. Mai `account select`, `add` o `rm`.
   conti: ['account', 'list', '--agent', 'claude'],
+  // Un clic su «open chat» o «answer in <bot>'s chat»: dà a quella chat (`{chat}`, un id di `bot chats` o di un item) la sua
+  // linguetta nella casa del bot `{bot}` e la porta davanti. Non manda niente al bot. Solo da un clic, mai da un giro.
+  chatApri: ['bot', 'chats', 'open', '{chat}', '--bot', '{bot}', '--focus'],
   // I soli comandi che scrivono: una scelta della coda, al bot scelto nel menu «Send choices to»
   // (`{bot}`), come messaggio di stato. `scelta` va nella chat dell'item `{item}`, quando l'item è di quel
   // bot; `sceltaChat` nella sua chat Home, quando l'item è di un altro bot (con la coda di tutti i bot).
@@ -83,8 +84,6 @@ export type NomeComando = keyof typeof COMANDI
 export const ID_BOT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** L'id di una consegna come lo dà `worker-list` (`ctx_…`): lettere, cifre, `_` e `-`, mai un `-` in testa. Solo così entra in un comando. */
 export const ID_CONSEGNA = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
-/** L'id di una chat come lo dà `bot chats` (un UUID, o `bot-group-member-…` per una chat di gruppo): mai un `-` in testa. Solo così entra in un comando. */
-export const ID_CHAT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/
 /** L'handle di un terminale come lo dà `terminal list` (`term_…`). Solo così entra in un comando. */
 export const ID_TERMINALE = /^term_[A-Za-z0-9_-]{1,100}$/
 /** Dove Orca mette la sua CLI su macOS: solo lì si prova, dopo il percorso delle impostazioni e prima di `orca` nel PATH. */
@@ -157,8 +156,16 @@ const MASSIMO_PROVE = 40
 const NOME_STATO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}\.json$/
 const NOME_REGISTRO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.log$/
 
-/** Quanto si aspetta la CLI, per ogni comando in lettura. Le prove ne passano una più corta a `bot list` (`scadenzaBotMs`). */
+/** Quanto si aspetta la CLI per un comando fuori dai giri (un clic), e nei giri dopo che un comando è già stato fermato dalla scadenza. */
 export const SCADENZA_PREDEFINITA_MS = 10_000
+/**
+ * Quanto si aspetta la CLI per ogni lettura di un giro. Lenta non è ferma: su Windows ogni comando costa secondi (`bot list`
+ * fino a 17), e un server abbinato risponde a `bot chats` in 13. Chi risponde entro questo tempo ha risposto, senza avvisi.
+ * Dopo la prima lettura fermata da questa scadenza, il resto del giro verso quello stesso posto aspetta solo
+ * `SCADENZA_PREDEFINITA_MS`: una CLI che non risponde affatto non tiene fermo un giro per minuti.
+ * Le prove ne passano una più corta a `bot list` (`scadenzaBotMs`).
+ */
+export const SCADENZA_LETTURA_MS = 30_000
 /** Dopo che `bot list` o la lettura di un bot non hanno risposto, per quanto non li si richiede: ogni giro costerebbe la scadenza intera. */
 export const RIPROVA_BOT_MS = 60_000
 
@@ -428,11 +435,11 @@ export function argomentiDi(comando: NomeComando, bot?: string, server?: string)
   // `item1`, `scelta` e `sceltaChat` hanno i loro controlli: passano solo da `argomentiCon`; `sforzo` da `argomentiSforzo`; `regola` da `argomentiRegola`.
   if (modello.includes('{item}') || modello.includes('{oggetto}')) throw new Error(`${comando} needs argomentiCon`)
   if (comando === 'regola') throw new Error('regola needs argomentiRegola')
-  if (modello.includes('{chat}')) throw new Error(`${comando} needs argomentiChat`)
   if (modello.includes('{compito}')) throw new Error(`${comando} needs argomentiLegame`)
   if (modello.includes('{scheda}')) throw new Error(`${comando} needs argomentiTerminali`)
   if (modello.includes('{terminale}')) throw new Error(`${comando} needs argomentiChiudi`)
   if (modello.includes('{consegna}')) throw new Error(`${comando} needs argomentiSforzo`)
+  if (modello.includes('{chat}')) throw new Error(`${comando} needs argomentiChat`)
   if (modello.includes('{bot}')) {
     if (!bot || !ID_BOT.test(bot)) throw new Error(`invalid bot id for ${comando}`)
     return [...modello.map((a) => (a === '{bot}' ? bot : a)), ...aServer(comando, server), '--json']
@@ -452,13 +459,6 @@ export function argomentiLegame(compito: string): string[] {
   return [...COMANDI.legame.map((a) => (a === '{compito}' ? compito : a)), '--json']
 }
 
-/** Gli argomenti di `apriChat`: la chat `chat` del bot `bot`. Un id che non è un id li ferma. */
-export function argomentiChat(bot: string, chat: string, server?: string): string[] {
-  if (!ID_BOT.test(bot)) throw new Error('invalid bot id for apriChat')
-  if (!ID_CHAT.test(chat)) throw new Error('invalid chat id for apriChat')
-  return [...COMANDI.apriChat.map((a) => (a === '{chat}' ? chat : a === '{bot}' ? bot : a)), ...aServer('apriChat', server), '--json']
-}
-
 /** Gli argomenti di `terminali`, per la cartella `percorso`: un percorso su più righe, o che non comincia da una radice, lo ferma. */
 export function argomentiTerminali(percorso: string): string[] {
   if (!inUnTerminale({ paneKey: 'a:b' }, { path: percorso })) throw new Error('invalid path for terminali')
@@ -469,6 +469,36 @@ export function argomentiTerminali(percorso: string): string[] {
 export function argomentiChiudi(terminale: string): string[] {
   if (!ID_TERMINALE.test(terminale)) throw new Error('invalid terminal handle for chiudi')
   return [...COMANDI.chiudi.map((a) => (a === '{terminale}' ? terminale : a)), '--json']
+}
+
+export { ID_CHAT }
+
+/** Gli argomenti di `chatApri`: il bot è un UUID, la chat un id di chat, e nient'altro entra. */
+export function argomentiChat(bot: string, chat: string, server?: string): string[] {
+  if (!ID_BOT.test(bot)) throw new Error('invalid bot id for chatApri')
+  if (!ID_CHAT.test(chat)) throw new Error('invalid chat id for chatApri')
+  return [...COMANDI.chatApri.map((a) => (a === '{chat}' ? chat : a === '{bot}' ? bot : a)), ...aServer('chatApri', server), '--json']
+}
+
+/** Com'è andata `bot chats open`: la chat ha la sua linguetta (`attiva`: Orca dice anche di averla portata davanti), o perché no. */
+export type EsitoChat = { aperta: true; attiva: boolean } | { aperta: false; motivo: string }
+
+/**
+ * Apre una chat di un bot con la CLI, un tentativo solo. `server`: il bot vive su quel server abbinato, e il comando va lì.
+ * Vale solo una risposta che nomina la chat aperta (`chatId`): un'Orca che non ha ancora questo comando può rispondere
+ * altro, o dire di no, e allora chi chiama ripiega sulla casa del bot.
+ */
+export async function apriChat(dip: Dipendenze, eseguibile: string, x: { bot: string; chat: string; server?: string }): Promise<EsitoChat> {
+  let dati: any
+  try {
+    dati = JSON.parse(await dip.lancia(eseguibile, argomentiChat(x.bot, x.chat, x.server)))
+  } catch (errore) {
+    if (fermatoDallaScadenza(errore)) return { aperta: false, motivo: 'Orca did not answer in time' }
+    return { aperta: false, motivo: motivoCorto((errore as Error)?.message ?? errore) || 'the Orca CLI did not run' }
+  }
+  if (!dati?.ok) return { aperta: false, motivo: motivoCorto(dati?.error?.message ?? dati?.error?.code ?? 'Orca refused') }
+  if (typeof dati.result?.chatId !== 'string') return { aperta: false, motivo: 'this Orca cannot open a chat by its id yet (the command is `orca bot chats open`)' }
+  return { aperta: true, attiva: dati.result.focused === true }
 }
 
 /** Il numero di un item, per i comandi: un intero positivo e basta. */
@@ -591,8 +621,15 @@ export async function mandaRegola(dip: Dipendenze, eseguibile: string, x: { bot:
   return manda(dip, eseguibile, () => argomentiRegola(x.bot, x.server), x.corpo, FORSE_REGOLA)
 }
 
+/** `~`, `~/…` e, com'è scritto su Windows, `~\…`: dalla cartella di casa. */
 export const espandi = (percorso: string, casa: string): string =>
-  percorso === '~' ? casa : percorso.startsWith('~/') ? casa + percorso.slice(1) : percorso
+  percorso === '~' ? casa : percorso.startsWith('~/') || percorso.startsWith('~\\') ? casa + percorso.slice(1) : percorso
+
+/** La cartella e il nome di un file, tagliando all'ultima barra, dritta o rovescia (Windows). Null: non c'è una cartella. */
+export function dividiPercorso(percorso: string): [string, string] | null {
+  const taglio = Math.max(percorso.lastIndexOf('/'), percorso.lastIndexOf('\\'))
+  return taglio > 0 ? [percorso.slice(0, taglio), percorso.slice(taglio + 1)] : null
+}
 
 /** Un comando, con il primo eseguibile che risponde. Restituisce `result`. */
 async function comando(dip: Dipendenze, eseguibili: string[], nome: NomeComando, bot?: string, scadenzaMs?: number, server?: string): Promise<any> {
@@ -646,6 +683,13 @@ export type MemoriaCli = {
   posti: Record<string, DiPosto>
   /** I server abbinati che non hanno risposto, e quando: per un minuto non gli si chiede niente. «refresh» li richiede comunque. */
   muti: Record<string, number>
+  /**
+   * Da quando un server abbinato che aveva risposto tace, senza una risposta in mezzo: con dati buoni a schermo il pannello
+   * lo dice solo se dura. Di uno che non ha mai risposto non si segna niente: si dice subito.
+   */
+  zitti: Record<string, number>
+  /** I server abbinati che hanno risposto almeno una volta. */
+  sentiti: Record<string, true>
   /** I server abbinati che Orca ha nominato: servono quando per un giro questo computer non risponde. */
   noti: ServerNoto[]
   /** I bot dei server abbinati come `bot list` li ha dati l'ultima volta: restano finché il loro server è lasciato fuori. */
@@ -669,7 +713,7 @@ export type MemoriaCli = {
   legamiInVolo: Set<string>
   legamiFalliti: Map<string, number>
 }
-export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, muti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map(), legami: new Map(), legamiInVolo: new Set(), legamiFalliti: new Map() })
+export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, muti: {}, zitti: {}, sentiti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map(), legami: new Map(), legamiInVolo: new Set(), legamiFalliti: new Map() })
 
 /** Quante `worker-show` insieme, al massimo: ognuna costa più di mezzo secondo, e non deve pesare sui giri. */
 export const SFORZI_INSIEME = 2
@@ -699,6 +743,8 @@ export function chiediSforzi(dip: Dipendenze, eseguibile: string, mem: MemoriaCl
   const elencate = new Set((operai ?? []).map((w) => (typeof w?.dispatchId === 'string' ? w.dispatchId : '')))
   for (const id of [...mem.sforzi.keys()]) if (!elencate.has(id)) mem.sforzi.delete(id)
   for (const id of [...mem.sforziFalliti.keys()]) if (!elencate.has(id)) mem.sforziFalliti.delete(id)
+  // Chi aspettava in fila e non è più elencato non si chiede: con tante consegne che vanno e vengono la fila non cresce.
+  mem.sforziInFila = mem.sforziInFila.filter((id) => elencate.has(id))
   let viste = 0
   for (const w of operai ?? []) {
     const id = typeof w?.dispatchId === 'string' ? w.dispatchId : ''
@@ -707,6 +753,8 @@ export function chiediSforzi(dip: Dipendenze, eseguibile: string, mem: MemoriaCl
     if (mem.sforzi.has(id) || mem.sforziInVolo.has(id) || mem.sforziInFila.includes(id)) continue
     const fallita = mem.sforziFalliti.get(id)
     if (fallita !== undefined && adesso - fallita < RIPROVA_SFORZO_MS) continue
+    // In volo e in fila insieme, mai più del tetto: una raffica di consegne nuove non accoda comandi senza fine.
+    if (mem.sforziInVolo.size + mem.sforziInFila.length >= MASSIMO_SFORZI) break
     mem.sforziInFila.push(id)
   }
   const parti = (): void => {
@@ -817,7 +865,7 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   let bots: any[] = []
   let errore: unknown = new Error('no orca executable found')
   let buono = ''
-  const scadenza = opzioni.scadenzaBotMs ?? SCADENZA_PREDEFINITA_MS
+  const scadenza = opzioni.scadenzaBotMs ?? SCADENZA_LETTURA_MS
   const adesso = dip.adesso()
   let parziale: CliGrezza['parziale'] | undefined
   let fuori: string[] = []
@@ -908,33 +956,46 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   // Una lettura fermata dalla scadenza si salta un minuto, per quel bot e quel comando: un bot lento non svuota gli altri.
   // Quelle della coda non si saltano mai. Dopo una lettura fermata, quel comando non si prova per gli altri bot in questo giro:
   // se chiede a un server che non risponde, ogni bot pagherebbe la scadenza intera. «refresh» (`tutto`) le richiede comunque.
-  // Per un server abbinato vale il server intero: se non risponde, per il giro e per un minuto non gli si chiede altro.
-  const fermati = new Set<NomeComando>()
+  // Per un server abbinato vale lo stesso per le letture di un suo bot (`bot chats` di un bot con tante chat può passare la
+  // scadenza mentre il server sta bene). Il server intero tace, per il giro e per un minuto, solo quando non rispondono le sue
+  // liste (schede, posta, worker, automazioni) o quando non si raggiunge.
+  const fermati = new Set<string>()
   const muti = new Set<string>(), risposto = new Set<string>()
+  // I posti (questo computer, un server) dove in questo giro una lettura è già stata fermata dalla scadenza: il resto aspetta meno.
+  const scaduti = new Set<string>(parziale ? [QUI] : [])
   const muto = (posto: string): boolean => muti.has(posto) || (!opzioni.tutto && mem.muti[posto] !== undefined && dip.adesso() - mem.muti[posto] < RIPROVA_SERVER_MS)
   const prova = async (nome: NomeComando, bot?: string, dellaCoda = false, posto: string = QUI) => {
     if (posto && muto(posto)) return null
-    const chiave = `${nome}:${bot ?? ''}`
-    if (!dellaCoda && !posto) {
+    // Le chiavi di questo computer restano quelle di sempre; quelle di un server portano il suo nome davanti.
+    const chiave = `${posto ? posto + '|' : ''}${nome}:${bot ?? ''}`
+    const fermato = `${posto}|${nome}`
+    if (!dellaCoda && (!posto || bot)) {
       const lento = mem.lenti[chiave]
-      if (fermati.has(nome) || (!opzioni.tutto && lento !== undefined && dip.adesso() - lento < RIPROVA_BOT_MS)) return null
+      if (fermati.has(fermato) || (!opzioni.tutto && lento !== undefined && dip.adesso() - lento < RIPROVA_BOT_MS)) return null
     }
     try {
-      const r = await comando(dip, [buono], nome, bot, undefined, posto || undefined)
+      const r = await comando(dip, [buono], nome, bot, scaduti.has(posto) ? SCADENZA_PREDEFINITA_MS : SCADENZA_LETTURA_MS, posto || undefined)
       delete mem.lenti[chiave]
       if (posto) risposto.add(posto)
       return r
     } catch (x) {
+      const scadenza = fermatoDallaScadenza(x)
+      if (scadenza) scaduti.add(posto)
       if (posto) {
-        // Un comando rifiutato (un bot che non c'è più) non dice niente del server; tutto il resto sì.
+        // Un comando rifiutato (un bot che non c'è più) non dice niente del server. Una lettura di un bot fermata dalla
+        // scadenza nemmeno: è lenta quella, e si salta un minuto. Tutto il resto sì: il server tace.
         if ((x as { rifiutato?: boolean })?.rifiutato) risposto.add(posto)
-        else {
+        else if (bot && scadenza) {
+          // Gli altri bot di quel server si leggono lo stesso: i comandi vanno a gruppi, e da qui aspettano meno.
+          if (!dellaCoda) mem.lenti[chiave] = dip.adesso()
+        } else {
           muti.add(posto)
           mem.muti[posto] = dip.adesso()
+          if (mem.sentiti[posto]) mem.zitti[posto] ??= dip.adesso()
         }
-      } else if (!dellaCoda && fermatoDallaScadenza(x)) {
+      } else if (!dellaCoda && scadenza) {
         mem.lenti[chiave] = dip.adesso()
-        fermati.add(nome)
+        fermati.add(fermato)
       }
       return null
     }
@@ -961,7 +1022,11 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   // Un server che `bot list` lasciava fuori e adesso ridà è tornato: non si aspetta la fine del suo minuto.
   const assenti = noti.filter((s) => fuori.includes(s.nome)).map((s) => s.via)
   if (scelta) {
-    for (const via of mem.assenti) if (!assenti.includes(via)) delete mem.muti[via]
+    for (const via of mem.assenti) {
+      if (assenti.includes(via)) continue
+      delete mem.muti[via]
+      delete mem.zitti[via]
+    }
     mem.assenti = assenti
   }
 
@@ -981,7 +1046,8 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   // Quando la coda è di tutti i bot (`tuttiGliItem`), gli item di ognuno sono la coda: si leggono a ogni giro.
   const inCoda = (id: string): boolean => (opzioni.tuttiGliItem ? true : id === prioritario)
   // Un passo sa a quale posto parla: quelli per questo computer vanno in fila, quelli per i server a gruppi.
-  type Passo = { posto: string; fai: () => Promise<void> }
+  // `lista`: una lettura del posto (schede, posta, worker, automazioni), non di un suo bot.
+  type Passo = { posto: string; fai: () => Promise<void>; lista?: true }
   // I bot di cui in questo giro si sono letti davvero gli item.
   const conItem: string[] = []
   // Le chat di un bot si leggono una volta per giro: aprendo la vista «Chats» le chiede il giro, e la rotazione le salta.
@@ -1004,7 +1070,7 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
       }
     }
   }
-  const passo = (posto: string, cosa: keyof DiPosto): Passo => ({ posto, fai: async () => void (await diPosto(posto, cosa)) })
+  const passo = (posto: string, cosa: keyof DiPosto): Passo => ({ posto, lista: true, fai: async () => void (await diPosto(posto, cosa)) })
   const nuovi = ids.filter((id) => !perBot[id])
   // Sempre: la coda, gli stati, i flussi. Un bot nuovo si legge subito tutto.
   const subito: Passo[] = [...ids.filter((id) => inCoda(id) && !nuovi.includes(id)).map((id) => diBot(id, 'item')), ...nuovi.flatMap((id) => [diBot(id, 'item'), diBot(id, 'lavori'), diBot(id, 'chat')]), ...(opzioni.chatTutte && !tutto ? ids.filter((id) => perBot[id] && !perBot[id].chatTutte).map((id) => diBot(id, 'chat')) : [])]
@@ -1014,8 +1080,11 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   mem.turno = tutto ? 0 : (mem.turno + quanti) % Math.max(1, resto.length)
   const schede: Passo[] = scelta ? [...letti].map((l) => passo(l, 'schede')) : [{ posto: QUI, fai: async () => void (qui = await diPosto(QUI, 'schede')) }]
   const passi = [...subito, ...aTurno, ...schede, ...luoghi.map((l) => passo(l, 'posta')), ...luoghi.map((l) => passo(l, 'operai'))]
-  const per = (remoti: boolean) => passi.filter((p) => Boolean(p.posto) === remoti).map((p) => p.fai)
-  await Promise.all([aGruppi(per(false), 1), aGruppi(per(true), INSIEME_COI_SERVER)])
+  const per = (remoti: boolean) => passi.filter((p) => Boolean(p.posto) === remoti)
+  // Verso i server prima le loro liste: sono quelle che dicono se un server c'è. Uno che non risponde tace dal primo gruppo
+  // di comandi, e il resto del giro non lo prova; una lettura lenta di un suo bot, da sola, non lo fa tacere.
+  const aiServer = [...per(true).filter((p) => p.lista), ...per(true).filter((p) => !p.lista)]
+  await Promise.all([aGruppi(per(false).map((p) => p.fai), 1), aGruppi(aiServer.map((p) => p.fai), INSIEME_COI_SERVER)])
   if (!scelta) noti = serverNoti(bots, qui, mem.noti)
   // Lo sforzo dei worker di questo computer: in sottofondo, arriva al giro dopo. Con piattaforma e modello nascosti
   // nel riquadro «[ prefs ]» (`sforzi: false`) non si chiede niente: nessuno lo vedrebbe.
@@ -1023,7 +1092,12 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   const sforzi = sforziNoti(mem)
   if (opzioni.chatTutte) chiediLegami(dip, buono, mem, tieni(QUI).operai)
   // Un server che ha risposto a tutto quello che gli è stato chiesto in questo giro non è più muto.
-  for (const via of risposto) if (!muti.has(via)) delete mem.muti[via]
+  for (const via of risposto) {
+    if (muti.has(via)) continue
+    delete mem.muti[via]
+    delete mem.zitti[via]
+    mem.sentiti[via] = true
+  }
 
   const insieme = (cosa: keyof DiPosto): any[] => luoghi.flatMap((l) => tieni(l)[cosa])
   // La posta di più posti si rimette in ordine di tempo, la più nuova in cima, com'è quella di uno solo.
@@ -1036,7 +1110,8 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
     // di ognuno gli item ci sono. Solo allora una voce che manca è davvero uscita dalla coda.
     const suoi = ids.filter((id) => dove.get(id) === s.via)
     const intero = ok && !fuori.includes(s.nome) && suoi.length > 0 && suoi.every((id) => perBot[id]?.item)
-    return { ...s, letto, ok, intero }
+    // `zittoDa`: da quando tace senza una risposta in mezzo. Una lettura mancata non è un server fermo: il pannello lo dice se dura.
+    return { ...s, letto, ok, intero, ...(letto && !ok && mem.zitti[s.via] !== undefined ? { zittoDa: mem.zitti[s.via] } : {}) }
   })
   const grezza: CliGrezza = {
     bots,
@@ -1074,26 +1149,11 @@ export async function leggiSchedeDi(dip: Dipendenze, percorsoOrca: string, mem: 
       if ((x as { rifiutato?: boolean })?.rifiutato !== undefined || fermatoDallaScadenza(x)) break
     }
   }
-  if (!(errore as { rifiutato?: boolean })?.rifiutato) mem.muti[server] = dip.adesso()
-  return null
-}
-
-/** Quanto si aspetta Orca che apre una chat: c'è chi ha premuto e aspetta, e dopo resta il ripiego. */
-export const SCADENZA_CHAT_MS = 6_000
-
-/**
- * Per un clic: apre in Orca quella chat di quel bot. Vero se Orca l'ha aperta. Un server che non ha risposto da meno
- * di un minuto non si richiede, come nei giri; uno che adesso non risponde diventa muto per un minuto.
- */
-export async function apriChatDi(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli, bot: string, chat: string, server = ''): Promise<boolean> {
-  if (server && mem.muti[server] !== undefined && dip.adesso() - mem.muti[server] < RIPROVA_SERVER_MS) return false
-  try {
-    await chiama(dip, [eseguibileBuono(dip, percorsoOrca, mem)], argomentiChat(bot, chat, server), SCADENZA_CHAT_MS)
-    return true
-  } catch (x) {
-    if (server && fermatoDallaScadenza(x)) mem.muti[server] = dip.adesso()
-    return false
+  if (!(errore as { rifiutato?: boolean })?.rifiutato) {
+    mem.muti[server] = dip.adesso()
+    if (mem.sentiti[server]) mem.zitti[server] ??= dip.adesso()
   }
+  return null
 }
 
 /** Gli account di Claude che Orca conosce qui (src/conti.ts tiene solo organizzazione, nome ed email). Null: non ha risposto; l'errore non si riporta, può contenere la risposta. */

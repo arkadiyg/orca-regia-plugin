@@ -18,7 +18,7 @@
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { randomUUID } from 'node:crypto'
-import { agenteVisto, apriChatDi, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiConti, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type AgenteVisto, type Dipendenze, type Presa } from './fonti'
+import { agenteVisto, apriChat, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, comandiARotazione, dipendenzeVere, dividiPercorso, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiConti, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, legamiNoti, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, RIPROVA_SERVER_MS, SANDBOX, FORSE, type AgenteVisto, type Dipendenze, type EsitoChat, type Presa } from './fonti'
 import { abbina, campiAgentiDa, campiDa, CHIAVE_AGENTI, CHIAVE_CAMPI, leggiTrascrizione, MASSIMO_SESSIONI, memoriaTrascrizioni, misuraDa, normaSessioni, sessioneDi, SESSIONI_VALGONO_MS, type CampiAgenti, type Sessione } from './campi'
 import { contiDelle, type ContoNoto } from './conti'
 import { agenteDaChiudere, chatCheAspettano, chiaveAgente, componiChat, type Dettagli } from './chat'
@@ -45,6 +45,8 @@ const PRIMO_GIRO_MS = 1500
  * l'impostazione «refreshSeconds» dice in quanto tempo la rotazione fa il giro completo.
  */
 export const GIRO_CLI_MS = 4000
+/** Quanto «refresh» aspetta il giro intero prima di rispondere col quadro che c'è: meno dei 30 secondi che un pannello aspetta di suo. */
+export const ATTESA_TUTTO_MS = 25_000
 /**
  * Senza un pannello aperto il worker va a riposo: il giro sulla CLI parte una volta al minuto, e gli eventi di
  * Orca non ne fanno partire altri. La barra di stato e gli avvisi restano vivi, solo più lenti. Il pannello si
@@ -120,6 +122,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // `ancora`: qualcosa è cambiato mentre un giro girava, quindi ne serve un altro appena finisce.
   const daFare = { cli: true, tutto: true, ancora: false }
   let inCorsoTutto = false
+  /** Quanto è durato l'ultimo giro che ha letto la CLI (ms). */
+  let durataCli = 0
   const memoria = memoriaCli()
   // Ultimi dati buoni della CLI: restano a schermo, con la loro età, se la CLI smette di rispondere.
   let cli: { parte: ParteCli | null; quando: number | null; errore: string | null } = { parte: null, quando: null, errore: null }
@@ -195,9 +199,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     const radice = espandi(CASE_BOT, dip.casa)
     // Senza un file di stato nelle impostazioni non si guarda niente fuori dalle case dei bot.
     const stato = percorsoStato ? espandi(percorsoStato, dip.casa) : ''
-    const taglio = stato.lastIndexOf('/')
+    const dove = dividiPercorso(stato)
     const voluti = new Map<string, (nome: string | null) => void>()
-    if (taglio > 0) voluti.set(stato.slice(0, taglio), (nome) => (nome === null || nome === stato.slice(taglio + 1)) && chiedi(false))
+    if (dove) voluti.set(dove[0], (nome) => (nome === null || nome === dove[1]) && chiedi(false))
     // Nella cartella delle case cambia qualcosa quando nasce o sparisce un bot: serve anche la CLI.
     voluti.set(radice, () => chiedi(true))
     // In una casa conta la faccia del bot. Orca riscrive bot.json e avatar.png con «scrivi e rinomina»:
@@ -342,6 +346,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     if (scelta) nuovo.linguaScelta = scelta
     nuovo.scelte = await scelteDel(nuovo, conCli && !cli.errore && !cli.parte?.parziale && codaLetta(nuovo, imp), adesso)
     if (cli.parte) nuovo.chatInAttesa = chatCheAspettano(elencoChat(nuovo))
+    // Quanto è durato un giro sulla CLI: resta finché un altro giro sulla CLI non dice diverso (un giro senza CLI è istantaneo).
+    if (conCli) durataCli = Math.max(0, dip.adesso() - adesso)
+    if (durataCli > 0) nuovo.durataGiro = durataCli
     quadro = nuovo
     if (!viva) return nuovo
 
@@ -1187,18 +1194,61 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     chiedi(true)
   }
 
-  /** «Aggiorna» dal pannello: rilegge tutto adesso, e risponde col quadro nuovo. */
-  async function tutto(): Promise<Quadro> {
-    // Due richieste insieme fanno un giro solo; un giro parziale in corso si lascia finire, poi parte quello intero.
-    while (inCorso) {
-      if (inCorsoTutto) return inCorso
-      await inCorso.catch(() => {})
-    }
-    daFare.cli = daFare.tutto = true
-    return aggiorna()
+  /**
+   * «Aggiorna» dal pannello: rilegge tutto adesso, e risponde col quadro nuovo. Dove la CLI è lenta (Windows, tanti bot, un
+   * server lontano) un giro intero dura più di quanto il pannello aspetti una risposta: passati `ATTESA_TUTTO_MS` si risponde
+   * col quadro che c'è, il giro va avanti, e quando finisce il pannello lo sa dall'evento di ogni giro e rilegge.
+   */
+  function tutto(): Promise<Quadro> {
+    const intero = (async (): Promise<Quadro> => {
+      // Due richieste insieme fanno un giro solo; un giro parziale in corso si lascia finire, poi parte quello intero.
+      while (inCorso) {
+        if (inCorsoTutto) return inCorso
+        await inCorso.catch(() => {})
+      }
+      daFare.cli = daFare.tutto = true
+      return aggiorna()
+    })()
+    if (!quadro) return intero
+    return new Promise<Quadro>((ok, no) => {
+      const sveglia = dip.dopo(ATTESA_TUTTO_MS, () => (quadro ? ok(quadro) : undefined))
+      intero.then(
+        (q) => {
+          sveglia.annulla()
+          ok(q)
+        },
+        (e) => {
+          sveglia.annulla()
+          no(e)
+        }
+      )
+    })
   }
 
-  async function apri(b: Bersaglio): Promise<{ aperto: boolean; come?: 'chat' | 'terminale' | 'scheda'; motivo?: string }> {
+  /**
+   * Un clic su «open chat» o «answer in <bot>'s chat»: la chat si apre con `bot chats open` (un comando dell'elenco fisso),
+   * sul computer dove vive il bot. Il bot dev'essere uno di quelli che `bot list` ha dato, sul computer che il pannello dice;
+   * l'id della chat deve avere la forma di un id di chat. Se Orca la porta davanti basta così; altrimenti (un'Orca che non ha
+   * il comando, un no, una scadenza, un bot di un server abbinato, dove «davanti» è la finestra del server) si apre anche la
+   * casa del bot, come prima di questo comando, e se la chat non si è aperta lo si dice. Un server che non ha risposto da
+   * meno di un minuto non si richiede, come nei giri.
+   */
+  async function apri(b: Bersaglio): Promise<{ aperto: boolean; come?: 'terminale' | 'scheda' | 'chat'; motivo?: string }> {
+    const chat = typeof b?.chat === 'string' && ID_CHAT.test(b.chat) ? b.chat : ''
+    const server = typeof b?.server === 'string' && NOME_SERVER.test(b.server) ? b.server : ''
+    const suo = chat && typeof b?.bot === 'string' && ID_BOT.test(b.bot) ? (memoria.grezza?.bots ?? []).find((x: any) => String(x?.id).toLowerCase() === String(b.bot).toLowerCase() && (serverDi(x)?.via ?? '') === server) : undefined
+    if (!suo) return apriScheda(b)
+    const muto = server && memoria.muti[server] !== undefined && dip.adesso() - memoria.muti[server] < RIPROVA_SERVER_MS
+    const esito: EsitoChat = muto ? { aperta: false, motivo: `the paired server “${server}” is not answering` } : await apriChat(dip, eseguibileBuono(dip, (await leggiImpostazioni()).orca, memoria), { bot: String(suo.id), chat, ...(server ? { server } : {}) })
+    if (esito.aperta && esito.attiva && !server) return { aperto: true, come: 'chat' }
+    const casa = await apriScheda(b)
+    const nome = corto(String(suo.name ?? 'the bot'), 40)
+    if (esito.aperta) return casa.aperto ? { aperto: true, come: 'chat' } : { aperto: true, come: 'chat', motivo: `The chat has its tab again in ${nome}'s workspace: open that workspace in Orca to see it.` }
+    orca.log(`bot chats open: ${esito.motivo}`)
+    return casa.aperto ? { ...casa, motivo: `Opened ${nome}'s workspace, not the chat: ${esito.motivo}.` } : casa
+  }
+
+  async function apriScheda(b: Bersaglio): Promise<{ aperto: boolean; come?: 'terminale' | 'scheda'; motivo?: string }> {
     const nonTrovato = { aperto: false, motivo: 'Cannot find this tab in Orca.' }
     const terminale = typeof b?.terminale === 'string' && /^[\w:.-]{1,120}$/.test(b.terminale) ? b.terminale : null
     // Il server abbinato su cui sta la cosa da aprire; vuoto: questo computer.
@@ -1209,12 +1259,6 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     // Un bot di un server di cui qui non si sa la casa: la si cerca, per nome, tra le cartelle del suo server.
     const idBot = server && typeof b?.bot === 'string' && ID_BOT.test(b.bot) ? b.bot : ''
     const nomeBot = idBot ? String((memoria.grezza?.bots ?? []).find((x: any) => String(x?.id) === idBot && serverDi(x)?.via === server)?.name ?? '') : ''
-    // Una chat di un bot: si apre proprio quella. Se Orca non ci riesce si ripiega sulla casa del bot, come prima.
-    if (typeof b?.chat === 'string' && ID_CHAT.test(b.chat) && typeof b.bot === 'string' && ID_BOT.test(b.bot)) {
-      const aperta = await apriChatDi(dip, (await leggiImpostazioni()).orca, memoria, b.bot, b.chat, server)
-      // Di un server abbinato `--focus` la porta davanti nella finestra di quel computer: qui si apre anche la casa del bot.
-      if (aperta && !server) return { aperto: true, come: 'chat' }
-    }
     if (terminale) {
       try {
         if ((await orca.host.call('terminal.focus', { terminalId: terminale })).focused) return { aperto: true, come: 'terminale' }

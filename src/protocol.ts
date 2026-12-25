@@ -79,8 +79,11 @@ export type SceltaInviata = { o: number; quando: number; server?: string }
  * non entra in un comando. `vecchio`: il server è acceso nel menu ma non risponde, e quello che si vede è l'ultimo letto.
  */
 export type ServerDiBot = { nome: string; via: string | null; vecchio?: boolean }
-/** Un server abbinato che Orca nomina, per il pannello: `letto`: acceso nel menu «Paired servers»; `ok`: ha risposto all'ultimo giro. */
-export type ServerNelQuadro = { via: string; nome: string; letto: boolean; ok: boolean }
+/**
+ * Un server abbinato che Orca nomina, per il pannello: `letto`: acceso nel menu «Paired servers»; `ok`: ha risposto all'ultimo giro.
+ * `zittoDa`: non risponde da allora, senza una risposta in mezzo (solo con `ok` falso): il pannello lo segnala se dura più di un minuto.
+ */
+export type ServerNelQuadro = { via: string; nome: string; letto: boolean; ok: boolean; zittoDa?: number }
 /**
  * La lingua del pannello scelta con l'interruttore «EN / 中文», e quando: la più recente vale per ogni pannello aperto
  * (in Orca e fuori). Senza: nessuno ha scelto, e ogni pannello parte dalla lingua del sistema.
@@ -219,6 +222,9 @@ export type Figlio = {
   apri: Bersaglio | null
 }
 
+/** Un sub-agente al lavoro, come lo descrive il file di stato. */
+export type SubAgente = { cosa: string; modello?: string; da?: number }
+
 export type Agente = {
   nome: string
   bot: boolean
@@ -257,6 +263,12 @@ export type Agente = {
   domanda: string
   tocca: string[]
   subAttivi: number
+  /**
+   * I sub-agenti al lavoro, una riga per uno, da quello che il file di stato dice di ognuno: `cosa` (il tipo, la
+   * descrizione, o tutti e due; vuoto se il file dà solo il modello), `modello` e `da` (da quando gira, ms) solo se il file
+   * li dà. Al massimo `MASSIMO_SUB`: il totale resta `subAttivi`. Assente: nessuno, o il file dà solo quanti sono.
+   */
+  sub?: SubAgente[]
   /** Sub-agenti che hanno finito. Null: manca. */
   subConclusi: number | null
   /**
@@ -300,7 +312,8 @@ export type Messaggio = {
 /**
  * Dove porta un clic: una cartella di lavoro e, se c'è, il terminale dell'agente. `server`: sta su quel server abbinato.
  * `bot`: l'id di un bot di quel server di cui qui non si sa la casa; la cerca il worker, tra le cartelle del server.
- * `chat`: l'id di una chat del bot `bot` (anche di questo computer): si apre proprio quella; cartella e terminale restano il ripiego.
+ * `chat`: l'id di una chat del bot `bot` (la sua Home, o quella di un item). Con tutti e due il clic apre quella chat e non
+ * solo la casa del bot; senza, o se Orca non ci riesce, vale il resto.
  */
 export type Bersaglio = { percorso: string | null; terminale: string | null; server?: string; bot?: string; chat?: string }
 
@@ -553,9 +566,15 @@ export type ProgettoConChat = { nome: string; stato: StatoChat; quando: number |
 export type ElencoChat = { quando: number; bot: BotConChat[]; progetti: ProgettoConChat[] }
 
 export type Quadro = {
+  /** Quando è cominciato il giro che ha fatto questo quadro. */
   quando: number
   /** Quante chat aspettano chi usa il pannello, con le regole della vista «Chats»: il numero sulla sua scheda. */
   chatInAttesa?: number
+  /**
+   * Quanto è durato quel giro (ms), quando ha letto la CLI e non è stato istantaneo. Dove la CLI è lenta un giro dura decine
+   * di secondi: il pannello aspetta di conseguenza prima di dire «Not updating». Assente: non si sa, o niente.
+   */
+  durataGiro?: number
   /** Le animazioni sono spente nelle impostazioni: il pannello si comporta come con «riduci movimento». */
   fermo: boolean
   /**

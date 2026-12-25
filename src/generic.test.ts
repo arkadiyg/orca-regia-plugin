@@ -413,7 +413,7 @@ test('a `bot list` that hangs does not take the panel down: the last full list s
   await m2.sonda
   assert.equal(m2.ultima?.nuova, false)
   assert.equal(m2.lista?.quando, ora2)
-  assert.deepEqual((await leggiCliAGiri(otra.f.dip, '', m2, { quanti: 1 })).parziale, { secondi: 10, da: NOW })
+  assert.deepEqual((await leggiCliAGiri(otra.f.dip, '', m2, { quanti: 1 })).parziale, { secondi: 30, da: NOW })
 })
 
 test('the retry of a hung bot list never holds a round: the round returns while the retry is still pending', async () => {
@@ -466,7 +466,7 @@ test('worker: a hung `bot list` after a full one shows the last full list and an
   ora = NOW
   const q = await worker.request('regia.aggiorna')
   assert.equal(q.fonti.cli.ok, true)
-  assert.deepEqual(q.fonti.cli.parziale, { secondi: 10, da: NOW - 120_000 })
+  assert.deepEqual(q.fonti.cli.parziale, { secondi: 30, da: NOW - 120_000 })
   assert.equal(q.bot.length, 6)
   const V = await import('../panel/viste.js')
   const html = V.fonti(q, NOW)
@@ -680,7 +680,7 @@ test('change 1, kept list: a `bot list` that hangs after it answered shows the l
   ora += 4000
   const g = await leggiCliAGiri(f.dip, '', mem, { tutto: true })
   assert.ok(g.bots.some((b: any) => b.id === QUILL), 'Quill is still in the list')
-  assert.deepEqual(g.parziale, { secondi: 10, da: NOW })
+  assert.deepEqual(g.parziale, { secondi: 30, da: NOW })
 })
 
 test('change 2: a choice sent to a paired server\'s bot is not forgotten while the list is partial, and a second click sends nothing', async () => {
@@ -1379,8 +1379,12 @@ test('a server that stops answering keeps its bots and their queue on screen, ma
       const q = await giroATempo(f, worker)
       assert.deepEqual([q.bot.length, suo(q)?.item.length, voce(q)], [7, 1, true], `silent, ${volta}`)
       assert.equal(suo(q).sessione.percorso, f.casa)
-      assert.deepEqual(q.fonti.cli.server, [{ via: 'hub', nome: 'hub', letto: true, ok: false }])
-      assert.ok(V.fonti(q, ora).includes('Server hub is not answering'))
+      // It answered before: what it holds is marked at once, and the header names it only if it stays silent for a minute.
+      const zittoDa = q.fonti.cli.server[0].zittoDa
+      assert.deepEqual(q.fonti.cli.server, [{ via: 'hub', nome: 'hub', letto: true, ok: false, zittoDa }])
+      assert.ok(typeof zittoDa === 'number' && zittoDa <= ora && ora - zittoDa <= 10_000, String(zittoDa))
+      assert.ok(!V.fonti(q, ora).includes('Server hub is not answering'))
+      assert.ok(V.fonti(q, zittoDa + 61_000).includes('Server hub is not answering'))
       assert.ok(V.coda(q, ora, {}).includes('not updated') && V.panoramica(q, ora, {}).includes('not updated'))
     }
     // A click on what is kept reads the item on the server first: it does not answer, and nothing is sent.
@@ -2430,8 +2434,10 @@ test('an item that mentions a Create bot card gets a callout whose button opens 
   assert.ok(html.includes('This item mentions a Create bot card for Quill. Orca shows that card only in Atlas&#39;s chat on hub, perhaps in “Demo chat 1”.'), html)
   assert.ok(html.includes('Open Atlas in Orca ›'))
   assert.ok(!/already|orca_session_id/i.test(html))
-  // The same target as the item's own link: the bot's home on its server, never a chat session.
-  const atlas = { percorso: '/home/demo-server/.orca/bots/atlas', terminale: null, server: 'hub', bot: 'bot-atlas' }
+  // The same target as the item's own link: the bot's home on its server and, since 0.9.7, the item's own chat (#33),
+  // which is where Orca shows the card. Never a terminal handle.
+  assert.equal(v.chat, 'demo-chat-1')
+  const atlas = { percorso: '/home/demo-server/.orca/bots/atlas', terminale: null, server: 'hub', bot: 'bot-atlas', chat: 'demo-chat-1' }
   for (const classe of ['cb-apri', 'va collega']) {
     const tutti = bersagli(html, classe)
     assert.ok(tutti.length > 0, classe)
@@ -2504,6 +2510,37 @@ test('the proposed bot is named only from --name or from the bold text near "pro
   // Orca does not send a structured offer: such a field alone is nothing.
   assert.equal(offertaCreaBot({ status: 'needs_you', botCreateOffer: { proposal: { name: 'Quill' } } }, null), null)
 })
+// ---------- "open chat" opens the chat itself, with `orca bot chats open` (#33) ----------
+test('a chat link runs `bot chats open` with the chat and the bot, both validated; an Orca without the command, a refusal and a timeout each say what happened', async () => {
+  const { argomentiChat, apriChat } = await import('./fonti')
+  const CHAT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  assert.deepEqual(COMANDI.chatApri, ['bot', 'chats', 'open', '{chat}', '--bot', '{bot}', '--focus'])
+  assert.deepEqual(argomentiChat(ATLAS, CHAT), ['bot', 'chats', 'open', CHAT, '--bot', ATLAS, '--focus', '--json'])
+  // A bot of a paired server: the command goes to that server.
+  assert.deepEqual(argomentiChat(ATLAS, `chat:${CHAT}`, 'hub'), ['bot', 'chats', 'open', `chat:${CHAT}`, '--bot', ATLAS, '--focus', '--environment', 'hub', '--json'])
+  // Nothing but an id enters the command: no option, no space, no path, and a bot only by its id.
+  for (const bad of ['', '--focus', '-x', 'a b', 'a;b', 'a/b', '$(x)', 'x'.repeat(121)]) assert.throws(() => argomentiChat(ATLAS, bad), /invalid chat id/, bad)
+  assert.throws(() => argomentiChat('Atlas', CHAT), /invalid bot id/)
+  assert.throws(() => argomentiDi('chatApri', ATLAS), /needs argomentiChat/)
+  const f = finte()
+  const risposte: Record<string, () => Promise<string>> = {
+    ok: async () => JSON.stringify({ ok: true, result: { bot: 'Atlas', chatId: CHAT, title: 'Home', focused: true } }),
+    'not focused': async () => JSON.stringify({ ok: true, result: { bot: 'Atlas', chatId: CHAT, focused: false } }),
+    // An older Orca reads `open` as an argument of `bot chats` and lists the chats: it names no opened chat.
+    older: async () => JSON.stringify({ ok: true, result: { chats: [] } }),
+    refused: async () => JSON.stringify({ ok: false, error: { code: 'invalid_argument', message: 'Atlas has no chat x.' } }),
+    slow: async () => { throw Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM' }) },
+    missing: async () => { throw Object.assign(new Error('spawn orca ENOENT'), { code: 'ENOENT' }) }
+  }
+  const prova = (quale: string) => apriChat({ ...f.dip, lancia: () => risposte[quale]() }, 'orca', { bot: ATLAS, chat: CHAT })
+  assert.deepEqual(await prova('ok'), { aperta: true, attiva: true })
+  assert.deepEqual(await prova('not focused'), { aperta: true, attiva: false })
+  assert.deepEqual(await prova('older'), { aperta: false, motivo: 'this Orca cannot open a chat by its id yet (the command is `orca bot chats open`)' })
+  assert.deepEqual(await prova('refused'), { aperta: false, motivo: 'Atlas has no chat x' })
+  assert.deepEqual(await prova('slow'), { aperta: false, motivo: 'Orca did not answer in time' })
+  assert.deepEqual(await prova('missing'), { aperta: false, motivo: 'spawn orca ENOENT' })
+})
+
 // The effort of the orchestration workers: `worker-show --full`, in the background, once per dispatch.
 const DISPATCH_DEMO = ['ctx_demo_p2', 'ctx_demo_11', 'ctx_demo_n1', 'ctx_demo_9', 'ctx_demo_j3', 'ctx_demo_7']
 /** The dispatches `worker-show` was launched for, in order. */
@@ -2743,4 +2780,406 @@ test('leggiPfp and leggiRegistro treat backslashes as separators only on Windows
   f.dip.leggiByte = async () => new TextEncoder().encode('log line\n')
   const log = await leggiRegistro(f.dip, 'run1.log', radice)
   assert.equal(log, windows ? 'log line\n' : null)
+})
+
+// ---------- Windows (#29): paths with «\», refresh timeouts, `worktree ps` without `programStatus`, the Office guard ----------
+test('Windows paths: `~\\` expands, a bot home written with «\\» is a bot home, and a click finds its tab', async () => {
+  const { espandi, dividiPercorso } = await import('./fonti')
+  const { casaDa, schedaPer, normaSchede } = await import('./norma')
+  const WIN = 'C:\\Users\\demo'
+  assert.equal(espandi('~\\.orca\\bots\\atlas', WIN), 'C:\\Users\\demo\\.orca\\bots\\atlas')
+  assert.equal(espandi('~/.orca/bots/atlas', WIN), 'C:\\Users\\demo/.orca/bots/atlas')
+  assert.equal(espandi('~', WIN), WIN)
+  assert.equal(espandi('~nope', WIN), '~nope')
+  for (const p of ['C:\\Users\\demo\\.orca\\bots\\atlas', 'C:\\Users\\demo\\.orca\\bots\\atlas\\', '~\\.orca\\bots\\atlas', '~/.orca/bots/atlas/', 'C:\\Users\\demo/.orca/bots/atlas']) assert.equal(casaDa(p), 'atlas', p)
+  assert.equal(casaDa('C:\\Users\\demo\\.orca\\bots\\atlas\\sub'), null)
+  // What `worktree ps` gives on Windows becomes the same short path as elsewhere: the panel and the worker meet on it.
+  const riga = (path: string, repo = 'Bots') => ({ repo, displayName: 'Atlas', path, bot: 'Atlas', workspaceKind: 'folder-workspace', agents: [] })
+  assert.equal(normaSchede([riga('C:\\Users\\demo\\.orca\\bots\\atlas')], WIN)[0].percorso, '~/.orca/bots/atlas')
+  assert.equal(normaSchede([riga('D:\\work\\repo', 'repo')], WIN)[0].percorso, 'D:/work/repo')
+  // Elsewhere a «\» is a character of a name like any other, and stays.
+  assert.equal(normaSchede([riga('/home/demo/a\\b', 'x')], '/home/demo')[0].percorso, '~/a\\b')
+  // The click: the short path, expanded on Windows, finds the tab Orca lists with «\».
+  const schede = [{ path: WIN }, { path: 'C:\\Users\\demo\\.orca\\bots\\atlas' }, { path: 'D:\\work' }, { path: 'D:\\work\\repo' }]
+  assert.equal(schedaPer(schede, espandi('~/.orca/bots/atlas', WIN), WIN)?.path, 'C:\\Users\\demo\\.orca\\bots\\atlas')
+  assert.equal(schedaPer(schede, 'D:/work/repo/sub/dir', WIN)?.path, 'D:\\work\\repo')
+  assert.equal(schedaPer(schede, 'D:\\work\\other', WIN)?.path, 'D:\\work')
+  // The tab on the home folder still does not stand in for everything under it.
+  assert.equal(schedaPer([{ path: WIN }], 'C:\\Users\\demo\\elsewhere', WIN), undefined)
+  assert.equal(schedaPer([{ path: WIN }], WIN, WIN)?.path, WIN)
+  // A bot whose home Orca lists with «\» gets its folder name, and with it its picture and its chat.
+  const q = normaCli({ bots: [{ id: BOTS.atlas.id, name: 'Atlas', agent: 'claude' }], perBot: {}, schede: [riga('C:\\Users\\demo\\.orca\\bots\\atlas')], automazioni: [], posta: [] }, WIN)
+  assert.deepEqual([q.bot[0].casa, q.bot[0].casaPercorso], ['atlas', '~/.orca/bots/atlas'])
+  // The state file's folder is watched on Windows too.
+  assert.deepEqual(dividiPercorso('C:\\Users\\demo\\state\\state.json'), ['C:\\Users\\demo\\state', 'state.json'])
+  assert.deepEqual(dividiPercorso('C:\\Users\\demo/state/state.json'), ['C:\\Users\\demo/state', 'state.json'])
+  assert.deepEqual(dividiPercorso('/home/demo/state.json'), ['/home/demo', 'state.json'])
+  assert.equal(dividiPercorso('state.json'), null)
+})
+
+test('`worktree ps` without `programStatus`: what an agent is doing falls back to what Orca still gives, one short line', async () => {
+  const { normaSchede, nomeAgente } = await import('./norma')
+  const fa = (agente: Record<string, unknown>) => normaSchede([{ repo: 'r', displayName: 'd', path: '/x', agents: [{ address: 't1', agentType: 'claude', state: 'working', conversationName: 'Chat', ...agente }] }], '')[0].agenti[0].cosaFa
+  assert.equal(fa({ programStatus: { message: 'Writes the tests' }, activity: 'Reads', lastAssistantMessage: 'Said' }), 'Writes the tests')
+  assert.equal(fa({ activity: 'Reads the files' }), 'Reads the files')
+  // Orca 1.4.320 gives `activity` as an object (its title is the chat's title, not what the agent does): never «[object Object]».
+  assert.equal(fa({ activity: { status: 'working', title: 'Home', listed: true }, lastAssistantMessage: 'I am fixing the parser.\nSECOND LINE\nTHIRD' }), 'I am fixing the parser.')
+  assert.equal(fa({ activity: { status: 'working', title: 'Home' } }), '')
+  assert.equal(fa({ lastAssistantMessage: 'x'.repeat(400) }).length, 90)
+  assert.equal(fa({}), '')
+  // The agent ids Orca's own CLI names (`orca orchestration worker-start --help`, 1.4.320), by the name it gives them.
+  assert.deepEqual(['opencode', 'opencode2', 'copilot', 'dsh', 'muse', 'omp', 'cursor', 'pi'].map(nomeAgente), ['OpenCode', 'OpenCode', 'Copilot', 'DeepSeek Harness', 'Muse', 'OMP', 'Cursor', 'Pi'])
+  // One it does not know is written as it is, capitalised.
+  assert.equal(nomeAgente('zcode'), 'Zcode')
+})
+
+test('the backlog of worker-show never grows past the cap, however many dispatches come and go', async () => {
+  const { chiediSforzi } = await import('./fonti')
+  const f = finte()
+  // Nothing ever answers: what is asked stays in flight, the rest waits in line.
+  f.dip.lancia = () => new Promise(() => {})
+  const mem = memoriaCli()
+  const raffica = (da: number) => Array.from({ length: 40 }, (_, i) => ({ dispatchId: `ctx_burst_${da + i}`, agent: 'claude/claude-opus-5-5', terminal: `t${da + i}` }))
+  chiediSforzi(f.dip, 'orca', mem, raffica(0))
+  assert.ok(mem.sforziInVolo.size + mem.sforziInFila.length <= MASSIMO_SFORZI, `${mem.sforziInVolo.size} + ${mem.sforziInFila.length}`)
+  chiediSforzi(f.dip, 'orca', mem, raffica(100))
+  chiediSforzi(f.dip, 'orca', mem, raffica(200))
+  assert.equal(mem.sforziInVolo.size, SFORZI_INSIEME)
+  assert.ok(mem.sforziInVolo.size + mem.sforziInFila.length <= MASSIMO_SFORZI, `${mem.sforziInVolo.size} + ${mem.sforziInFila.length}`)
+  // What waits in line is of the dispatches Orca lists now: the ones that left are not asked.
+  assert.ok(mem.sforziInFila.every((id) => /^ctx_burst_2\d\d$/.test(id)), mem.sforziInFila.join())
+})
+
+test('the panel waits two minutes for a picture, not the 30 seconds of the default: a slow CLI is not a dead worker', () => {
+  const sorgente = readFileSync(new URL('../panel/regia.js', import.meta.url), 'utf8')
+  assert.match(sorgente, /const ATTESA_QUADRO_MS = 120_000\b/)
+  assert.match(sorgente, /api\.plugin\.request\(nome, \{ timeoutMs: ATTESA_QUADRO_MS \}\)/)
+})
+
+test('the Office card of an agent leaves out the five state-file rows when no state file is set', async () => {
+  const V = await import('../panel/viste.js')
+  const scheda = (q: any) => {
+    // An agent that is not a bot: its card is chosen by its terminal.
+    const a = q.progetti.flatMap((p: any) => p.agenti).find((x: any) => x.terminale && !x.bot)
+    const html = V.ufficio(q, NOW, { scelto: a.terminale })
+    assert.ok(html.includes('<aside class="scheda-agente'), 'the card is open')
+    return html.slice(html.indexOf('<aside class="scheda-agente'), html.indexOf('</aside>', html.indexOf('<aside class="scheda-agente')))
+  }
+  const senza = scheda(quadro())
+  for (const riga of ['class="r ctx', 'class="r cache', 'class="r sub', 'class="mancanti"', 'class="manca']) assert.equal(senza.includes(riga), false, riga)
+  // What the CLI gives for an orchestration worker (model and effort) is still there, and only that.
+  const q = quadro()
+  const a = q.progetti.flatMap((p: any) => p.agenti).find((x: any) => x.terminale && !x.bot)
+  Object.assign(a, { modello: 'claude-opus-5-5', sforzo: 'high' })
+  const conModello = scheda(q)
+  assert.ok(conModello.includes('<span class="stat"><span class="r modello"><span class="k">model</span><span class="v">claude-opus-5-5</span></span><span class="r sforzo">'), conModello)
+  assert.equal(conModello.includes('class="r ctx'), false)
+  Object.assign(a, { modello: '', sforzo: '' })
+  assert.equal(scheda(q).includes('class="stat'), false)
+  // With a state file the five rows are there, as before.
+  const con = scheda(conStato(1000))
+  for (const riga of ['class="r modello', 'class="r ctx', 'class="r cache', 'class="r sub']) assert.equal(con.includes(riga), true, riga)
+})
+
+test('with no state file the Office card keeps the account and the context use that are turned on, and still no empty state-file row', async () => {
+  const V = await import('../panel/viste.js')
+  const q = quadro()
+  const a = q.progetti.flatMap((p: any) => p.agenti).find((x: any) => x.terminale && !x.bot)
+  const scheda = () => {
+    const html = V.ufficio(q, NOW, { scelto: a.terminale }), da = html.indexOf('<aside class="scheda-agente')
+    assert.ok(da >= 0, 'the card is open')
+    return html.slice(da, html.indexOf('</aside>', da))
+  }
+  Object.assign(a, { contesto: 370_000, finestra: 1_000_000, contestoPct: 37 })
+  assert.equal(scheda().includes('class="r ctx'), false, 'context use is off')
+  q.fonti.trascrizioni = true
+  assert.match(scheda(), /class="r ctx"[^>]*>.*37%/)
+  a.conto = { manca: 'trascrizione' }
+  const { rigaConto } = await import('../panel/conti.js')
+  const riga = rigaConto(a.conto, a.bot)
+  assert.ok(riga && scheda().includes(riga))
+  for (const vuota of ['class="r cache', 'class="r sub', 'class="mancanti"']) assert.equal(scheda().includes(vuota), false, vuota)
+})
+
+// ---------- slow is not dead (#28, #16): a CLI that takes its time, a server with one slow read ----------
+/** A CLI where each command takes `durata(command)` ms: it answers only if it was given at least that long. */
+function lenta(f: Finte, durata: (comando: string, server: string) => number) {
+  const demo = f.dip.lancia
+  const date: { comando: string; server: string; scadenza: number }[] = []
+  f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+    const i = argomenti.indexOf('--environment')
+    const server = i >= 0 ? argomenti[i + 1] : ''
+    const comando = argomenti.filter((a, n) => a !== '--json' && (i < 0 || (n !== i && n !== i + 1))).join(' ')
+    const scadenza = scadenzaMs ?? 10_000
+    date.push({ comando, server, scadenza })
+    if (durata(comando, server) > scadenza) throw Object.assign(new Error('Command failed: timed out'), { killed: true, signal: 'SIGTERM' })
+    return demo(eseguibile, argomenti, scadenzaMs)
+  }
+  return date
+}
+
+test('a local CLI that takes 17 seconds for `bot list` and 12 for the rest is slow, not silent: the first round comes whole, with no warning', async () => {
+  const { SCADENZA_LETTURA_MS, SCADENZA_PREDEFINITA_MS } = await import('./fonti')
+  assert.deepEqual([SCADENZA_LETTURA_MS, SCADENZA_PREDEFINITA_MS], [30_000, 10_000])
+  const f = finte()
+  // The timings of #28: `bot list` 17 s, `worker-list` 12 s, a bot with 360 chats 7 s.
+  const date = lenta(f, (c) => (c === 'bot list' ? 17_000 : c === 'orchestration worker-list' ? 12_000 : 7000))
+  const mem = memoriaCli()
+  const g = await leggiCliAGiri(f.dip, '', mem, { tutto: true, sforzi: false })
+  assert.equal(g.parziale, undefined)
+  assert.equal(g.bots.length, Object.keys(BOTS).length)
+  assert.ok(g.bots.every((b: any) => g.perBot[b.id]?.chat && g.perBot[b.id]?.item && g.perBot[b.id]?.lavori))
+  assert.ok(g.operai.length > 0 && g.schede.length > 0)
+  assert.deepEqual(mem.lenti, {})
+  // Every read of a round is given the long limit; none ran beside another (the fake answers at once, so order is the proof elsewhere).
+  assert.ok(date.every((d) => d.scadenza === SCADENZA_LETTURA_MS), JSON.stringify(date.filter((d) => d.scadenza !== SCADENZA_LETTURA_MS)))
+})
+
+test('once a read of this computer is stopped by the limit, the rest of that round gets the short one: a dead CLI does not hold a round for minutes', async () => {
+  const { SCADENZA_LETTURA_MS, SCADENZA_PREDEFINITA_MS } = await import('./fonti')
+  const f = finte()
+  const mem = memoriaCli()
+  await leggiCliAGiri(f.dip, '', mem, { tutto: true, sforzi: false })
+  // From here nothing answers but `bot list`.
+  const date = lenta(f, (c) => (c === 'bot list' ? 0 : 999_000))
+  await leggiCliAGiri(f.dip, '', mem, { tutto: true, sforzi: false })
+  const dopo = date.filter((d) => d.comando !== 'bot list').map((d) => d.scadenza)
+  assert.equal(dopo[0], SCADENZA_LETTURA_MS)
+  assert.ok(dopo.length > 1 && dopo.slice(1).every((s) => s === SCADENZA_PREDEFINITA_MS), dopo.join())
+  // What a dead CLI can cost stays near what it was: one long wait, then the short ones of before.
+  assert.equal(dopo.reduce((a, b) => a + b, 0), dopo.length * SCADENZA_PREDEFINITA_MS + (SCADENZA_LETTURA_MS - SCADENZA_PREDEFINITA_MS))
+})
+
+test('a paired server with one read slower than the limit is not silent: only that bot and that read are skipped for a minute (#16)', async () => {
+  const f = conServer()
+  let ora = NOW
+  f.dip.adesso = () => ora
+  const lento = BOTS.atlas.id
+  // `bot chats` of one bot takes longer than any limit; everything else answers.
+  const date = lenta(f, (c, server) => (server && c === `bot chats --bot ${lento}` ? 999_000 : 0))
+  const mem = memoriaCli()
+  const uno = await leggiCliAGiri(f.dip, '', mem, { tutto: true, server: '*', sforzi: false })
+  const hub = (g: any) => g.server.find((s: any) => s.via === 'hub')
+  assert.deepEqual([hub(uno).letto, hub(uno).ok], [true, true])
+  assert.equal(mem.muti.hub, undefined)
+  // The other bots came whole, and of the slow one everything but its chats.
+  for (const b of Object.values(BOTS)) assert.equal(Boolean(uno.perBot[b.id]?.chat), b.id !== lento, b.name)
+  assert.ok(uno.perBot[lento]?.item && uno.perBot[lento]?.lavori)
+  // In the next rounds, within the minute, that read is not asked again; the server's other reads go on.
+  date.length = 0
+  ora += 5000
+  const due = await leggiCliAGiri(f.dip, '', mem, { quanti: 99, server: '*', sforzi: false })
+  assert.equal(date.filter((d) => d.comando === `bot chats --bot ${lento}`).length, 0)
+  assert.ok(date.filter((d) => d.server === 'hub').length > 3)
+  assert.equal(hub(due).ok, true)
+  // After the minute it is tried again.
+  ora += RIPROVA_BOT_MS
+  date.length = 0
+  await leggiCliAGiri(f.dip, '', mem, { quanti: 99, server: '*', sforzi: false })
+  assert.equal(date.filter((d) => d.comando === `bot chats --bot ${lento}`).length, 1)
+})
+
+test('a paired server whose own lists do not answer is silent, as before; the picture says since when', async () => {
+  const f = conServer()
+  let ora = NOW
+  f.dip.adesso = () => ora
+  const mem = memoriaCli()
+  await leggiCliAGiri(f.dip, '', mem, { tutto: true, server: '*', sforzi: false })
+  f.stato.muto = true
+  ora += 10_000
+  const g = await leggiCliAGiri(f.dip, '', mem, { tutto: true, server: '*', sforzi: false })
+  const hub = g.server!.find((s: any) => s.via === 'hub') as any
+  assert.deepEqual([hub.ok, hub.zittoDa], [false, ora])
+  // Still silent at the next try: the first moment stays.
+  ora += RIPROVA_SERVER_MS + 1000
+  const poi = (await leggiCliAGiri(f.dip, '', mem, { quanti: 1, server: '*', sforzi: false })).server!.find((s: any) => s.via === 'hub') as any
+  assert.deepEqual([poi.ok, poi.zittoDa], [false, NOW + 10_000])
+  // Back: nothing left of it, and no `undefined` in what goes to the panel.
+  f.stato.muto = false
+  ora += RIPROVA_SERVER_MS + 1000
+  const torna = await leggiCliAGiri(f.dip, '', mem, { tutto: true, server: '*', sforzi: false })
+  const tornato = torna.server!.find((s: any) => s.via === 'hub') as any
+  assert.deepEqual([tornato.ok, 'zittoDa' in tornato], [true, false])
+  assert.deepEqual(JSON.parse(JSON.stringify(torna.server)), torna.server)
+})
+
+test('the banners tell slow from stopped: no «Not updating» while a slow round can still be running, no «not answering» for one missed read', async () => {
+  const V = await import('../panel/viste.js')
+  const base = quadro()
+  const guasti = (q: any, ora: number) => [...V.fonti(q, ora).matchAll(/<span class="fonte (guasto|avviso)">[\s\S]*?<span>([^<]*)<\/span><\/span>/g)].map((m) => m[2])
+  // As before: a picture older than 30 seconds, from rounds that take no time, is not updating.
+  assert.deepEqual(guasti(base, NOW + 20_000), [])
+  assert.equal(guasti(base, NOW + 45_000).length, 1)
+  assert.match(guasti(base, NOW + 45_000)[0], /^Not updating: last data from /)
+  // A round that took 40 seconds: the next picture is due about 84 seconds after this one began. Until well after that, nothing.
+  const lento = { ...base, durataGiro: 40_000 }
+  assert.deepEqual(guasti(lento, NOW + 45_000), [])
+  assert.deepEqual(guasti(lento, NOW + 100_000), [])
+  assert.match(guasti(lento, NOW + 130_000)[0], /^Not updating: last data from /)
+  // However slow the rounds, a worker that stopped is told within five minutes.
+  assert.deepEqual(guasti({ ...base, durataGiro: 3_600_000 }, NOW + 299_000), [])
+  assert.match(guasti({ ...base, durataGiro: 3_600_000 }, NOW + 301_000)[0], /^Not updating/)
+  assert.equal(JSON.stringify(V.fonti({ ...base, durataGiro: 'x' }, NOW + 45_000)).includes('Not updating'), true)
+  // One round the CLI missed, with good data from seconds ago: no red banner. A minute later, yes.
+  const mancato = { ...base, quando: NOW + 8000, fonti: { ...base.fonti, cli: { ...base.fonti.cli, ok: false, errore: 'x', quando: NOW } } }
+  assert.deepEqual(guasti(mancato, NOW + 10_000), [])
+  assert.match(guasti({ ...mancato, quando: NOW + 70_000 }, NOW + 75_000)[0], /^Bots: the CLI is not answering, data from /)
+  // No data at all is said at once.
+  assert.deepEqual(guasti({ ...mancato, fonti: { ...mancato.fonti, cli: { ...mancato.fonti.cli, quando: null } } }, NOW + 10_000), ['Bots: the Orca CLI is not answering'])
+  // A paired server that just stopped answering: not yet. Still silent a minute later: said.
+  const conHub = (zittoDa?: number) => ({ ...base, quando: NOW + 60_000, serverScelto: { via: 'hub', nome: 'hub' }, fonti: { ...base.fonti, cli: { ...base.fonti.cli, server: [{ via: 'hub', nome: 'hub', letto: true, ok: false, ...(zittoDa === undefined ? {} : { zittoDa }) }] } } })
+  assert.deepEqual(guasti(conHub(NOW + 55_000), NOW + 62_000), [])
+  assert.deepEqual(guasti(conHub(NOW - 10_000), NOW + 62_000), ['Server hub is not answering: what it holds is the last data read'])
+  // A picture from before this field existed keeps the old behaviour.
+  assert.deepEqual(guasti(conHub(), NOW + 62_000), ['Server hub is not answering: what it holds is the last data read'])
+})
+
+// ---------- bots on a paired server (#7): the chat link, on the server ----------
+test('a chat link of a bot on a paired server runs `bot chats open` on that server, and opens the bot\'s home there', async () => {
+  const CHAT = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+  const f = dueComputer()
+  const lanciati = conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL, agents: [] }])
+  // The server's `bot chats` names the Home chat; `bot chats open`, asked of the server, opens it there.
+  const conChat = f.dip.lancia
+  const stato = { apre: true }
+  f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+    const i = argomenti.indexOf('--environment')
+    const c = argomenti.filter((a, n) => a !== '--json' && (i < 0 || (n !== i && n !== i + 1))).join(' ')
+    if (i >= 0 && argomenti[i + 1] === 'hub' && c === `bot chats --bot ${QUILL}`) return JSON.stringify({ ok: true, result: { chats: [{ id: CHAT, title: 'Home', home: true, lastActivityAt: NOW - 1000, lastAsked: 'a', lastSaid: 'b' }] } })
+    if (c === `bot chats open ${CHAT} --bot ${QUILL} --focus`) {
+      lanciati.push(argomenti)
+      // Asked of this computer it would be refused: the bot does not live here.
+      if (i < 0) return JSON.stringify({ ok: false, error: { code: 'invalid_argument', message: 'No bot named ' + QUILL } })
+      return stato.apre ? JSON.stringify({ ok: true, result: { bot: 'Quill', chatId: CHAT, title: 'Home', focused: true } }) : JSON.stringify({ ok: true, result: { chats: [] } })
+    }
+    return conChat(eseguibile, argomenti, scadenzaMs)
+  }
+  const { worker, aperti } = await montaApri(aperta, f)
+  const q = await worker.request('regia.aggiorna')
+  const lui = q.bot.find((b: any) => b.nome === 'Quill')
+  assert.equal(lui.chatHome.id, CHAT)
+  const V = await import('../panel/viste.js')
+  const chat = V.chatDi(lui)
+  assert.deepEqual(chat, { percorso: f.casa, terminale: null, server: 'hub', bot: QUILL, chat: CHAT })
+  const prima = lanciati.length
+  assert.deepEqual(await worker.request('regia.apri', chat), { aperto: true, come: 'chat' })
+  // One command, to the server; then the bot's home of that server, since «in front» there is the server's own window.
+  assert.deepEqual(lanciati.slice(prima), [['bot', 'chats', 'open', CHAT, '--bot', QUILL, '--focus', '--environment', 'hub', '--json']])
+  assert.deepEqual(aperti, [CASA_QUILL])
+  // «answer in Quill's chat» on its item goes to the same server, with the item's own chat when Orca gives it, the Home chat otherwise.
+  const voce = q.coda.voci.find((v: any) => v.uid === CLIC.item)
+  const versoQuill = [...V.coda(q, NOW, {}).matchAll(/data-apri="([^"]*)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"'))).filter((b: any) => b.bot === QUILL)
+  assert.ok(versoQuill.length > 0)
+  for (const b of versoQuill) assert.deepEqual(b, { percorso: f.casa, terminale: null, server: 'hub', bot: QUILL, chat: voce.chat ?? CHAT })
+  // A server whose Orca does not have the command: the home opens as before, and the note says why.
+  stato.apre = false
+  const esito = await worker.request('regia.apri', chat)
+  assert.deepEqual([esito.aperto, esito.come], [true, 'scheda'])
+  assert.match(esito.motivo, /^Opened Quill's workspace, not the chat: this Orca cannot open a chat by its id yet/)
+  // The bot's id with another server's name, or with none, is not this bot: no command runs.
+  const dopo = lanciati.length
+  for (const altro of [{ ...chat, server: 'elsewhere' }, { percorso: null, terminale: null, bot: QUILL, chat: CHAT }]) await worker.request('regia.apri', altro)
+  assert.deepEqual(lanciati.slice(dopo).filter((a) => a.includes('open')), [])
+})
+
+test('a paired server marked as silent is not asked to open a chat for a minute: its bot\'s home opens, and the note says why', async () => {
+  const f = dueComputer()
+  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL, agents: [] }])
+  const CHAT = 'd1f0c0de-0000-4000-8000-0000000000aa'
+  const diPrima = f.dip.lancia, chieste: string[][] = []
+  const adesso = { ora: f.dip.adesso() }
+  f.dip.adesso = () => adesso.ora
+  let muto = false
+  f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+    if (argomenti.join(' ').startsWith('bot chats open ')) chieste.push(argomenti)
+    if (muto && argomenti.includes('--environment')) throw Object.assign(new Error('Command failed'), { killed: true })
+    if (argomenti.join(' ').startsWith('bot chats open ')) return JSON.stringify({ ok: true, result: { chatId: CHAT, focused: true } })
+    return diPrima(eseguibile, argomenti, scadenzaMs)
+  }
+  const { worker, aperti } = await montaApri(aperta, f)
+  await worker.request('regia.aggiorna')
+  const chat = { percorso: f.casa, terminale: null, server: 'hub', bot: QUILL, chat: CHAT }
+  muto = true
+  await worker.request('regia.aggiorna')
+  const esito = await worker.request('regia.apri', chat)
+  assert.deepEqual([esito.aperto, esito.come], [true, 'scheda'])
+  assert.equal(esito.motivo, "Opened Quill's workspace, not the chat: the paired server “hub” is not answering.")
+  assert.deepEqual(chieste, [])
+  assert.deepEqual(aperti, [CASA_QUILL])
+  // A minute later it is asked again.
+  muto = false
+  adesso.ora += 61_000
+  assert.deepEqual(await worker.request('regia.apri', chat), { aperto: true, come: 'chat' })
+  assert.equal(chieste.length, 1)
+})
+
+// ---------- which sub-agents a worker is running (#30): from the state file's `subAgentiAttivi`, one short line each ----------
+const conSub = (subAgentiAttivi: unknown, altro: Record<string, unknown> = {}) => {
+  const stato = demoState(NOW, 1000) as any
+  const a = stato.progetti[0].agenti[0]
+  Object.assign(a, { subAgentiAttivi, subAgentiConclusi: 2, ...altro })
+  const m = normaMotore(stato, parte().bot, HOME)
+  return { agente: m.progetti[0].agenti[0] as any, m, nome: a.nome as string }
+}
+
+test('each sub-agent at work is one line: what it is, its model and since when, as far as the state file says', async () => {
+  const { MASSIMO_SUB } = await import('./norma')
+  // The three shapes an entry can have: a plain line, an object with our field names, one with Claude Code's.
+  const { agente } = conSub([
+    'petter-pilot: Build the parser',
+    { tipo: 'builder', descrizione: 'Write the migration', modello: 'haiku-5-5', daSecondi: 95 },
+    { subagent_type: 'reviewer', description: 'Check the tests', model: 'claude-sonnet-5-5' },
+    { descrizione: `Read ${HOME}/code/orbit-api/src and list the callers` },
+    { modello: 'opus-5-5' }
+  ])
+  assert.equal(agente.subAttivi, 5)
+  assert.deepEqual(agente.sub, [
+    { cosa: 'petter-pilot: Build the parser' },
+    { cosa: 'builder: Write the migration', modello: 'haiku-5-5', da: NOW - 1000 - 95_000 },
+    { cosa: 'reviewer: Check the tests', modello: 'claude-sonnet-5-5' },
+    { cosa: 'Read ~/code/orbit-api/src and list the callers' },
+    { cosa: '', modello: 'opus-5-5' }
+  ])
+  // Only the number, as before: a list of anything else, or an empty one, gives no lines.
+  for (const soloNumero of [[null, 3, {}, []], [], undefined]) {
+    const x = conSub(soloNumero).agente
+    assert.equal(x.subAttivi, Array.isArray(soloNumero) ? soloNumero.length : 0)
+    assert.equal('sub' in x, false, JSON.stringify(soloNumero))
+  }
+  // Many: the picture carries a few, the count stays the real one. A long text is cut to one short line.
+  const tanti = conSub(Array.from({ length: 40 }, (_, i) => ({ tipo: 'scout', descrizione: `Area ${i} ` + 'x'.repeat(300), daSecondi: -5 }))).agente
+  assert.equal(tanti.subAttivi, 40)
+  assert.equal(tanti.sub.length, MASSIMO_SUB)
+  assert.ok(tanti.sub.every((s: any) => s.cosa.length <= 70 && !('da' in s) && !('modello' in s)))
+  // Nothing `undefined` goes to the panel.
+  assert.deepEqual(JSON.parse(JSON.stringify(tanti)), tanti)
+  assert.deepEqual(JSON.parse(JSON.stringify(agente)), agente)
+})
+
+test('the card lists the sub-agents under their count, a few at most, in English and in Chinese', async () => {
+  const V = await import('../panel/viste.js')
+  const { T } = await import('../panel/testi.js')
+  const { ZH } = await import('../panel/testi.zh.js')
+  const a = conSub([
+    { tipo: 'builder', descrizione: 'Write the migration', modello: 'haiku-5-5', daSecondi: 95 },
+    'reviewer: Check <b>the</b> tests',
+    { tipo: 'scout' },
+    { tipo: 'scout', descrizione: 'two' },
+    { tipo: 'scout', descrizione: 'three' },
+    { tipo: 'scout', descrizione: 'four' },
+    { tipo: 'scout', descrizione: 'five' }
+  ]).agente
+  const html = V.statistiche(a, NOW)
+  const righe = [...html.matchAll(/<span class="r sub-uno[^"]*">([\s\S]*?)<\/span><\/span>/g)].map((m) => m[1].replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'))
+  // Four lines, then how many more: seven are at work.
+  assert.deepEqual(righe, ['|↳ builder: Write the migration|haiku-5-5 · 2 min', '|↳ reviewer: Check &lt;b&gt;the&lt;/b&gt; tests|', '|↳ scout|', '|↳ scout: two|', '|+3 more'])
+  assert.ok(html.indexOf('class="r sub ') < html.indexOf('class="r sub-uno'))
+  assert.equal(html.includes('<b>the</b>'), false)
+  // Without the details the card is as before: the count alone.
+  assert.equal(V.statistiche(conSub([1, 2]).agente, NOW).includes('sub-uno'), false)
+  // The two tables have the text, and say the same thing.
+  assert.equal(T.stat.subMore(3), '+3 more')
+  assert.equal(typeof (ZH as any).stat.subMore, 'function')
+  assert.match((ZH as any).stat.subMore(3), /3/)
+  assert.notEqual((ZH as any).stat.subMore(3), T.stat.subMore(3))
 })
