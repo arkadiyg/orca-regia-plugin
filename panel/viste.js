@@ -454,6 +454,8 @@ export function tabellone(q, vista = {}) {
     : ''
   return `<div class="tab-riga${n ? ' con-sbx' : ''}">${tasto(totale)}<span class="tab-forn">${fornitori.map(tasto).join('')}</span><span class="tab-altri">${stati.map(tasto).join('')}</span>${sandbox}</div>${pieni.length ? CTX.riga(pieni.map(tasto)) : ''}${aperta ? (aperta.ctx ? CTX.elenco(q, aperta, QUANTI_IN_ELENCO) : elencoTabellone(q, aperta, filtrato(aperta))) : ''}`
 }
+/** La riga di un agente: la domanda se ne aspetta la risposta, poi cosa fa, poi l'inizio di quello che ha detto (solo se il testo delle chat è acceso). */
+const cosaDice = (a) => (a.stato === 'aspetta te' && a.domanda) || a.dettaglio || a.detto || ''
 /** L'elenco che si apre sotto un numero del tabellone: proprio gli agenti contati lì, uno per riga. */
 function elencoTabellone(q, v, filtrato) {
   const sbx = inSandbox(q)
@@ -461,7 +463,7 @@ function elencoTabellone(q, v, filtrato) {
   const riga = (a) => {
     const f = a.bot ? fotoBot.get(a.nome.toLowerCase()) : null
     const bersaglio = versoAgente(a, f && f.diBot)
-    const fa = (a.stato === 'aspetta te' && a.domanda ? a.domanda : a.dettaglio) || ''
+    const fa = cosaDice(a)
     const secondi = a.daSecondi ?? (a.da ? (q.quando - a.da) / 1000 : null)
     return `<li><button type="button" class="chi-r c-${chiave(a.stato)}" data-k="chi:${e(a.chiave)}"${azApri(bersaglio)} title="${a.bot ? T.tabellone.openChat : T.tabellone.openTerminal}">${ritratto({ nome: a.nome, bot: a.bot, ico: f ? f.ico : a.nome, foto: f ? f.foto : null, sua: f ? f.sua : null, emoji: f ? f.emoji : null, sbx: sbx.perAgente.get(a.chiave) })}${nomeInScheda(a, f && f.diBot, 'chi-nome')}<span class="chi-dove taglia">${e(a.bot ? T.bot.tag : a.progetto)}${secondi === null ? '' : ` · ${durata(secondi)}`}</span><span class="chi-fa taglia">${fa ? e(fa) : `<span class="muto">${T.tabellone.noDetail}</span>`}</span></button></li>`
   }
@@ -1955,7 +1957,7 @@ function scrivania(a, ora, n = 0, fotoBot = new Map(), q = null, prove = null) {
   // La CLI la dice il segno nel cartellino; la parola resta per chi un segno non ce l'ha.
   const tipo = cheCosa(a, q)
   const altro = [a.scheda && a.scheda !== a.nome ? T.ufficio.tab(a.scheda) : '', a.inSfondo ? T.ufficio.inBackground : '', !a.inOrca && !a.bot ? T.ufficio.outsideOrca : ''].filter(Boolean)
-  const fa = a.stato === 'aspetta te' && a.domanda ? a.domanda : a.dettaglio
+  const fa = cosaDice(a)
   const conto = rigaConto(a.conto, a.bot)
   return `<li><button type="button" class="scrivania carta c-${k} ${k}${viva ? ' viva' : ' ferma'}${a.insieme ? ' anche-lavoro' : ''}${a.statoVecchio ? ' stato-vecchio' : ''}"${apri({ percorso: a.cartella, terminale: a.terminale, server: a.server })}>
     <span class="tag">${nn(n)} ${e(tipo)}${a.ruolo ? ` · ${e(a.ruolo)}` : ''}</span>
@@ -2226,7 +2228,7 @@ function schedaAgente(a, stanza, dati) {
   const bot = delBot(dati.q, a)
   const bersaglio = versoAgente(a, bot)
   const secondi = a.daSecondi ?? (a.da ? (dati.ora - a.da) / 1000 : null)
-  const fa = a.stato === 'aspetta te' && a.domanda ? a.domanda : a.dettaglio
+  const fa = cosaDice(a)
   const tipo = cheCosa(a, dati.q)
   const figli = bot && (bot.figli || []).length ? `<p class="muto">${T.hover.startedAgents(plurale(bot.figli.length, ...T.n.agent), contaFigli(bot.figli).parole)}</p>` : ''
   const altro = [a.scheda && a.scheda !== a.nome ? T.ufficio.tab(a.scheda) : '', a.inSfondo ? T.ufficio.inBackground : '', !a.inOrca && !a.bot ? T.ufficio.outsideOrca : ''].filter(Boolean)

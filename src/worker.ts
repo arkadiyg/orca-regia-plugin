@@ -22,7 +22,7 @@ import { agenteVisto, apriChat, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, c
 import { abbina, campiAgentiDa, campiDa, CHIAVE_AGENTI, CHIAVE_CAMPI, leggiTrascrizione, MASSIMO_SESSIONI, memoriaTrascrizioni, misuraDa, normaSessioni, sessioneDi, SESSIONI_VALGONO_MS, type CampiAgenti, type Sessione } from './campi'
 import { contiDelle, type ContoNoto } from './conti'
 import { agenteDaChiudere, chatCheAspettano, chiaveAgente, componiChat, type Dettagli } from './chat'
-import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
+import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, dettoDi, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
 import type { AnteprimaRegole, Bersaglio, BotScelte, Conto, EsitoRegola, ElencoChat, EsitoScelta, Gerarchia, LinguaScelta, Misura, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
@@ -336,6 +336,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     }
 
     await conMisure(adesso)
+    await conTesto()
     const automazioni = cli.parte ? null : ((await EDIZIONE.automazioni?.(orca)) ?? null)
 
     const nuovo = componi({ ...inPiu, adesso, cli, trascrizioni: campiAgenti.contesto, contiBot, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale) })
@@ -478,6 +479,23 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     }))
     cli = { ...cli, parte: { ...parte, schede } }
   }
+  /**
+   * Mette nelle schede della CLI l'inizio dell'ultima cosa detta (`detto`) dagli agenti di cui Orca non dice cosa fanno, solo
+   * con «show the text of each chat» acceso. Spento, com'è in partenza, lo toglie: quel testo non lascia il worker.
+   */
+  async function conTesto(): Promise<void> {
+    const vedi = campiDa(await orca.storage.get(CHIAVE_CAMPI).catch(() => null)).anteprima
+    const parte = cli.parte
+    if (!parte || (!vedi && !parte.schede.some((s) => s.agenti.some((g) => g.detto)))) return
+    const schede = parte.schede.map((s, i) => ({
+      ...s,
+      agenti: s.agenti.map(({ detto: _, ...a }, j) => {
+        const detto = vedi && !a.cosaFa ? dettoDi(schedeGrezze[i]?.agents?.[j], schedeGrezze[i]?._server ? '' : dip.casa) : ''
+        return detto ? { ...a, detto } : a
+      })
+    }))
+    cli = { ...cli, parte: { ...parte, schede } }
+  }
   /** Con la preferenza spenta non resta in memoria nessun account, né di chi è una trascrizione. */
   function dimenticaConti(): void {
     conti = null
@@ -555,7 +573,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   try {
     ;(orca.storage as { onDidChange?: (fn: (cambio: { key?: string } | null) => void) => unknown }).onDidChange?.((cambio) => {
       if (!cambio || typeof cambio.key !== 'string' || cambio.key === CHIAVE_MODELLI) etichette = undefined
-      if (cambio?.key === CHIAVE_AGENTI) chiedi(false)
+      if (cambio?.key === CHIAVE_AGENTI || cambio?.key === CHIAVE_CAMPI) chiedi(false)
     })
   } catch {
     // Un Orca senza questo evento: la scelta arriva al prossimo giro completo.

@@ -7,6 +7,8 @@ export type AgenteScheda = {
   /** Il nome della conversazione, cioè della scheda del terminale. */
   scheda: string
   cosaFa: string
+  /** L'inizio dell'ultima cosa che ha detto, quando `cosaFa` è vuoto. Assente finché «show the text of each chat» è spento. */
+  detto?: string
   da: number | null
   worker: boolean
   terminale: string | null
@@ -230,6 +232,8 @@ export type Agente = {
   bot: boolean
   stato: string
   dettaglio: string
+  /** L'inizio dell'ultima cosa che ha detto: si mostra dove `dettaglio` è vuoto. Assente finché «show the text of each chat» è spento. */
+  detto?: string
   daSecondi: number | null
   da?: number | null
   /** Il tipo di agente in parole («Claude Code», «Grok», «Codex»). Vuoto: non si sa. */

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.7-ag.3 — 2026-12-25
+
+Fix from a second review of 0.9.7. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
+
+- **What an agent said is shown only with "show the text of each chat" on.** 0.9.7 fills the line that says what an agent is doing with the first line of its last message, for everyone. Here that box in **[ prefs ]**, off at first, now decides it. While it is off the text does not leave the worker, and unticking it hides the text at the click. With it on, the line is in the Office and in the lists under the numbers at the top, and no longer becomes the title of an agent waiting for you.
+
 ## 0.9.7-ag.2 — 2026-12-25
 
 Fixes from a review of 0.9.7-ag.1. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.

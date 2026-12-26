@@ -23,15 +23,16 @@ export const sezioneAgenti = ({ storage, cambiate, fallita }) =>
   sezioneSpunte({ storage, cambiate, fallita, id: 'agenti', chiave: CHIAVE_AGENTI, da: campiAgentiDa, titolo: () => T.contesto.prefsHead, voci: () => ({ contesto: T.contesto.prefShow, conto: T.conto.prefShow }), note: () => [T.contesto.prefWhere, T.conto.prefWhere] })
 
 /**
- * Il quadro con i soli dati delle trascrizioni che si vogliono vedere (`vedi`: `contesto`, `conto`): una casella appena spenta
+ * Il quadro con i soli dati in più che si vogliono vedere (`vedi`: `contesto`, `conto`, e `anteprima` per `detto`): una casella appena spenta
  * vale da subito, prima che il worker rifaccia il quadro. Il contesto che viene dal file di stato resta.
  */
 export function conDatiScelti(q, vedi) {
-  if (!q || (vedi.contesto && vedi.conto)) return q
+  if (!q || (vedi.contesto && vedi.conto && vedi.anteprima)) return q
   const daTrascrizione = (a) => a.ctxDa || a.ctxManca
   const agente = (a) => {
-    const { conto, ctxDa, ctxManca, altreChat, ...resto } = a
-    if (vedi.contesto) return { ...resto, ...(ctxDa ? { ctxDa } : {}), ...(ctxManca ? { ctxManca } : {}), ...(altreChat ? { altreChat } : {}) }
+    const { conto, ctxDa, ctxManca, altreChat, detto, ...senza } = a
+    const resto = vedi.anteprima && detto ? { ...senza, detto } : senza
+    if (vedi.contesto) return { ...resto, ...(vedi.conto && conto ? { conto } : {}), ...(ctxDa ? { ctxDa } : {}), ...(ctxManca ? { ctxManca } : {}), ...(altreChat ? { altreChat } : {}) }
     const altre = (altreChat || []).filter((c) => !daTrascrizione(c))
     return { ...resto, ...(ctxDa ? { contesto: null, finestra: null, contestoPct: null } : {}), ...(altre.length ? { altreChat: altre } : {}), ...(vedi.conto && conto ? { conto } : {}) }
   }

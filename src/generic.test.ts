@@ -2830,15 +2830,17 @@ test('Windows paths: `~\\` expands, a bot home written with «\\» is a bot home
   assert.equal(dividiPercorso('state.json'), null)
 })
 
-test('`worktree ps` without `programStatus`: what an agent is doing falls back to what Orca still gives, one short line', async () => {
-  const { normaSchede, nomeAgente } = await import('./norma')
+test('`worktree ps` without `programStatus`: what an agent is doing falls back to `activity`; what it said is kept apart, one short line', async () => {
+  const { dettoDi, normaSchede, nomeAgente } = await import('./norma')
   const fa = (agente: Record<string, unknown>) => normaSchede([{ repo: 'r', displayName: 'd', path: '/x', agents: [{ address: 't1', agentType: 'claude', state: 'working', conversationName: 'Chat', ...agente }] }], '')[0].agenti[0].cosaFa
   assert.equal(fa({ programStatus: { message: 'Writes the tests' }, activity: 'Reads', lastAssistantMessage: 'Said' }), 'Writes the tests')
   assert.equal(fa({ activity: 'Reads the files' }), 'Reads the files')
   // Orca 1.4.320 gives `activity` as an object (its title is the chat's title, not what the agent does): never «[object Object]».
-  assert.equal(fa({ activity: { status: 'working', title: 'Home', listed: true }, lastAssistantMessage: 'I am fixing the parser.\nSECOND LINE\nTHIRD' }), 'I am fixing the parser.')
+  assert.equal(fa({ activity: { status: 'working', title: 'Home', listed: true }, lastAssistantMessage: 'I am fixing the parser.' }), '')
+  assert.equal(dettoDi({ lastAssistantMessage: 'I am fixing the parser.\nSECOND LINE\nTHIRD' }, ''), 'I am fixing the parser.')
+  assert.equal(dettoDi({ lastAssistantMessage: { text: 'x' } }, ''), '')
   assert.equal(fa({ activity: { status: 'working', title: 'Home' } }), '')
-  assert.equal(fa({ lastAssistantMessage: 'x'.repeat(400) }).length, 90)
+  assert.equal(dettoDi({ lastAssistantMessage: 'x'.repeat(400) }, '').length, 90)
   assert.equal(fa({}), '')
   // The agent ids Orca's own CLI names (`orca orchestration worker-start --help`, 1.4.320), by the name it gives them.
   assert.deepEqual(['opencode', 'opencode2', 'copilot', 'dsh', 'muse', 'omp', 'cursor', 'pi'].map(nomeAgente), ['OpenCode', 'OpenCode', 'Copilot', 'DeepSeek Harness', 'Muse', 'OMP', 'Cursor', 'Pi'])

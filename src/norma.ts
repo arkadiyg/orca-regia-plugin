@@ -613,16 +613,20 @@ function modelloDiAgente(g: Grezzo, w: Grezzo, modelli: ModelliWorker | undefine
 }
 
 /**
- * Cosa sta facendo un agente, in una riga corta: `programStatus.message` finché Orca lo dà; poi `activity` se è un testo;
- * poi la prima riga dell'ultima cosa che ha detto (`lastAssistantMessage`). Dalla 1.4.31x `worktree ps` non dà più
- * `programStatus`, e `activity` è un oggetto (stato e titolo della chat, che non dice cosa fa): di quello non si prende niente.
+ * Cosa sta facendo un agente, in una riga corta: `programStatus.message` finché Orca lo dà; poi `activity` se è un testo.
+ * Dalla 1.4.31x `worktree ps` non dà più `programStatus`, e `activity` è un oggetto (stato e titolo della chat, che non dice
+ * cosa fa): di quello non si prende niente. Quello che l'agente ha detto è testo di una chat, e sta a parte (`dettoDi`).
  */
 function cosaFaDi(g: Grezzo, casa: string): string {
   const stato = typeof g?.programStatus?.message === 'string' ? g.programStatus.message : ''
   const attivita = typeof g?.activity === 'string' ? g.activity : ''
-  const detto = typeof g?.lastAssistantMessage === 'string' ? g.lastAssistantMessage : ''
-  return corto(stato, 90, casa) || primaRiga(attivita, 90, casa) || primaRiga(detto, 90, casa)
+  return corto(stato, 90, casa) || primaRiga(attivita, 90, casa)
 }
+/**
+ * La prima riga dell'ultima cosa che un agente ha detto, per chi non dice cosa fa. È testo di una conversazione: la chiede
+ * solo `conTesto` (src/worker.ts), con «show the text of each chat» acceso, e non va né nella coda né negli avvisi.
+ */
+export const dettoDi = (g: Grezzo, casa: string): string => (typeof g?.lastAssistantMessage === 'string' ? primaRiga(g.lastAssistantMessage, 90, casa) : '')
 
 /** Modello e sforzo di un worker, solo quelli che si sanno: da mettere in un oggetto del quadro. */
 const suCosaGira = (m: { modello?: string; sforzo?: string } | null | undefined): { modello?: string; sforzo?: string } => ({
@@ -1188,6 +1192,7 @@ export function ufficioDaSchede(schede: Scheda[]): Progetto[] {
         bot,
         stato: g.stato === 'finito' ? 'fermo' : g.stato,
         dettaglio: g.cosaFa,
+        ...(g.detto ? { detto: g.detto } : {}),
         daSecondi: null,
         da: g.da,
         agente: nomeAgente(g.tipo),
@@ -1346,7 +1351,7 @@ export function ufficioFermo(motore: ParteMotore, schede: Scheda[] | null): Prog
       const vivo = trova(a)
       if (!vivo) return a.terminale ? [] : [{ ...invecchia(a), statoVecchio: true }]
       visti.add(vivo)
-      return [{ ...invecchia(a), stato: vivo.stato, dettaglio: vivo.dettaglio || a.dettaglio, da: vivo.da ?? null, agente: vivo.agente || a.agente, scheda: vivo.scheda, ruolo: vivo.ruolo || a.ruolo, ...conLaCli(a, vivo) }]
+      return [{ ...invecchia(a), stato: vivo.stato, dettaglio: vivo.dettaglio || a.dettaglio, ...(vivo.detto ? { detto: vivo.detto } : {}), da: vivo.da ?? null, agente: vivo.agente || a.agente, scheda: vivo.scheda, ruolo: vivo.ruolo || a.ruolo, ...conLaCli(a, vivo) }]
     })
   }))
   for (const p of vivi) {
@@ -1918,7 +1923,8 @@ export function componi(x: Ingressi): Quadro {
     botInArrivo: x.botInArrivo.filter((n, i, tutti) => liscio(n) && !veri.has(liscio(n)) && tutti.findIndex((m) => liscio(m) === liscio(n)) === i),
     automazioni,
     messaggi: cli?.messaggi ?? [],
-    schede: cli?.schede ?? [],
+    // `detto` sta già sugli agenti di `progetti`: due copie sarebbero due posti da cui toglierlo.
+    schede: (cli?.schede ?? []).map((s) => (s.agenti.some((g) => g.detto) ? { ...s, agenti: s.agenti.map(({ detto: _, ...g }) => g) } : s)),
     progetti: ufficio,
     incroci: motoreVivo ? (motore?.incroci ?? []) : [],
     zone: [...zone.entries()].map(([percorso, chi]) => ({ percorso, agenti: chi }))

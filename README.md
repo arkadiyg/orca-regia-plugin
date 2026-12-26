@@ -124,7 +124,7 @@ A command goes to this computer unless it names a paired server: the variables t
 
 Messages between agents are read whole by the worker and cut to subject and first line before anything is shown or stored. Tool input and terminal previews are dropped.
 
-**What of a conversation is shown.** Titles come from Orca, and a title is often the start of a chat's first message. A bot's card shows the first line, up to 130 characters, of the last thing its latest chat said and of the last thing you asked it. The Chats view shows no message text unless you turn it on (see "The Chats view"). No prompt is shown in full.
+**What of a conversation is shown.** Titles come from Orca, and a title is often the start of a chat's first message. A bot's card shows the first line, up to 130 characters, of the last thing its latest chat said and of the last thing you asked it. The Chats view, and the line in the Office and in the lists under the numbers at the top that says what an agent is doing, show no message text unless you turn it on (see "The Chats view"). No prompt is shown in full.
 
 ### What it sends, and only when you ask
 
@@ -157,7 +157,7 @@ Three more fields per row are off at first, in the **chats view** section of **[
 The third is the **text** of the chat:
 
 - **Off**, a row has its title, status and reason, program, time, project and workspace, and the bot that started it; the worker sends the panel no message text for this view. The title is Orca's own, often the start of the first message.
-- **On**, a row also has up to 240 characters of the last reply. A bot's chat with no reply shows the last thing you asked there instead. This holds for chats of a paired server too. The text comes from the Orca CLI, goes to the panel only, and is not stored.
+- **On**, a row also has up to 240 characters of the last reply. A bot's chat with no reply shows the last thing you asked there instead. In the Office and in the lists under the numbers at the top, an agent that Orca gives no activity for shows the first line of its last message, up to 90 characters; that text never goes into the Queue or a notification. This holds for chats of a paired server too. The text comes from the Orca CLI, goes to the panel only, and is not stored.
 
 The view has no refresh of its own: it is drawn from the reads the panel already does. When you open it one round starts at once and reads the closed chats of every bot; from then on they come with the rotation (see **Slow refresh**). Leave the view and those reads stop within 15 seconds. The rules come from [Mission Control](https://github.com/sartorijr92/orca-mission-control) by Junior Sartori (MIT, see [NOTICE](NOTICE.md)).
 

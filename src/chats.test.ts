@@ -1549,6 +1549,46 @@ test('no text of a conversation leaves the worker until its box is on: not hidde
   await niente(await worker.request('regia.chat'))
 })
 
+test('what an agent said is in the picture only while the box of the chat text is on, and never in the Queue or in a title', async () => {
+  const V = await import('../panel/viste.js'), { conDatiScelti } = await import('../panel/contesto.js')
+  const f = finte()
+  for (const w of f.cli['worktree ps --limit 300'].worktrees) for (const a of w.agents) Object.assign(a, { programStatus: undefined, activity: { status: 'x', title: 'y' }, lastAssistantMessage: 'SAID by an agent' })
+  ;(f.cli['worktree ps --limit 300'].worktrees as any[]).flatMap((w) => w.agents).find((a) => a.orcaSessionId === CHATS.web1).state = 'waiting'
+  const { host, worker } = await monta(f)
+  const disegni = (q: any) => [V.ufficio(q, NOW, { lista: true }), V.tabellone(q, { aperto: 'lavoro' }), V.tabellone(q, { aperto: 'aspettano' })].join('')
+  const senza = (q: any) => assert.equal(/SAID by|"detto"/.test(JSON.stringify(q) + disegni(q)), false)
+  // `avanti` answers with the picture of before: the one its round made is asked for after.
+  const nuovo = async () => (await avanti(f, worker), worker.request('regia.quadro'))
+  // The very first picture, and one with every other box on.
+  senza(await worker.request('regia.aggiorna'))
+  await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: { modello: true, token: true, anteprima: 'true' } })
+  senza(await nuovo())
+  await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: { anteprima: true } })
+  const q = await nuovo()
+  assert.deepEqual(tuttiGliAgenti(q).filter((a) => a.detto !== 'SAID by an agent' || a.dettaglio), [])
+  assert.ok(disegni(q).includes('SAID by an agent'))
+  assert.ok(q.attese.some((a: any) => a.origine === 'agente'))
+  assert.equal(/SAID by/.test(JSON.stringify({ ...q, progetti: [] })), false)
+  // Unticked: gone from the picture on screen at once, then from the next one.
+  senza(conDatiScelti(q, { contesto: true, conto: true, anteprima: false }))
+  senza(conDatiScelti(q, {}))
+  assert.ok(disegni(conDatiScelti(q, { anteprima: true })).includes('SAID by an agent'))
+  // The saved choice books a round at once, sooner than the timed one that was waiting.
+  const prenotati = f.timer.length, attesa = f.timer.at(-1)!.ms
+  await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: { anteprima: false } })
+  await new Promise((r) => setImmediate(r))
+  assert.ok(f.timer.length > prenotati && f.timer.at(-1)!.ms < attesa, `${f.timer.at(-1)!.ms} of ${attesa}`)
+  senza(await nuovo())
+})
+
+test('with a state file that stopped, what an agent said comes along only if its workspace row has it', async () => {
+  const { ufficioFermo } = await import('./norma')
+  const agente = { nome: 'x', bot: false, stato: 'al lavoro', dettaglio: '', daSecondi: 5, agente: 'Claude Code', scheda: '', terminale: 't1', cartella: '/x', ruolo: '', tocca: [], subAttivi: 0, subConclusi: null }
+  const fermo = (detto: object) => ufficioFermo({ aggiornato: NOW, progetti: [{ nome: 'r', schede: [], agenti: [agente] }] } as any, [{ progetto: 'r', nome: 'd', percorso: '/x', bot: null, agenti: [{ tipo: 'claude', stato: 'al lavoro', titolo: 'x', scheda: '', cosaFa: '', da: NOW, worker: false, terminale: 't1', ...detto }] }] as any)[0].agenti[0]
+  assert.equal(fermo({ detto: 'SAID' }).detto, 'SAID')
+  assert.equal('detto' in fermo({}), false)
+})
+
 test('an agent with no session id cannot be closed: its pane may hold another agent by the second click', async () => {
   const f = finte(), t = terminali(f, CHATS.web2), pane = t.a.paneKey
   adessoE(f, CHATS.web2, { orcaSessionId: undefined })
@@ -1865,7 +1905,9 @@ test('context and accounts turned off leave the picture on screen at once, as in
     const atteso = await quadro(vedi), avuto = conDatiScelti(pieno, vedi)
     for (const k of ['bot', 'progetti', 'ufficio', 'fonti']) assert.deepEqual(avuto[k], atteso[k], `${k} ${JSON.stringify(vedi)}`)
   }
-  assert.equal(conDatiScelti(pieno, { contesto: true, conto: true }), pieno)
+  assert.equal(conDatiScelti(pieno, { contesto: true, conto: true, anteprima: true }), pieno)
+  // The box of the text takes away neither.
+  assert.deepEqual(conDatiScelti(pieno, { contesto: true, conto: true, anteprima: false }), pieno)
 })
 
 test('the panel draws the rows and the picture only through what the prefs allow now, and reports a failed save', () => {
