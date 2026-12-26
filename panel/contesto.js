@@ -19,8 +19,8 @@ const ALTRO = EDIZIONE.contesto || {}
 /** La chiave nello storage del plugin: la scrive il pannello, e il worker legge la cronologia e le trascrizioni solo se una è accesa (src/campi.ts). */
 export const CHIAVE_AGENTI = 'agenti.campi'
 export const campiAgentiDa = (x) => ({ contesto: x?.contesto === true, conto: x?.conto === true })
-export const sezioneAgenti = ({ storage, cambiate, fallita }) =>
-  sezioneSpunte({ storage, cambiate, fallita, id: 'agenti', chiave: CHIAVE_AGENTI, da: campiAgentiDa, titolo: () => T.contesto.prefsHead, voci: () => ({ contesto: T.contesto.prefShow, conto: T.conto.prefShow }), note: () => [T.contesto.prefWhere, T.conto.prefWhere] })
+export const sezioneAgenti = ({ storage, cambiate, fallita, pazienza }) =>
+  sezioneSpunte({ storage, cambiate, fallita, pazienza, id: 'agenti', chiave: CHIAVE_AGENTI, da: campiAgentiDa, titolo: () => T.contesto.prefsHead, voci: () => ({ contesto: T.contesto.prefShow, conto: T.conto.prefShow }), note: () => [T.contesto.prefWhere, T.conto.prefWhere] })
 
 /**
  * Il quadro con i soli dati in più che si vogliono vedere (`vedi`: `contesto`, `conto`, e `anteprima` per `detto`): una casella appena spenta

@@ -120,8 +120,11 @@ export function montaPrefs({ tasto, riquadro, sezioni }) {
  * `cambiate()` si chiama subito al clic (`visti` è già cambiato) e di nuovo a cose salvate, perché chi legge lo storage è il
  * worker e prima non lo sa; `cambiate(true)`: la scelta è cambiata altrove. Se il salvataggio non riesce, le caselle tornano a
  * quello che lo storage ha davvero, e `fallita(motivo)` lo dice.
+ *
+ * Ogni clic salva la sua casella sopra quello che lo storage ha in quel momento: un'altra finestra può averne appena spenta una,
+ * e salvare le caselle come le sa questa la riaccenderebbe. `pazienza`: quanti ms un salvataggio aspetta quella lettura.
  */
-export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, id, chiave, da, titolo, voci, note }) {
+export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, pazienza = 2000, id, chiave, da, titolo, voci, note }) {
   const leggi = async (seNo) => {
     try {
       return da(await storage?.get(chiave))
@@ -129,26 +132,44 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, id,
       return seNo
     }
   }
+  // Una lettura che non riesce, o che non finisce in tempo, non tiene fermo un campo spento: vale quello che si sapeva.
+  const leggiInTempo = async (seNo) => {
+    let sveglia
+    const basta = new Promise((ok) => (sveglia = setTimeout(ok, pazienza, seNo)))
+    try {
+      return await Promise.race([leggi(seNo), basta])
+    } finally {
+      clearTimeout(sveglia)
+    }
+  }
   // `salvati`: quello che c'è nello storage; `campi`: quello che dicono le caselle.
   let salvati = await leggi(da(null)), campi = salvati
   // Una cosa per volta, nell'ordine dei clic: se no un salvataggio lento arriva dopo quello che lo corregge.
   let coda = Promise.resolve(), ultimo = 0, avvisi = 0
-  const salva = () => {
-    const voluti = campi, mio = ++ultimo
+  // I clic di questa finestra il cui salvataggio non è riuscito mentre se ne aspettava un altro: li porta quello dopo.
+  let daRifare = {}
+  const salva = (campo, valore) => {
+    const mio = ++ultimo
     coda = coda.then(async () => {
+      const cliccati = { ...daRifare, [campo]: valore }
       let motivo = null
       try {
         if (!storage) throw new Error('no storage')
+        const voluti = { ...(await leggiInTempo(salvati)), ...cliccati }
         await storage.set(chiave, voluti)
         salvati = voluti
+        daRifare = {}
       } catch (errore) {
         motivo = String(errore?.message || errore?.code || '')
-        salvati = await leggi(salvati)
+        salvati = await leggiInTempo(salvati)
+        daRifare = cliccati
       }
-      // Intanto si è cliccato ancora: decide quel salvataggio, che porta tutte le caselle.
+      // Intanto si è cliccato ancora: decide quel salvataggio, che porta anche i clic non riusciti.
       if (mio !== ultimo) return
+      daRifare = {}
+      const altrove = motivo === null && Object.keys(salvati).some((k) => salvati[k] !== campi[k])
       campi = salvati
-      cambiate()
+      cambiate(altrove)
       if (motivo !== null) fallita(motivo)
     })
   }
@@ -159,7 +180,7 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, id,
       const campo = Object.keys(voci()).find((c) => el.dataset.pref === `${id}-${c}`)
       if (!campo) return false
       campi = { ...campi, [campo]: el.checked }
-      salva()
+      salva(campo, el.checked)
       cambiate()
       return true
     }

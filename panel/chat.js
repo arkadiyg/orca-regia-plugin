@@ -20,11 +20,12 @@ export function tokenCorti(n) {
   return `${m < 99.95 ? m.toFixed(1).replace(/\.0$/, '') : Math.round(m)}M`
 }
 /** La sezione «chats view» dei prefs. */
-export const sezioneChat = ({ storage, cambiate, fallita }) =>
+export const sezioneChat = ({ storage, cambiate, fallita, pazienza }) =>
   sezioneSpunte({
     storage,
     cambiate,
     fallita,
+    pazienza,
     id: 'chat',
     chiave: CHIAVE_CAMPI,
     da: campiDa,

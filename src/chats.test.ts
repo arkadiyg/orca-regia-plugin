@@ -1141,7 +1141,7 @@ test('a state file wins for the agents it covers; the transcript fills only the 
 test('the agents section of the prefs: two boxes, empty at first, saved together under their own key', async () => {
   const { sezioneAgenti, CHIAVE_AGENTI: chiave, ctxDi } = await import('../panel/contesto.js')
   const salvati: any[] = []
-  const { sezione } = await sezioneAgenti({ storage: { get: async () => ({ contesto: 1 }), set: async (k: string, v: any) => void salvati.push([k, v]) }, cambiate: () => {} })
+  const { sezione } = await sezioneAgenti({ storage: { get: async () => salvati.at(-1)?.[1] ?? { contesto: 1 }, set: async (k: string, v: any) => void salvati.push([k, v]) }, cambiate: () => {} })
   assert.equal(chiave, CHIAVE_AGENTI)
   assert.equal(/ checked/.test(sezione.disegna()), false)
   assert.equal(sezione.cambia({ dataset: { pref: 'agenti-contesto' }, checked: true }), true)
@@ -1791,6 +1791,7 @@ test('a preview turned off goes at once, and neither a late reply nor one of bef
   assert.equal(await intanto, true)
   assert.equal(testi(), 0)
   assert.equal(JSON.stringify(righeTenute.righe()).includes('"anteprima"'), false)
+  await quiete()
   await st.via()
   assert.deepEqual(st.dentro, { modello: false, token: false, anteprima: false })
   assert.equal(testi(), 0)
@@ -1834,32 +1835,36 @@ test('a storage event that a click has overtaken reads nothing and changes nothi
     let lette = 0, rotta = false
     const get = st.storage.get
     st.storage.get = () => (lette++, rotta ? Promise.reject(new Error('gone')) : get())
-    const { sezione, visti } = await monta1({ storage: st.storage, cambiate: () => {} })
+    const { sezione, visti } = await monta1({ storage: st.storage, cambiate: () => {}, pazienza: 20 })
     const stato = () => [visti()[campo], accesa(sezione, pref), visti()[altra], accesa(sezione, prefAltra)]
     assert.deepEqual([stato(), lette], [[true, true, true, true], 1])
 
     // Overtaken while it waits behind a save, with a storage that cannot be read: the box nobody touched keeps its data.
+    // The two reads more are those of the two saves, one each: the event makes none.
     rotta = true
     spunta(sezione, prefAltra, true)
     await st.altrove(st.dentro)
     spunta(sezione, pref, false)
+    await quiete()
     await st.via()
-    assert.deepEqual([stato(), lette], [[false, false, true, true], 1])
+    assert.deepEqual([stato(), lette], [[false, false, true, true], 3])
     await st.via()
-    assert.deepEqual([stato(), lette, st.dentro[campo]], [[false, false, true, true], 1, false])
+    assert.deepEqual([stato(), lette, st.dentro[campo]], [[false, false, true, true], 3, false])
     rotta = false
 
-    // Overtaken while it reads, by a storage that does not answer: the save does not wait for it, and its late answer is dropped.
+    // Overtaken while it reads, by a storage that does not answer: the save does not wait for it (only a moment for its own read), and its late answer is dropped.
     await st.altrove({ [campo]: true, [altra]: true })
-    assert.deepEqual([stato(), lette], [[true, true, true, true], 2])
+    assert.deepEqual([stato(), lette], [[true, true, true, true], 4])
     st.storage.get = () => (lette++, new Promise((ok, no) => void letture.push({ ok, no })))
     await st.altrove(st.dentro)
-    assert.equal(lette, 3)
+    assert.equal(lette, 5)
     spunta(sezione, pref, false)
-    await quiete()
+    await new Promise((r) => setTimeout(r, 60))
     await st.via()
     assert.deepEqual([st.dentro[campo], stato()], [false, [false, false, true, true]])
     letture.shift()!.no(new Error('timeout'))
+    // The save's own read, answered too late, counts for nothing either.
+    letture.shift()!.ok({ [campo]: true, [altra]: true })
     await quiete()
     assert.deepEqual(stato(), [false, false, true, true])
 
@@ -1870,7 +1875,7 @@ test('a storage event that a click has overtaken reads nothing and changes nothi
     await quiete()
     letture[0].ok({ [campo]: true, [altra]: true })
     await quiete()
-    assert.deepEqual([stato(), lette], [[false, false, false, false], 5])
+    assert.deepEqual([stato(), lette], [[false, false, false, false], 8])
   }
 })
 
@@ -1901,6 +1906,68 @@ test('a preference that is not saved goes back to what is saved, and says so; un
     await st.via(new Error('busy'))
     await st.via()
     assert.deepEqual([st.dentro[campo], visti()[campo], accesa(sezione, pref), detti.length], [false, false, false, 2])
+  }
+})
+
+test('a box ticked in one window does not turn back on one just unticked in another', async () => {
+  const { sezioneChat, sezioneAgenti } = await sezioniPrefs()
+  for (const [monta1, campo, pref, altra, prefAltra] of [[sezioneChat, 'anteprima', 'chat-anteprima', 'modello', 'chat-modello'], [sezioneAgenti, 'conto', 'agenti-conto', 'contesto', 'agenti-contesto']] as any[]) {
+    const nuova = async (dentro: any) => {
+      const st = lento(dentro), visto: boolean[] = [], detti: string[] = []
+      const { sezione, visti } = await monta1({ storage: st.storage, cambiate: (daFuori?: boolean) => visto.push(daFuori === true), fallita: (m: string) => detti.push(m), pazienza: 20 })
+      const stato = () => [st.dentro[campo], visti()[campo], accesa(sezione, pref), st.dentro[altra], visti()[altra], accesa(sezione, prefAltra)]
+      return { st, sezione, visto, detti, stato }
+    }
+    // Changed in the other window (`st.dentro`), and this one has not heard of it when the other box is clicked.
+    const a = await nuova({ [campo]: true, [altra]: false })
+    a.st.dentro = { [campo]: false, [altra]: false }
+    spunta(a.sezione, prefAltra, true)
+    await quiete()
+    await a.st.via()
+    assert.deepEqual(a.stato(), [false, false, false, true, true, true])
+    // The boxes on screen are drawn again, as for any change made elsewhere.
+    assert.deepEqual([a.visto, a.detti], [[false, true], []])
+
+    // Changed there between two clicks here: the second save does not repeat the first one's box.
+    const b = await nuova({ [campo]: false, [altra]: false })
+    spunta(b.sezione, pref, true)
+    spunta(b.sezione, prefAltra, true)
+    await quiete()
+    const get = b.st.storage.get
+    b.st.storage.get = async () => ((b.st.dentro = { ...b.st.dentro, [campo]: false }), b.st.dentro)
+    await b.st.via()
+    b.st.storage.get = get
+    await b.st.via()
+    assert.deepEqual(b.stato(), [false, false, false, true, true, true])
+
+    // A failed save followed by a good one: both clicks of this window are kept.
+    const c = await nuova({ [campo]: true, [altra]: false })
+    spunta(c.sezione, pref, false)
+    spunta(c.sezione, prefAltra, true)
+    await quiete()
+    await c.st.via(new Error('busy'))
+    await c.st.via()
+    assert.deepEqual([c.stato(), c.detti], [[false, false, false, true, true, true], []])
+
+    // A failed save that nothing follows is over: a later click does not bring it back.
+    const d = await nuova({ [campo]: false, [altra]: false })
+    spunta(d.sezione, pref, true)
+    await quiete()
+    await d.st.via(new Error('disk full'))
+    spunta(d.sezione, prefAltra, true)
+    await quiete()
+    await d.st.via()
+    assert.deepEqual([d.stato(), d.detti], [[false, false, false, true, true, true], ['disk full']])
+
+    // A storage that does not answer the read, or refuses it, does not hold back a box turned off.
+    for (const get of [() => new Promise<never>(() => {}), () => Promise.reject(new Error('gone'))]) {
+      const f = await nuova({ [campo]: true, [altra]: true })
+      f.st.storage.get = get
+      spunta(f.sezione, pref, false)
+      await new Promise((r) => setTimeout(r, 60))
+      await f.st.via()
+      assert.deepEqual([f.stato(), f.detti], [[false, false, false, true, true, true], []])
+    }
   }
 })
 
