@@ -2802,7 +2802,9 @@ test('the backlog of worker-show never grows past the cap, however many dispatch
 test('the panel waits two minutes for a picture, not the 30 seconds of the default: a slow CLI is not a dead worker', () => {
   const sorgente = readFileSync(new URL('../panel/regia.js', import.meta.url), 'utf8')
   assert.match(sorgente, /const ATTESA_QUADRO_MS = 120_000\b/)
-  assert.match(sorgente, /api\.plugin\.request\(nome, \{ timeoutMs: ATTESA_QUADRO_MS \}\)/)
+  // The options are the third argument: as the second they are the input, and the default stays.
+  assert.match(sorgente, /api\.plugin\.request\(nome, \{\}, \{ timeoutMs: ATTESA_QUADRO_MS \}\)/)
+  assert.doesNotMatch(sorgente, /plugin\.request\([^,()]+, \{ timeoutMs:/)
 })
 
 test('the Office card of an agent leaves out the five state-file rows when no state file is set', async () => {
