@@ -1977,16 +1977,31 @@ test('a box ticked in one window does not turn back on one just unticked in anot
       spunta(f.sezione, prefAltra, true)
       await new Promise((r) => setTimeout(r, 80))
       assert.deepEqual([f.st.dentro, f.detti], [{ [campo]: false, [altra]: false }, [motivo]])
-      // Changed elsewhere, and it cannot be read: nothing stays on screen.
+      // What was on here may be off by now: nothing stays on screen.
+      assert.deepEqual(f.stato(), [false, false, false, false, false, false])
+      // The same for a change made elsewhere that cannot be read, with no click.
+      f.st.storage.get = prima
+      await f.st.altrove({ [campo]: true, [altra]: true })
+      assert.deepEqual(f.stato(), [true, true, true, true, true, true])
+      f.st.dentro = { [campo]: false, [altra]: false }
+      f.st.storage.get = get
       await f.st.altrove(f.st.dentro)
       await new Promise((r) => setTimeout(r, 40))
       assert.deepEqual([f.stato(), f.visto.at(-1)], [[false, false, false, false, false, false], true])
+      // And for that change overtaken by a click while it is being read.
+      f.st.storage.get = prima
+      await f.st.altrove({ [campo]: true, [altra]: false })
+      f.st.storage.get = get
+      await f.st.altrove({ [campo]: false, [altra]: false })
+      spunta(f.sezione, prefAltra, true)
+      await new Promise((r) => setTimeout(r, 80))
+      assert.deepEqual([f.stato(), f.detti], [[false, false, false, false, false, false], [motivo, motivo]])
       // Once it answers again, a click is saved.
       f.st.storage.get = prima
       spunta(f.sezione, prefAltra, true)
       await quiete()
       await f.st.via()
-      assert.deepEqual([f.stato(), f.detti.length], [[false, false, false, true, true, true], 1])
+      assert.deepEqual([f.stato(), f.detti.length], [[false, false, false, true, true, true], 2])
     }
   }
 })

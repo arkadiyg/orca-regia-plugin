@@ -164,7 +164,8 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, paz
         daSpegnere = {}
       } catch (errore) {
         motivo = String(errore?.message || errore?.code || '')
-        salvati = await adesso().catch(() => salvati)
+        // Non si sa che cosa c'è, e un avviso superato da questo clic poteva dire «spento»: niente resta acceso.
+        salvati = await adesso().catch(() => da(null))
         daSpegnere = Object.fromEntries(Object.entries(cliccati).filter(([, acceso]) => !acceso))
         if (valore) persi[campo] = motivo
       }
