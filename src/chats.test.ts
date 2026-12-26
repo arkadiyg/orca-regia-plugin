@@ -11,7 +11,7 @@ import { CHIAVE_AGENTI, CHIAVE_CAMPI, dalFondo, finestraDi, FONDO_BYTE, leggiTra
 import { contiDelle, normaConti, titolareDalFondo } from './conti'
 import { componi, normaCli, normaMotore, oggettoScelta } from './norma'
 import { componiChat, FINITA_DA_POCO_MS, inUnTerminale, leggiLegame, oraDelDatabase } from './chat'
-import { avvia, deactivate } from './worker'
+import { ATTESA_TUTTO_MS, avvia, deactivate } from './worker'
 
 const NOW = Date.UTC(2026, 5, 10, 12, 0, 0)
 
@@ -1578,6 +1578,20 @@ test('what an agent said is in the picture only while the box of the chat text i
   await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: { anteprima: false } })
   await new Promise((r) => setImmediate(r))
   assert.ok(f.timer.length > prenotati && f.timer.at(-1)!.ms < attesa, `${f.timer.at(-1)!.ms} of ${attesa}`)
+  // Until that round the picture kept is the old one: it is sent without the text, also to a refresh that takes too long.
+  senza(await worker.request('regia.quadro'))
+  const lancia = f.dip.lancia
+  let sblocca = () => {}
+  const fermo = new Promise<void>((r) => (sblocca = r))
+  f.dip.lancia = async (...a) => (await fermo, lancia(...a))
+  const primaDi = f.timer.length, lenta = worker.request('regia.aggiorna')
+  for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r))
+  const sveglia = f.timer.slice(primaDi).find((t) => t.ms === ATTESA_TUTTO_MS)
+  assert.ok(sveglia, 'the refresh gives up waiting')
+  sveglia.fn()
+  senza(await lenta)
+  sblocca()
+  for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r))
   senza(await nuovo())
 })
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.7-ag.4 — 2026-12-25
+
+Fix from the review of 0.9.7-ag.3. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
+
+- **With the chat text just turned off, the worker no longer sends the picture it made before.** For a moment, until its next round, it still sent the first line of the agents' last messages; the panel hid them. The choice is now read again when a picture is sent.
+
 ## 0.9.7-ag.3 — 2026-12-25
 
 Fix from a second review of 0.9.7. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.

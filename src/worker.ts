@@ -496,6 +496,15 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     }))
     cli = { ...cli, parte: { ...parte, schede } }
   }
+  /**
+   * Il quadro da mandare al pannello. Può essere di un giro fatto quando il testo delle chat era ancora acceso: la preferenza si
+   * rilegge adesso, a quadro pronto, e se è spenta il testo non parte.
+   */
+  async function daMandare(q: Quadro): Promise<Quadro> {
+    if (!q.progetti.some((p) => p.agenti.some((a) => a.detto))) return q
+    if (campiDa(await orca.storage.get(CHIAVE_CAMPI).catch(() => null)).anteprima) return q
+    return { ...q, progetti: q.progetti.map((p) => ({ ...p, agenti: p.agenti.map(({ detto: _, ...a }) => a) })) }
+  }
   /** Con la preferenza spenta non resta in memoria nessun account, né di chi è una trascrizione. */
   function dimenticaConti(): void {
     conti = null
@@ -1361,11 +1370,11 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
   orca.panels.handle('regia.quadro', async () => {
     visto()
-    return quadro ?? (await aggiorna())
+    return daMandare(quadro ?? (await aggiorna()))
   })
-  orca.panels.handle('regia.aggiorna', () => {
+  orca.panels.handle('regia.aggiorna', async () => {
     visto()
-    return tutto()
+    return daMandare(await tutto())
   })
   // La vista «Chats»: si risponde coi dati che ci sono; quando si apre, un giro subito porta anche le chat chiuse.
   orca.panels.handle('regia.chat', async () => {
