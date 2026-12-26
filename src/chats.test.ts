@@ -2006,6 +2006,46 @@ test('a box ticked in one window does not turn back on one just unticked in anot
   }
 })
 
+test('a save that fails, with a storage that then cannot be read again, does not bring back what another window turned off', async () => {
+  const { sezioneChat, sezioneAgenti } = await sezioniPrefs()
+  const mute: [string, () => Promise<never>, string][] = [['refused', () => Promise.reject(new Error('gone')), 'gone'], ['no answer', () => new Promise<never>(() => {}), 'storage timeout']]
+  for (const [monta1, campo, pref, altra, prefAltra] of [[sezioneChat, 'anteprima', 'chat-anteprima', 'modello', 'chat-modello'], [sezioneAgenti, 'conto', 'agenti-conto', 'contesto', 'agenti-contesto']] as any[]) {
+    for (const [come, muta, motivo] of mute) {
+      for (const inCoda of [true, false]) {
+        const caso = `${campo}, ${come}, ${inCoda ? 'a click queued' : 'no click queued'}`
+        const st = lento({ [campo]: true, [altra]: false }), detti: string[] = []
+        // What the boxes look like each time the panel is told to draw again.
+        const disegnate: boolean[][] = []
+        const { sezione, visti } = await monta1({ storage: st.storage, cambiate: () => disegnate.push([visti()[campo], accesa(sezione, pref)]), fallita: (m: string) => detti.push(m), pazienza: 20 })
+        const stato = () => [visti()[campo], accesa(sezione, pref), visti()[altra], accesa(sezione, prefAltra)]
+        assert.deepEqual(stato(), [true, true, false, false], caso)
+
+        // Turned off in the other window, and this one has not heard of it. Its first save reads that, then nothing can be read.
+        st.dentro = { [campo]: false, [altra]: false }
+        const { get, set } = st.storage
+        let lette = 0
+        // The value of that box in each write asked of the storage.
+        const scritte: boolean[] = []
+        st.storage.get = () => (lette++ ? muta() : get())
+        st.storage.set = (k, v) => (scritte.push(v[campo]), set(k, v))
+        spunta(sezione, prefAltra, true)
+        if (inCoda) spunta(sezione, prefAltra, false)
+        await quiete()
+        await st.via(new Error('disk full'))
+        // Longer than the reads that do not answer: the one after the failure and, with a click queued, the two of its save.
+        await new Promise((r) => setTimeout(r, 80))
+        // A queued click cannot read either: it writes nothing, not even what this window remembers.
+        assert.deepEqual([st.dentro, scritte], [{ [campo]: false, [altra]: false }, [false]], caso)
+        assert.deepEqual(stato(), [false, false, false, false], caso)
+        assert.deepEqual(disegnate.at(-1), [false, false], caso)
+        // Said once, by the last save.
+        assert.equal(lette, inCoda ? 4 : 2, caso)
+        assert.deepEqual(detti, [inCoda ? motivo : 'disk full'], caso)
+      }
+    }
+  }
+})
+
 test('context and accounts turned off leave the picture on screen at once, as in one made with them off', async () => {
   const { conDatiScelti } = await import('../panel/contesto.js')
   const quadro = async (vuole: any) => {
