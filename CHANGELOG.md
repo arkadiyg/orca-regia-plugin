@@ -4,7 +4,7 @@
 
 One fix. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
 
-- **With the panel open in two windows, ticking a box in one no longer turns back on a box just unticked in the other.** This is about the "chats view" and "agents" boxes in **[ prefs ]**. Each click used to save every box of its section as that window last knew it. It now reads what is saved and changes only the box you clicked. Two clicks in two windows within the same few milliseconds can still cross. If Orca does not answer that read within two seconds, the box is saved with the others as that window knew them.
+- **With the panel open in two windows, ticking a box in one no longer turns back on a box just unticked in the other.** This is about the "chats view" and "agents" boxes in **[ prefs ]**. Each click used to save every box of its section as that window last knew it. It now reads what is saved and changes only the box you clicked. Two clicks in two windows within the same few milliseconds can still cross. If Orca does not answer that read within two seconds, nothing is saved, the box goes back and a note says so.
 
 ## 0.9.7-ag.4 — 2026-12-25
 

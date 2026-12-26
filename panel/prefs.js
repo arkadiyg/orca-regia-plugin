@@ -122,7 +122,7 @@ export function montaPrefs({ tasto, riquadro, sezioni }) {
  * quello che lo storage ha davvero, e `fallita(motivo)` lo dice.
  *
  * Ogni clic salva la sua casella sopra quello che lo storage ha in quel momento: un'altra finestra può averne appena spenta una,
- * e salvare le caselle come le sa questa la riaccenderebbe. `pazienza`: quanti ms un salvataggio aspetta quella lettura.
+ * e salvare le caselle come le sa questa la riaccenderebbe. Se non si riesce a leggerlo non si salva niente. `pazienza`: quanti ms si aspetta una lettura.
  */
 export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, pazienza = 2000, id, chiave, da, titolo, voci, note }) {
   const leggi = async (seNo) => {
@@ -132,12 +132,12 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, paz
       return seNo
     }
   }
-  // Una lettura che non riesce, o che non finisce in tempo, non tiene fermo un campo spento: vale quello che si sapeva.
-  const leggiInTempo = async (seNo) => {
+  /** Quello che lo storage ha adesso. Se non risponde entro `pazienza`, è come se rifiutasse. */
+  const adesso = async () => {
     let sveglia
-    const basta = new Promise((ok) => (sveglia = setTimeout(ok, pazienza, seNo)))
+    const basta = new Promise((_, no) => (sveglia = setTimeout(() => no(new Error('storage timeout')), pazienza)))
     try {
-      return await Promise.race([leggi(seNo), basta])
+      return da(await Promise.race([storage.get(chiave), basta]))
     } finally {
       clearTimeout(sveglia)
     }
@@ -146,27 +146,33 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, paz
   let salvati = await leggi(da(null)), campi = salvati
   // Una cosa per volta, nell'ordine dei clic: se no un salvataggio lento arriva dopo quello che lo corregge.
   let coda = Promise.resolve(), ultimo = 0, avvisi = 0
-  // I clic di questa finestra il cui salvataggio non è riuscito mentre se ne aspettava un altro: li porta quello dopo.
-  let daRifare = {}
+  // Dei clic non salvati mentre se ne aspettava un altro: quelli che spengono li porta il salvataggio dopo; quelli che accendono
+  // no (`persi`, col motivo), perché intanto un'altra finestra può avere spento lo stesso campo, e si dice che non sono riusciti.
+  let daSpegnere = {}, persi = {}
   const salva = (campo, valore) => {
     const mio = ++ultimo
     coda = coda.then(async () => {
-      const cliccati = { ...daRifare, [campo]: valore }
+      const cliccati = { ...daSpegnere, [campo]: valore }
+      delete persi[campo]
       let motivo = null
       try {
         if (!storage) throw new Error('no storage')
-        const voluti = { ...(await leggiInTempo(salvati)), ...cliccati }
+        // Senza sapere che cosa c'è adesso non si salva: le altre caselle, come le sa questa finestra, possono essere vecchie.
+        const voluti = { ...(await adesso()), ...cliccati }
         await storage.set(chiave, voluti)
         salvati = voluti
-        daRifare = {}
+        daSpegnere = {}
       } catch (errore) {
         motivo = String(errore?.message || errore?.code || '')
-        salvati = await leggiInTempo(salvati)
-        daRifare = cliccati
+        salvati = await adesso().catch(() => salvati)
+        daSpegnere = Object.fromEntries(Object.entries(cliccati).filter(([, acceso]) => !acceso))
+        if (valore) persi[campo] = motivo
       }
-      // Intanto si è cliccato ancora: decide quel salvataggio, che porta anche i clic non riusciti.
+      // Intanto si è cliccato ancora: decide quel salvataggio.
       if (mio !== ultimo) return
-      daRifare = {}
+      motivo ??= Object.values(persi)[0] ?? null
+      daSpegnere = {}
+      persi = {}
       const altrove = motivo === null && Object.keys(salvati).some((k) => salvati[k] !== campi[k])
       campi = salvati
       cambiate(altrove)
@@ -195,7 +201,8 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, paz
       // Superato da un clic o da un altro avviso non legge, e se lo è mentre legge non tocca niente.
       coda.then(async () => {
         if (superato()) return
-        const nuovi = await leggi(da(null))
+        // Cambiata altrove e non si sa come: niente resta acceso.
+        const nuovi = await adesso().catch(() => da(null))
         if (superato()) return
         const uguali = Object.keys(nuovi).every((k) => nuovi[k] === campi[k] && nuovi[k] === salvati[k])
         salvati = nuovi
