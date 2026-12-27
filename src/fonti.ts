@@ -25,7 +25,7 @@ import { lstat, open, readdir, readFile, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
-import { avatarDi, botUnici, ID_CHAT, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
+import { avatarDi, botUnici, ID_CHAT, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_PRIORITA, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
 import type { SceltaInviata } from './protocol'
 
 /** Gli unici comandi che il plugin lancia. `{bot}` è l'id di un bot preso da `bot list`: il nome può cambiare e portare un'emoji, l'id no. */
@@ -50,13 +50,18 @@ export const COMANDI = {
   chatApri: ['bot', 'chats', 'open', '{chat}', '--bot', '{bot}', '--focus'],
   // I soli comandi che scrivono: una scelta della coda, al bot scelto nel menu «Send choices to»
   // (`{bot}`), come messaggio di stato. `scelta` va nella chat dell'item `{item}`, quando l'item è di quel
-  // bot; `sceltaChat` nella sua chat Home, quando l'item è di un altro bot (con la coda di tutti i bot).
+  // bot; `sceltaChat` nella sua chat Home, quando l'item è di un altro bot (con la coda di tutti i bot) o quando la
+  // chat dell'item è di un gruppo di bot, che accetta posta solo dai suoi membri.
   // Il corpo arriva sullo standard input (`--body-file -`), mai sulla riga di comando.
   scelta: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--item', '{item}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-'],
   // La regola di un bot della gerarchia, nella sua chat Home, come messaggio di stato: solo da «Apply to bots», dopo
   // l'anteprima e la conferma. L'oggetto è fisso (`OGGETTO_REGOLA`), il corpo arriva sullo standard input.
   regola: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', OGGETTO_REGOLA, '--body-file', '-'],
-  ...(EDIZIONE.scelteAllaCoda ? {} : { sceltaChat: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-'] })
+  // La richiesta di scrivere la priorità nel titolo degli item, nella chat Home di un bot, come messaggio di stato: solo
+  // dal tasto «Ask the bots to set it» della Queue, dopo l'anteprima e la conferma. Oggetto fisso (`OGGETTO_PRIORITA`),
+  // corpo dallo standard input.
+  priorita: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', OGGETTO_PRIORITA, '--body-file', '-'],
+  sceltaChat: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-']
 } as const
 export type NomeComando = keyof typeof COMANDI
 
@@ -360,7 +365,7 @@ export function argomentiDi(comando: NomeComando, bot?: string, server?: string)
   const modello: readonly string[] = COMANDI[comando]
   // `item1`, `scelta` e `sceltaChat` hanno i loro controlli: passano solo da `argomentiCon`; `sforzo` da `argomentiSforzo`; `regola` da `argomentiRegola`.
   if (modello.includes('{item}') || modello.includes('{oggetto}')) throw new Error(`${comando} needs argomentiCon`)
-  if (comando === 'regola') throw new Error('regola needs argomentiRegola')
+  if (comando === 'regola' || comando === 'priorita') throw new Error(`${comando} needs argomentiRegola`)
   if (modello.includes('{consegna}')) throw new Error(`${comando} needs argomentiSforzo`)
   if (modello.includes('{chat}')) throw new Error(`${comando} needs argomentiChat`)
   if (modello.includes('{bot}')) {
@@ -523,10 +528,13 @@ async function manda(dip: Dipendenze, eseguibile: string, argomenti: () => strin
   }
 }
 
-/** Gli argomenti di `regola`: il bot è un UUID, e nient'altro entra (l'oggetto è fisso, il corpo va sullo standard input). */
-export function argomentiRegola(bot: string, server?: string): string[] {
-  if (!ID_BOT.test(bot)) throw new Error('invalid bot id for regola')
-  return [...COMANDI.regola.map((a) => (a === 'bot:{bot}' ? `bot:${bot}` : a)), ...aServer('regola', server), '--json']
+/**
+ * Gli argomenti di `regola` (e di `priorita`, che ha la stessa forma): il bot è un UUID, e nient'altro entra (l'oggetto
+ * è fisso, il corpo va sullo standard input).
+ */
+export function argomentiRegola(bot: string, server?: string, comando: 'regola' | 'priorita' = 'regola'): string[] {
+  if (!ID_BOT.test(bot)) throw new Error(`invalid bot id for ${comando}`)
+  return [...COMANDI[comando].map((a) => (a === 'bot:{bot}' ? `bot:${bot}` : a)), ...aServer(comando, server), '--json']
 }
 
 /** Come finisce il motivo di una regola che forse è arrivata lo stesso. */
@@ -538,6 +546,17 @@ export const FORSE_REGOLA = 'Check the bot\'s chat before trying again: the rule
  */
 export async function mandaRegola(dip: Dipendenze, eseguibile: string, x: { bot: string; corpo: string; server?: string }): Promise<string | null> {
   return manda(dip, eseguibile, () => argomentiRegola(x.bot, x.server), x.corpo, FORSE_REGOLA)
+}
+
+/** Come finisce il motivo di una richiesta che forse è arrivata lo stesso. */
+export const FORSE_RICHIESTA = 'Check the bot\'s chat before trying again: the request may have reached it.'
+
+/**
+ * Manda a un bot la richiesta di scrivere la priorità nel titolo dei suoi item, nella sua chat Home: un solo tentativo,
+ * con un solo eseguibile. Null se Orca l'ha presa, altrimenti cosa dire. `server`: il bot vive su quel server abbinato.
+ */
+export async function mandaRichiestaPriorita(dip: Dipendenze, eseguibile: string, x: { bot: string; corpo: string; server?: string }): Promise<string | null> {
+  return manda(dip, eseguibile, () => argomentiRegola(x.bot, x.server, 'priorita'), x.corpo, FORSE_RICHIESTA)
 }
 
 /** `~`, `~/…` e, com'è scritto su Windows, `~\…`: dalla cartella di casa. */

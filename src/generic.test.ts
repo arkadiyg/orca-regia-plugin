@@ -111,7 +111,7 @@ test('titles: the documented format is read, any other title is left as it is', 
 
 test('titles are never parsed when the setting is off', () => {
   const titolo = '🔴 Orbit API · Rotate the password · ⏰ 24/12 17:00'
-  assert.deepEqual(leggiTitolo(titolo, NOW, con({ leggiTitoli: false })), { priorita: 3, conPallino: false, progetto: '', testo: titolo, scadenza: null, conOra: false })
+  assert.deepEqual(leggiTitolo(titolo, NOW, con({ leggiTitoli: false })), { priorita: 3, conPallino: false, progetto: '', testo: titolo, scadenza: null, conOra: false, conSveglia: false })
   const q = quadro({ codaBot: 'Atlas', leggiTitoli: false })
   assert.deepEqual(q.coda.progetti, [''])
   assert.ok(q.coda.voci.every((v) => v.priorita === 3 && !v.scadenza && v.testo === v.titolo))

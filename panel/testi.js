@@ -347,6 +347,101 @@ const TESTI = {
     openQueue: 'open the queue ›'
   },
 
+  // The one queue (the Queue view): the items of every bot and the agents stopped in a terminal, in one order.
+  fila: {
+    heading: 'Queue',
+    // Under the heading: whose rows these are. `n`: how many computers are read (this one and the paired servers).
+    everyone: (n) => (n > 1 ? `every bot and agent, ${n} computers` : 'every bot and agent'),
+    // The two ways to look at the queue; the choice is remembered.
+    modeLabel: 'How the queue is shown',
+    modeLine: 'one queue',
+    modeLanes: (cosa) => `by ${cosa}`,
+    tabsLabel: 'What the queue shows',
+    tabs: { tu: 'Waiting on you', corso: 'In progress', attesa: 'Waiting', previsti: 'Planned' },
+    // The strip of bot pictures: a filter. `n` is the count for the open tab.
+    botsLabel: 'Show one bot only',
+    allBots: 'everyone',
+    botCount: (nome, n) => `${nome}: ${n}`,
+    bands: ['Today and tomorrow', 'Within 3 days', 'This week', 'When you can'],
+    // The P mark of a row is a button. `chi` is the bot that wrote the priority in the title.
+    pNone: '–',
+    pByBot: (p, chi) => `Priority P${p}, proposed by ${chi}`,
+    pByYou: (p) => `Priority P${p}, set by you`,
+    pMissing: (chi) => `No priority: ${chi} has not set one`,
+    pMissingAgent: 'No priority',
+    pChange: 'Change it',
+    pMenu: (titolo) => `Priority of ${titolo}`,
+    pChoice: (p, fascia) => `P${p} · ${fascia}`,
+    pBack: 'back to the bot’s',
+    pBackNone: 'no priority',
+    pHint: 'Stays in Regia: the item and its title do not change, and nothing is sent to the bot.',
+    pAll: (n) => `For all ${n} items of this row.`,
+    pFailed: (motivo) => `The priority did not change: ${motivo}`,
+    pNotHere: 'Priorities are set from the panel in Orca.',
+    // Why a row is where it is: only what Regia can work out.
+    due: (quando) => `due ${quando}`,
+    stopped: (n) => `${n} ${n === 1 ? 'agent' : 'agents'} stopped`,
+    waitingFor: (d) => `waiting for ${d}`,
+    byYou: 'set by you',
+    stoppedFor: (d) => `stopped for ${d}`,
+    questions: (n) => `${n} questions`,
+    lastActivity: 'last activity',
+    // An agent stopped in a terminal, with no item.
+    inTerminal: (chi) => `${chi}, in its terminal`,
+    agentIn: (dove) => `an agent in ${dove}, in its terminal`,
+    // A worker of a bot, stopped on a question, whose item is not waiting on you (in progress, waiting, planned or snoozed).
+    workerOf: (bot) => `a worker of ${bot}, in its terminal`,
+    forItem: (numero) => `for item ${numero}`,
+    forItemSnoozed: (numero) => `for item ${numero}, snoozed in Orca`,
+    openAgent: 'open ›',
+    agentSign: '>_',
+    // The same thing asked more than once.
+    sameQuestion: (n) => `same question on ${n} items, answer once`,
+    alsoItem: (numero, bot) => `also: item ${numero} (${bot})`,
+    alsoItems: (n) => `also on ${n} other items`,
+    twinOutcome: (numero, esito) => `item ${numero}: ${esito}`,
+    twinSent: 'sent',
+    twinSending: 'sending…',
+    twinFailed: (motivo) => `not sent: ${motivo}`,
+    // Where a choice goes, said before the click.
+    goesToItem: (bot) => `A choice goes to ${bot}, in this item’s chat.`,
+    goesToHome: (bot) => `A choice goes to ${bot}, in its Home chat.`,
+    goesNowhere: (chi) => `Nothing is sent from here: a choice copies your answer and opens ${chi}’s chat.`,
+    rowOpen: (n, titolo) => `${n}. ${titolo}`,
+    // Snoozed in Orca, and the empty states.
+    snoozed: (n) => `${n} snoozed in Orca`,
+    snoozedHint: 'Snoozed items come back here when their snooze ends.',
+    nothingToDecide: 'Nothing to decide',
+    nothingToDecideSub: 'When a bot or an agent needs you, it shows up here.',
+    allSnoozed: (n) => `Nothing to decide now · ${n} snoozed`,
+    nothingForBot: 'Nothing here for this bot.',
+    nothingHere: { corso: 'Nothing in progress right now.', attesa: 'Nothing is waiting on something else.', previsti: 'Nothing planned.' },
+    showEveryone: 'show everyone',
+    notUpdated: 'not updated',
+    // Asking the bots to write the priority in the title of their items.
+    noPriority: (n) => `${n} ${n === 1 ? 'item has' : 'items have'} no priority.`,
+    askBots: 'Ask the bots to set it…',
+    askTitle: 'The message for the bots',
+    askIntro: 'Nothing has been sent yet. Each bot below gets this message once, in its Home chat; it asks to change only the titles.',
+    askTo: 'Goes to',
+    askAlready: (ora) => `already sent ${ora}`,
+    askSkipped: (motivo) => `skipped: ${motivo}`,
+    askWhy: {
+      assente: () => 'Orca does not list this bot right now: nothing can be sent to it.',
+      nonLetto: (server) => `It is on the paired server “${server}”, which Regia is not reading (Paired servers).`,
+      muto: (server) => `It is on the paired server “${server}”, which is not answering right now.`
+    },
+    askConfirm: (n) => `Send to ${n} ${n === 1 ? 'bot' : 'bots'}`,
+    askCancel: 'cancel',
+    askNobody: 'Every bot already has this message, or cannot be reached: nothing to send.',
+    askSending: 'Sending…',
+    askPreparing: 'Preparing the message…',
+    askDone: 'Done',
+    askOutcome: { inviata: 'sent', gia: 'already had it', saltato: 'skipped', errore: 'not sent' },
+    askFailed: (motivo) => `Nothing was sent: ${motivo}`,
+    askClose: 'close'
+  },
+
   // Due dates, in words.
   // The «Paired servers» menu at the bottom of the Overview.
   server: {

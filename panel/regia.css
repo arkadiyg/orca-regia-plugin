@@ -557,6 +557,136 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .legenda-p span { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .legenda-p .pal.p0 { margin-left: 3px; }
 
+/* Le iniziali di un bot senza foto, nella fila: un riquadro pieno grande come una foto, in uno di otto colori (lo
+   sceglie l'id del bot, sempre lo stesso). Sono colori fissi, uguali in ogni tema: il bianco delle lettere ci sta sopra
+   con un contrasto di almeno 6:1, e una prova lo controlla. */
+.fpfp .pfp.sigla-q { display: grid; place-items: center; color: #fff; }
+.fpfp .pfp.sigla-q b { font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
+.fpfp .pfp.sigla-q.q0 { background: #a83c23; } .fpfp .pfp.sigla-q.q1 { background: #3f6212; }
+.fpfp .pfp.sigla-q.q2 { background: #b3263a; } .fpfp .pfp.sigla-q.q3 { background: #4b45b8; }
+.fpfp .pfp.sigla-q.q4 { background: #7a4a1c; } .fpfp .pfp.sigla-q.q5 { background: #0f6b6b; }
+.fpfp .pfp.sigla-q.q6 { background: #86308f; } .fpfp .pfp.sigla-q.q7 { background: #2c5f9e; }
+
+/* ---------- La fila unica: gli item di tutti i bot e gli agenti fermi, in un ordine solo ----------
+   Solo i token del tema (nessun colore scritto qui): testo, tenue, menta, ambra e le tre priorità, sulle superfici di
+   sempre. La priorità non è mai solo colore: è scritta (P0…P3, o un trattino), P0 è piena, e le righe sono in ordine. */
+.vq { display: grid; gap: 12px; min-width: 0; }
+.fila-modo { display: flex; justify-content: flex-end; gap: 6px; font-size: 11.5px; }
+.fila-modo button { border: 1px solid var(--riga); padding: 2px 8px; color: var(--tenue); white-space: nowrap; }
+.fila-modo button:hover { color: var(--testo); border-color: var(--menta2); }
+.fila-modo button[aria-pressed="true"] { border-color: var(--menta); color: var(--menta); }
+.vfila { display: grid; gap: 0; min-width: 0; }
+.vfila:focus { outline: none; }
+.fila-testa { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; margin-bottom: 12px; }
+.fila-testa h2 { font-size: 17px; line-height: 1.2; font-weight: 700; color: var(--testo); letter-spacing: -0.01em; }
+/* Le quattro schede: il numero accanto al nome; quella aperta ha il fondo e la riga sotto, non solo il colore. */
+.fila-schede { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--riga); }
+.fila-schede button { position: relative; padding: 7px 12px 8px; color: var(--tenue); white-space: nowrap; }
+.fila-schede button b { font-weight: 700; margin-left: 6px; color: var(--testo2); }
+.fila-schede button:hover { color: var(--testo); }
+.fila-schede button[aria-pressed="true"] { color: var(--testo); background: var(--pan2); }
+.fila-schede button[aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--menta); }
+.fila-schede button.amb b { color: var(--ambra); }
+.fila-schede button:focus-visible { outline-offset: -2px; }
+/* La striscia delle foto: un filtro. Quadrate, senza anelli; il contatore in alto a destra è della scheda aperta. */
+.fila-bot { display: flex; flex-wrap: wrap; gap: 4px; padding: 12px 0 6px; }
+.fb { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; width: 70px; padding: 9px 2px 5px; color: var(--tenue); }
+.fb:hover { background: var(--pan2); color: var(--testo); }
+.fb[aria-pressed="true"] { background: var(--pan2); color: var(--testo); outline: 1px solid var(--menta); outline-offset: -1px; }
+/* Un nome lungo va a capo dove può, anche a metà se non ha spazi, e non esce dal suo riquadro: al massimo tre righe. */
+.fb .fb-n { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; width: 100%; font-size: 10px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.fb em { position: absolute; top: 0; right: 3px; min-width: 17px; padding: 0 4px; font-style: normal; font-weight: 700; font-size: 10px; line-height: 16px; text-align: center; background: var(--testo2); color: var(--inchiostro); }
+.fb em.amb { background: var(--ambra); }
+.fb.zero em { background: var(--spento); }
+.fpfp { position: relative; display: block; flex: none; width: 36px; height: 36px; }
+.fpfp .pfp { --lato: 36px; border: 0; background: var(--pan2); }
+.fpfp .pfp .cart, .fpfp .pfp .bordo, .fpfp .pfp .lucch { display: none; }
+.fpfp .pfp.sua.intera img { padding: 2px; }
+.fpfp .segno-t { display: grid; place-items: center; background: var(--pan2); border: 1px solid var(--riga); color: var(--testo); }
+.fpfp .segno-t b { font-size: 13px; font-weight: 700; }
+.fpfp .segno-t.tutti { background: var(--testo); border-color: var(--testo); color: var(--bg); }
+.fpfp .segno-t.tutti b { font-size: 22px; line-height: 1; }
+.fpfp > .su-server { position: absolute; right: -4px; bottom: -4px; width: 14px; height: 14px; margin: 0; padding: 2px; background: var(--bg); color: var(--testo2); }
+/* Le fasce d'urgenza: un quadretto del colore della priorità, il nome e quante righe. */
+.fascia { margin-top: 14px; --p: var(--tenue); min-width: 0; }
+.fascia.f0 { --p: var(--p0); } .fascia.f1 { --p: var(--p1); } .fascia.f2 { --p: var(--p2); }
+.fascia h3 { display: flex; align-items: center; gap: 8px; padding: 0 0 6px; font-weight: 700; font-size: 12.5px; line-height: 1.3; color: var(--testo); }
+.fascia h3 i { width: 9px; height: 9px; flex: none; background: var(--p); }
+.fascia.f3 h3 i { background: none; border: 1.5px solid var(--tenue); }
+.fascia h3 small { font: inherit; font-weight: 400; color: var(--tenue); }
+/* Una riga: posizione, foto, titolo e sotto chi e perché; a destra la priorità e l'età. */
+.fr { border-top: 1px solid var(--riga2); min-width: 0; }
+.fr-su { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: start; }
+.fr-apre { display: grid; grid-template-columns: 22px 36px minmax(0, 1fr); gap: 0 12px; align-items: start; width: 100%; min-width: 0; padding: 9px 0 9px 0; }
+.fr.piana .fr-apre { grid-template-columns: 36px minmax(0, 1fr); padding-left: 4px; }
+button.fr-apre:hover, .fr.aperta > .fr-su { background: var(--pan2); }
+button.fr-apre:active { background: var(--riga2); }
+button.fr-apre:focus-visible { outline-offset: -2px; }
+.fr-n { text-align: right; color: var(--tenue); line-height: 18px; }
+.fr-c { display: block; min-width: 0; }
+.fr-t { display: block; font-weight: 700; font-size: 13px; line-height: 1.4; color: var(--testo); overflow-wrap: anywhere; }
+.fr-m { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin-top: 1px; color: var(--tenue); min-width: 0; }
+.fr-m .chi { color: var(--testo2); min-width: 0; overflow-wrap: anywhere; }
+.fr-m > * { min-width: 0; overflow-wrap: anywhere; }
+.fr-m .mot { color: var(--p, var(--tenue)); }
+.fr.piana .fr-m .mot, .fascia.f3 .fr-m .mot { color: var(--tenue); }
+.fr-m .dop { color: var(--menta); }
+.fr-w { flex-basis: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.fr-d { display: grid; justify-items: end; align-content: start; gap: 3px; padding: 9px 6px 9px 0; color: var(--tenue); white-space: nowrap; line-height: 18px; }
+/* Il segno P: un tasto. P0 pieno, le altre col bordo del loro colore, senza priorità un trattino grigio. */
+.fp { display: inline-block; min-width: 26px; padding: 0 5px; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; color: var(--pc); border: 1px solid currentColor; --pc: var(--tenue); }
+.fp.p0 { --pc: var(--p0); background: var(--p0); border-color: var(--p0); color: var(--inchiostro); }
+.fp.p1 { --pc: var(--p1); } .fp.p2 { --pc: var(--p2); }
+.fp.px { border-style: dashed; font-weight: 400; }
+.fp.tua { text-decoration: underline; text-underline-offset: 2px; }
+button.fp:hover, button.fp[aria-expanded="true"] { outline: 1px solid var(--menta); outline-offset: 1px; }
+.fp-menu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 6px 10px 82px; font-size: 11.5px; }
+.fp-menu p { flex-basis: 100%; font-size: 11px; }
+.fp-s { border: 1px solid var(--riga); padding: 3px 9px; color: var(--testo); white-space: nowrap; }
+.fp-s:hover { border-color: var(--menta); background: var(--pan2); }
+.fp-s[aria-pressed="true"] { border-color: var(--menta); color: var(--menta); box-shadow: inset 3px 0 0 var(--menta); }
+.fp-s[disabled] { color: var(--spento); cursor: default; }
+.fp-s[disabled]:hover { border-color: var(--riga); background: none; }
+/* Le domande di una riga aperta: le opzioni in fila, una accanto all'altra. */
+.fr-q { display: grid; gap: 7px; justify-items: start; padding: 2px 6px 14px 82px; font-size: 11.5px; min-width: 0; }
+.fr-q .quesiti { justify-self: stretch; }
+.fr-q .scelte { display: flex; flex-wrap: wrap; gap: 6px; }
+.fr-q .scelta { width: auto; max-width: 100%; }
+.fr-q .consigliata { margin-left: 4px; }
+.va-a { font-size: 11px; }
+.fila-vuoto { padding: 24px 0; color: var(--tenue); }
+.fila-corpo .quieto { margin-top: 14px; }
+.fila-rinviate { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--riga2); font-size: 11px; }
+.vfila .invio-scelte { margin-top: 14px; }
+/* «N items have no priority. Ask the bots to set it…» e l'anteprima del messaggio. */
+.fq { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--riga2); font-size: 11.5px; min-width: 0; }
+.fq-riga { color: var(--tenue); }
+.fq-dentro:focus { outline: none; }
+.fq-dentro { display: grid; gap: 8px; justify-items: start; margin-top: 10px; padding: 10px 11px; border: 1px solid var(--riga); background: var(--carta); min-width: 0; }
+.fq-dentro h3 { font-weight: 700; color: var(--testo); }
+.fq-corpo { justify-self: stretch; margin: 0; padding: 8px 10px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: var(--testo2); background: var(--pan); border: 1px solid var(--riga2); }
+.fq-bot { display: grid; gap: 2px; }
+.fq-bot b { color: var(--testo); }
+.fq-tasti { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+@container app (max-width: 520px) {
+  .fb { width: 60px; }
+  .fb .fb-n { font-size: 9px; }
+  .fr-apre { gap: 0 9px; }
+  .fr-su { gap: 0 8px; }
+  .fr-q, .fp-menu { padding-left: 31px; }
+  .fila-schede button { padding: 7px 8px 8px; }
+  .fila-testa p { flex-basis: 100%; }
+}
+@container app (max-width: 350px) {
+  .fr-apre { grid-template-columns: 16px 36px minmax(0, 1fr); gap: 0 7px; }
+  .fr-q, .fp-menu { padding-left: 23px; }
+  .fila-schede button { padding: 7px 6px 8px; }
+  .fila-schede button b { margin-left: 4px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fb, button.fr-apre, .fp-s { transition: background-color 0.14s ease-out, border-color 0.14s ease-out; }
+}
+
 /* Stati vuoti: detti con calma, senza allarmi. */
 .quieto { border: 1px dashed var(--riga); padding: 22px 14px; text-align: center; display: grid; gap: 4px; justify-items: center; }
 .quieto::before { content: "✓"; color: var(--verde); font-size: 15px; line-height: 1; }

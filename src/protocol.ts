@@ -153,6 +153,14 @@ export type Bot = {
     ultimaAttivita: number | null
     /** Quando è nato l'item. L'ultima attività non dice l'età: un item ritoccato per riordinarlo sembrerebbe nuovo. */
     nato?: number | null
+    /** Quanti worker di orchestrazione collegati all'item sono fermi su una domanda. Assente: nessuno. */
+    fermi?: number
+    /** Le PR collegate, come le scrive Orca (`owner/repo#12`). Assente: nessuna. */
+    pr?: string[]
+    /** Fino a quando l'item è rinviato in Orca (`snoozedUntil`, ms). Nel futuro: non si mostra tra le cose da decidere. Assente: non lo è. */
+    rinviataA?: number
+    /** Cosa aspetta l'item, come lo scrive il bot (`wait.text`), in una riga. Assente: non lo dice. */
+    attende?: string
   }[]
   worker: Scheda[]
   /**
@@ -334,7 +342,22 @@ export type VoceCoda = {
   chat?: string
   /** Il server abbinato di quel bot, e quindi dell'item. Senza: questo computer. */
   server?: ServerDiBot
+  /** Cosa aspetta l'item, come lo scrive il bot, in una riga. Assente: non lo dice. */
+  attende?: string
 }
+
+/** La priorità che si mostra (null: nessuna, né scelta né scritta nel titolo), la fascia d'urgenza e i motivi, solo calcolati. */
+export type Precedenza = import('./precedenza').Precedenza
+
+/**
+ * Una riga della fila unica. `tipo` `item`: `uid` è quello di una voce di `voci` o di `altre`, e il resto si legge da
+ * lì. `agente`: `uid` è la chiave di un'attesa (`attese`) di un agente fermo in un terminale, senza item.
+ * `bot`: il nome da mostrare; `botId`: il bot (di un agente: quello di cui è una sessione; null se non è di un bot).
+ * `doppioni`: gli uid delle altre voci che chiedono la stessa cosa (stessa PR, stesso titolo o stessa domanda).
+ * `diItem`: solo per un agente che è il worker di una consegna collegata a un item che non aspetta una risposta (in corso,
+ * in attesa, previsto) o che è rinviato in Orca: il numero dell'item e, se l'item è nella fila, il suo `uid`.
+ */
+export type VoceFila = { uid: string; tipo: 'item' | 'agente'; bot: string; botId: string | null; precedenza: Precedenza; doppioni: string[]; diItem?: { numero: number; uid?: string; rinviato?: true } }
 
 export type Coda = {
   /** Il bot che tiene la coda, scelto nelle impostazioni. Vuoto: la coda è di tutti i bot. */
@@ -345,6 +368,17 @@ export type Coda = {
   presente: boolean
   /** Già in ordine: per priorità; a parità prima chi aspetta una risposta, poi in corso, poi previsti; poi per scadenza. */
   voci: VoceCoda[]
+  /** Gli item aperti dei bot che non tengono la coda: non stanno nelle corsie, stanno nella fila. Vuoto quando la coda è di tutti. */
+  altre: VoceCoda[]
+  /**
+   * La fila unica, sempre di tutti i bot: prima chi aspetta una risposta (item e agenti fermi) in ordine d'urgenza, poi
+   * gli altri item aperti per stato (in corso, in attesa, previsti) e ultima attività.
+   */
+  fila: VoceFila[]
+  /** Quanti item aperti sono rinviati in Orca (`snoozedUntil` nel futuro): non sono in `voci`, `altre` o `fila`. */
+  rinviate: number
+  /** I titoli si leggono nel formato col pallino (l'impostazione «Read priority, project and due date from item titles»). Falso: nessun titolo dà una priorità, e non la si chiede ai bot. */
+  titoli: boolean
   /** Quanti aspettano una decisione, in tutto. */
   aspettano: number
   /** «Decidi adesso»: gli uid di al massimo cinque item che aspettano una risposta, per priorità e poi per scadenza. */
@@ -472,9 +506,16 @@ export type RegolaPerBot = {
   gia?: number
   /** Perché a questo bot non si può mandare. Assente: si può. */
   motivo?: string
+  /** Lo stesso motivo in forma che il pannello sa dire nella sua lingua (solo «Ask the bots to set it»). */
+  perche?: PercheSaltato
 }
+/**
+ * Perché un bot è saltato: `assente` (Orca non lo elenca adesso), `nonLetto` (vive su un server che Regia non sta
+ * leggendo), `muto` (vive su un server che adesso non risponde). `server`: il nome di quel server.
+ */
+export type PercheSaltato = { codice: 'assente' | 'nonLetto' | 'muto'; server?: string }
 /** Com'è andato l'invio della regola a un bot. `gia`: quella stessa regola gli era già arrivata, e non è ripartita. */
-export type EsitoRegola = { bot: string; nome: string; stato: 'inviata' | 'gia' | 'saltato' | 'errore'; quando?: number; motivo?: string }
+export type EsitoRegola = { bot: string; nome: string; stato: 'inviata' | 'gia' | 'saltato' | 'errore'; quando?: number; motivo?: string; perche?: PercheSaltato }
 /** Quello che il pannello sa delle regole da mandare: una per bot, e l'impronta dell'insieme (la conferma deve portarla uguale). */
 export type AnteprimaRegole = { impronta: string; regole: RegolaPerBot[] }
 
@@ -566,6 +607,18 @@ declare module 'orca' {
      * nello storage del plugin, e dove c'è nel file condiviso con la regia fuori da Orca. Non manda niente a nessun bot.
      */
     'regia.lingua': { input: { lingua?: 'en' | 'zh-CN' }; output: { linguaScelta: LinguaScelta | null } | { errore: string } }
+    /**
+     * Il segno P di una riga della fila unica: `p` è la priorità scelta nel pannello, `null` torna a quella del bot.
+     * Resta nello storage del plugin finché l'item è aperto. Non tocca Orca e non manda niente a nessun bot.
+     * `anche`: gli uid delle altre voci della stessa riga (la stessa domanda su più item): la scelta vale per tutte, insieme.
+     */
+    'regia.priorita': { input: { uid: string; server?: string; p: 0 | 1 | 2 | 3 | null; anche?: string[] }; output: { p: 0 | 1 | 2 | 3 | null } | { errore: string } }
+    /**
+     * «Ask the bots to set it», nella Queue. Senza `conferma`: l'anteprima del messaggio (uguale per ogni bot) e a chi
+     * andrebbe, e niente parte. Con `conferma` (l'impronta dell'anteprima vista): lo manda una volta a ogni bot che ha item
+     * senza priorità nel titolo. Solo da un clic nel pannello.
+     */
+    'regia.priorita.chiedi': { input: { conferma?: string }; output: AnteprimaRegole | { esiti: EsitoRegola[] } | { errore: string } }
     /** I team e la gerarchia di adesso, come nel quadro. Non scrive niente. */
     'regia.gerarchia.leggi': { output: { team: Team[]; gerarchia: Gerarchia | null; violazioni: Violazione[] } }
     /** Salva la gerarchia del costruttore nello storage del plugin (`null`: la toglie). Non manda niente a nessun bot. */

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.10.0 — 2026-12-27
+
+It asks for the same capabilities and settings as 0.9.8, so updating needs no new approval. Nothing new is sent without a click.
+
+The Queue view looks different after this update. To get the view of before, press "by project" (or "by bot") at the top right of the Queue: the choice is remembered.
+
+### Added
+
+- **One queue for every bot.** The Queue view now opens as one list: the open items of all your bots, and the agents stopped in a terminal with no item, in one order, most urgent first. Four tabs (Waiting on you, In progress, Waiting, Planned), a strip of bot pictures that filters the list and shows each bot's count for the open tab, and four bands: Today and tomorrow, Within 3 days, This week, When you can. Each row has its place in line, the bot's picture, the title, why it is there, its priority and when it last moved. The first two rows are open, with their questions. The lanes of before are one click away ("by project", or "by bot"), and the choice is remembered. With a bot set in "Bot that holds the queue", the lanes are still that bot's; the one queue is always everybody's.
+
+- **A priority the bot proposes and you can change.** The priority shown is the one in the item title (`🔴 Project · what to do · ⏰ 24/12 17:00`), as before. An item with none shows a grey dash, never a guessed one. The P mark is a button: pick P0 to P3, or go back to the bot's. Your pick stays in the plugin's storage until the item closes; it does not rewrite the title and sends nothing to the bot. It wins over everything else: an item you set to P3 goes to the bottom even if it is due tomorrow, and the row says so.
+
+- **Reasons that are only worked out, never written by hand.** A row moves up for a deadline written with the alarm clock in the title (dates elsewhere in the text do not count), for orchestration workers linked to the item that are stopped on a question, and it says how long it has waited once that is a day or more. "Tomorrow" is the next calendar day, also on the night the clocks change. Inside a band the order is: nearest deadline, more stopped workers, rows with a priority before rows without one, the most recent question first.
+
+- **"Ask the bots to set it".** When items have no priority in their title, the Queue says how many and offers to ask their bots. The click shows the message and who would get it; it is sent only when you confirm, once per bot, as a status message in the bot's Home chat. What is sent is the previewed text, letter for letter. A bot that already got the same text is not sent it twice, and a bot on a server that is off or not answering is skipped, and the page says so. It runs one new command of the Orca CLI, `orchestration send` with a fixed subject, and only from that click.
+
+- **A worker stopped on a question is never lost.** When an orchestration worker linked to an item is stopped on a question and that item is already waiting on you, the item's row says "1 agent stopped". When the item is in progress, waiting, planned or snoozed, the worker gets a row of its own in Waiting on you, under Within 3 days, with its name and a link to its item.
+
+- **Orca's snoozes and waits.** An item snoozed in Orca is out of the queue, of the counts, of the status bar item and of the notifications until its snooze ends; the queue says how many are snoozed. What a waiting item is waiting for, as its bot wrote it, shows under it in Waiting.
+
+- **The same thing asked more than once.** Items of one bot that ask the same question with the same answers are one row ("same question on 3 items"): one click sends your choice to each, and each says how it went; a priority you pick on that row applies to all of its items. Items that share a pull request, a title or a question across bots stay separate rows that point at each other. Regia only points: nothing is merged or closed in Orca.
+
+### Changed
+
+- **A choice you sent stays sent.** A choice already sent was forgotten when its bot was missing from one read of the bot list, and could then be sent a second time. It is now forgotten only when the question is read as closed or changed.
+
+- **Two bots with the same name on one computer.** A choice on an item of the second one was never sent ("this question has changed"). The bot is now found by its id.
+
+- **Where a choice goes is said before the click.** Under the options of an open row: to which bot, and whether in the item's chat or in the bot's Home chat (an item whose chat is a group of bots), or that nothing is sent and the click copies your answer and opens the chat. "Send choices to" stays as it was, with "nobody" as the default.
+
+- **The number next to "Queue"** counts the rows waiting on you in the one queue; with the lanes it counts "Decide now", as before. The status bar item is unchanged.
+
+### Not yet tried with real bots
+
+- **Sending a choice to the bot that asked, and "Ask the bots to set it".** Both were tested against a stand-in for the Orca CLI, not yet with real bots. What is not known is whether a status message always wakes the bot it is sent to. Both happen only when you click, and the page says what was sent and to whom; if a bot does not react, the message is still in its chat.
+- **Windows.** Not tried there.
+
 ## 0.9.8 — 2026-12-27
 
 It asks for the same capabilities and settings as 0.9.7, so updating needs no new approval. It runs no new command of the Orca CLI.

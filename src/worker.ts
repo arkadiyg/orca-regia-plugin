@@ -14,11 +14,11 @@
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { apriChat, CASE_BOT, comandiARotazione, dipendenzeVere, dividiPercorso, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
-import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
+import { apriChat, CASE_BOT, comandiARotazione, dipendenzeVere, dividiPercorso, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, mandaRegola, mandaRichiestaPriorita, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
+import { attesaNuove, botScelteDa, chatDiGruppo, chiaveDellaVoce, chiaveScelta, prioritaDa, prioritaVive, visteDa, visteNuove, type Ingressi, type PrioritaScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, richiestePriorita, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, vociDellaFila, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
-import type { AnteprimaRegole, Bersaglio, BotScelte, EsitoRegola, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
+import type { AnteprimaRegole, Bersaglio, BotScelte, PercheSaltato, EsitoRegola, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
 
 /** L'id della voce nella barra di stato e quello del comando, come nel manifest. */
 const VOCE = EDIZIONE.voce ?? 'status'
@@ -95,6 +95,15 @@ const CHIAVE_LEGAMI = 'team.legami'
 const CHIAVE_GERARCHIA = 'gerarchia'
 const CHIAVE_REGOLE = 'gerarchia.inviate'
 const CHIAVE_VIOLAZIONI = 'gerarchia.avvisate'
+/**
+ * Quello che la fila unica ricorda, nello storage del plugin: da quando aspetta ogni domanda (la CLI non lo dice: si
+ * prende nota la prima volta che se ne vede l'evento), e le priorità scelte nel pannello, che non toccano Orca: niente
+ * titolo riscritto, niente messaggio al bot. Restano finché l'item è aperto.
+ */
+const CHIAVE_VISTE = 'coda.viste'
+const CHIAVE_PRIORITA = 'coda.priorita'
+/** A quali bot è già stata mandata la richiesta di scrivere la priorità nel titolo, con quale testo e quando: non riparte uguale. */
+const CHIAVE_RICHIESTE = 'coda.richieste'
 /** Tutti i server abbinati, come li sceglie il menu. */
 const TUTTI_I_SERVER: ServerScelto = { via: '*', nome: '' }
 /** Come finisce, col registro condiviso, il motivo di un invio che forse è arrivato. */
@@ -149,12 +158,24 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // La scelta del menu «Paired servers»: undefined finché non si è letto lo storage, null se è spento.
   let serverScelto: ServerScelto | null | undefined
   const inVolo = new Map<string, Promise<EsitoScelta>>()
+  /** L'id del bot davanti alla chiave di una scelta su un item di `altre`, o di una coda di tutti i bot. */
+  const ID_BOT_DAVANTI = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):/i
   // I team e la gerarchia: null finché lo storage non si è letto. Le regole mandate: per id del bot, l'impronta
   // della regola e quando; null finché non si sono lette, e allora «Apply to bots» non manda niente.
   let squadre: Required<Squadre> | null = null
   let regole: Record<string, { impronta: string; quando: number }> | null = null
   let violazioniViste: string | null = null
   let applicaInVolo: Promise<{ esiti: EsitoRegola[] } | { errore: string }> | null = null
+  // Le richieste di scrivere la priorità nel titolo già mandate: per id del bot, l'impronta del testo e quando. Null
+  // finché lo storage non si è letto, e allora non parte niente.
+  let richieste: Record<string, { impronta: string; quando: number }> | null = null
+  let chiediInVolo: Promise<{ esiti: EsitoRegola[] } | { errore: string }> | null = null
+  // Da quando aspetta ogni domanda e le priorità scelte nel pannello: null finché lo storage non si è letto (e allora
+  // non ci si scrive sopra: quello che ricordava resta).
+  let viste: Record<string, number> | null = null
+  let priorita: Record<string, PrioritaScelta> | null = null
+  // Con cosa è stato composto l'ultimo quadro: una priorità cambiata rifà la fila da qui, senza un giro.
+  let ultimiIngressi: Ingressi | null = null
   // La lingua scelta per il pannello: undefined finché non si è letto lo storage, null se nessuno ha scelto.
   let linguaScelta: LinguaScelta | null | undefined
   // La stessa, nel file condiviso con chi mostra il pannello fuori da Orca, se c'è.
@@ -332,7 +353,12 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
     const automazioni = cli.parte ? null : ((await EDIZIONE.automazioni?.(orca)) ?? null)
 
-    const nuovo = componi({ ...inPiu, adesso, cli, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale) })
+    // La CLI ha appena risposto: solo allora quello che non c'è più si può dimenticare.
+    const cliLetta = conCli && !cli.errore
+    const ingressi: Ingressi = { ...inPiu, adesso, cli, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale), viste: await aggiornaViste(cliLetta, adesso), priorita: (await caricaPriorita()) ?? {} }
+    const nuovo = componi(ingressi)
+    ultimiIngressi = ingressi
+    if (cliLetta) await pulisciPriorita(nuovo)
     await segnaRegole(nuovo, adesso)
     if (!EDIZIONE.scelteAllaCoda) nuovo.invioScelte = destinoScelte(nuovo.bot, await caricaBotScelte())
     if (server) nuovo.serverScelto = server
@@ -342,6 +368,11 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     // Quanto è durato un giro sulla CLI: resta finché un altro giro sulla CLI non dice diverso (un giro senza CLI è istantaneo).
     if (conCli) durataCli = Math.max(0, dip.adesso() - adesso)
     if (durataCli > 0) nuovo.durataGiro = durataCli
+    // Una priorità scelta nel pannello mentre questo giro finiva: il quadro che esce la porta già, senza aspettare il giro dopo.
+    if (priorita && priorita !== ingressi.priorita && JSON.stringify(priorita) !== JSON.stringify(ingressi.priorita)) {
+      ultimiIngressi = { ...ingressi, priorita }
+      nuovo.coda = componi(ultimiIngressi).coda
+    }
     quadro = nuovo
     if (!viva) return nuovo
 
@@ -385,9 +416,98 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     }
   }
 
-  /** Chi riceve le scelte. */
-  async function botDelleScelte(q: Quadro): Promise<BotScelte | null> {
+  /**
+   * Da quando aspetta ogni domanda. Lo storage si legge una volta; a ogni giro che ha letto la CLI (`letta`) entrano le
+   * domande nuove ed escono quelle chiuse, dei soli bot letti in quel giro, e si salva solo se qualcosa è cambiato.
+   * Uno storage che non si legge vale vuoto per questo giro: l'attesa si conta dall'ultima attività dell'item.
+   */
+  async function aggiornaViste(letta: boolean, adesso: number): Promise<Record<string, number>> {
+    if (!viste) {
+      try {
+        viste = visteDa(await orca.storage.get(CHIAVE_VISTE))
+      } catch (e) {
+        orca.log('fila: ' + messaggio(e))
+        return {}
+      }
+    }
+    if (!letta || !cli.parte) return viste
+    const nuove = visteNuove(viste, cli.parte.bot, adesso, itemLetti)
+    if (JSON.stringify(nuove) !== JSON.stringify(viste)) {
+      viste = nuove
+      await orca.storage.set(CHIAVE_VISTE, nuove).catch((e) => orca.log('fila: ' + messaggio(e)))
+    }
+    return viste
+  }
+
+  /** Le priorità scelte nel pannello, lette dallo storage una volta. Null: non si leggono, e allora non si cambiano. */
+  async function caricaPriorita(): Promise<Record<string, PrioritaScelta> | null> {
+    if (priorita) return priorita
+    try {
+      priorita = prioritaDa(await orca.storage.get(CHIAVE_PRIORITA))
+    } catch (e) {
+      orca.log('fila: ' + messaggio(e))
+    }
+    return priorita
+  }
+
+  /** Un item chiuso (o un agente che non aspetta più) perde la priorità scelta: si toglie, solo dei bot letti in questo giro. */
+  async function pulisciPriorita(q: Quadro): Promise<void> {
+    if (!priorita) return
+    const vive = prioritaVive(priorita, q, itemLetti, true)
+    if (Object.keys(vive).length === Object.keys(priorita).length) return
+    priorita = vive
+    await orca.storage.set(CHIAVE_PRIORITA, vive).catch((e) => orca.log('fila: ' + messaggio(e)))
+  }
+
+  /**
+   * Il segno P di una riga della fila: `p` è la priorità scelta (0-3), o null per tornare a quella del bot. Si salva nello
+   * storage del plugin e la fila si rifà subito, per ogni pannello aperto. Non tocca Orca: nessun comando della CLI,
+   * nessun titolo riscritto, nessun messaggio al bot. `uid` dev'essere di una riga della fila di adesso.
+   */
+  async function scegliePriorita(chiesta: unknown): Promise<{ p: 0 | 1 | 2 | 3 | null } | { errore: string }> {
+    const x = chiesta && typeof chiesta === 'object' ? (chiesta as { uid?: unknown; p?: unknown; server?: unknown; anche?: unknown }) : null
+    const p = x?.p
+    const buono = (u: unknown): u is string => typeof u === 'string' && u.length > 0 && u.length <= 400
+    const anche = x?.anche === undefined ? [] : Array.isArray(x.anche) && x.anche.length <= 50 && x.anche.every(buono) ? (x.anche as string[]) : null
+    if (!x || !buono(x.uid) || anche === null || !(p === null || p === 0 || p === 1 || p === 2 || p === 3) || (x.server !== undefined && typeof x.server !== 'string')) return { errore: 'The panel sent an invalid priority: nothing changed.' }
+    const q = quadro ?? (await aggiorna())
+    // La riga, e con lei gli altri item che chiedono la stessa cosa (una riga sola nel pannello): la scelta vale per
+    // tutti insieme, o per nessuno se una di quelle voci non è più in fila.
+    const chiavi: string[] = []
+    for (const uid of [x.uid, ...anche]) {
+      const riga = q.coda.fila.find((f) => f.uid === uid)
+      const chiave = riga ? chiaveDellaVoce(riga) : null
+      if (!chiave) return { errore: 'That row is no longer in the queue: nothing changed.' }
+      if (!chiavi.includes(chiave)) chiavi.push(chiave)
+    }
+    const prima = await caricaPriorita()
+    if (!prima) return { errore: 'Cannot read the plugin storage: nothing changed.' }
+    const quando = dip.adesso()
+    const nuove = Object.fromEntries(Object.entries(prima).filter(([chiave]) => !chiavi.includes(chiave)))
+    if (p !== null) for (const chiave of chiavi) nuove[chiave] = { p, quando }
+    try {
+      await orca.storage.set(CHIAVE_PRIORITA, nuove)
+    } catch (e) {
+      return { errore: 'Cannot save the priority: ' + messaggio(e) }
+    }
+    priorita = nuove
+    // La fila si rifà con gli stessi dati dell'ultimo giro e la priorità nuova: senza leggere niente.
+    if (ultimiIngressi && quadro) {
+      ultimiIngressi = { ...ultimiIngressi, priorita: nuove }
+      quadro.coda = componi(ultimiIngressi).coda
+    }
+    orca.log(p === null ? 'priority back to the bot\'s' : `priority set to P${p} in the panel`)
+    orca.panels.post('regia.cambiato', { quando: (quadro ?? q).quando })
+    return { p }
+  }
+
+  /**
+   * Chi riceve le scelte. Dove vanno sempre a chi tiene la coda (senza menu «Send choices to»), quella su un item di un
+   * altro bot, che sta nella fila unica e non nella coda, va a quel bot: è lui che ha chiesto, sul suo computer.
+   */
+  async function botDelleScelte(q: Quadro, voce?: { uid: string }): Promise<BotScelte | null> {
     if (!EDIZIONE.scelteAllaCoda) return caricaBotScelte()
+    if (voce && q.coda.altre.some((v) => v.uid === voce.uid)) return { id: DI_CHI_CHIEDE, nome: '' }
     const b = q.coda.presente ? q.bot.find((x) => x.nome === q.coda.bot) : undefined
     return { id: String(b?.id ?? '').toLowerCase(), nome: q.coda.bot }
   }
@@ -646,8 +766,13 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     const { interi } = ascoltati()
     for (const [chiave, s] of Object.entries(tutte)) if (!vive[chiave] && s?.server && !interi.has(s.server)) vive[chiave] = s
     // Con la coda di tutti i bot la chiave di una scelta comincia con l'id del bot dell'item.
-    const nonLetti = [...altrove()].filter((id) => !itemLetti.has(id))
-    for (const [chiave, s] of Object.entries(tutte)) if (!vive[chiave] && nonLetti.some((id) => chiave.startsWith(id + ':'))) vive[chiave] = s
+    // Lo stesso per gli item dei bot che non tengono la coda (stanno nella fila, e si leggono a rotazione): la scelta si
+    // dimentica solo quando gli item di quel bot si sono letti adesso e la domanda non c'è più, o è cambiata. Un bot che
+    // per un giro manca da `bot list`, o i cui item non si leggono, non la fa dimenticare: tornerebbe da mandare.
+    for (const [chiave, s] of Object.entries(tutte)) {
+      const id = ID_BOT_DAVANTI.exec(chiave)?.[1]
+      if (!vive[chiave] && id && !itemLetti.has(id)) vive[chiave] = s
+    }
     if (letta && inviate && Object.keys(vive).length !== Object.keys(tutte).length) {
       inviate = vive
       await salvaInviate(vive)
@@ -665,7 +790,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
    */
   async function dimenticaChiuse(q: Quadro, inizio: number): Promise<void> {
     if (!registro) return
-    const aperte = q.coda.voci.filter((v) => v.stato === 'needs_you' && v.domanda?.evento).map((v) => `${v.uid}:${v.domanda?.evento}:`)
+    const aperte = vociDellaFila(q.coda).filter((v) => v.stato === 'needs_you' && v.domanda?.evento).map((v) => `${v.uid}:${v.domanda?.evento}:`)
     const chiuse = apertePrima.filter((x) => !aperte.some((a) => x.startsWith(a)))
     try {
       const rimaste = chiuse.length ? await registro.dimentica((chiave, quando) => quando < inizio && chiuse.some((c) => chiave.startsWith(c))) : []
@@ -688,9 +813,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     if (!EDIZIONE.scelteAllaCoda && !(await caricaBotScelte())) return { stato: 'spento' }
     const imp = await leggiImpostazioni()
     const q = quadro ?? (await aggiorna())
-    const scelto = await botDelleScelte(q)
+    const voce = vociDellaFila(q.coda).find((v) => v.uid === r.item)
+    const scelto = await botDelleScelte(q, voce)
     if (!scelto) return { stato: 'spento' }
-    const voce = q.coda.voci.find((v) => v.uid === r.item)
     const quesito = voce?.domanda?.evento === r.evento ? voce.domanda.domande[r.q] : undefined
     if (!voce || voce.stato !== 'needs_you' || !quesito?.opzioni[r.o]) return { stato: 'cambiata', motivo: 'This question is no longer open here: nothing was sent.' }
     const chiave = chiaveScelta(voce.uid, r.evento, r.q, quesito.multi ? r.o : undefined)
@@ -710,7 +835,10 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
   async function invia(q: Quadro, imp: Impostazioni, scelto: BotScelte, voce: Quadro['coda']['voci'][number], qi: number, oi: number, chiave: string): Promise<EsitoScelta> {
     // Chi riceve: il bot del menu, per id, o con «the bot that asked» quello della voce. Chi ha l'item: il bot della voce.
-    const suo = q.bot.find((b) => b.nome === voce.bot && (b.server?.via ?? '') === (voce.server?.via ?? ''))
+    // Il bot dell'item: dall'id che la fila porta per quella voce (due bot possono avere lo stesso nome sullo stesso
+    // computer); per nome e computer solo se la fila non lo dice.
+    const idDellaVoce = q.coda.fila.find((f) => f.tipo === 'item' && f.uid === voce.uid)?.botId
+    const suo = (idDellaVoce ? q.bot.find((b) => b.id === idDellaVoce) : undefined) ?? q.bot.find((b) => b.nome === voce.bot && (b.server?.via ?? '') === (voce.server?.via ?? ''))
     const alSuo = scelto.id === DI_CHI_CHIEDE
     // Con la coda di un bot solo le voci non dicono di chi sono: sono del bot della coda, su questo computer.
     const chiHa = voce.bot ? suo : q.bot.find((b) => b.nome === q.coda.bot && !b.server)
@@ -744,10 +872,11 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     const quando = dip.adesso()
     // L'item è del bot che riceve: il messaggio va nella chat dell'item, tranne quando quella chat è di un gruppo
     // di bot, che accetta posta solo dai suoi membri: allora nella chat Home del bot. Di un altro bot: nella sua
-    // chat Home, col nome di chi ha l'item. Dove le scelte vanno sempre a chi tiene la coda il comando verso la
-    // Home (`sceltaChat`) non c'è: un item in un gruppo resta nella sua chat, e se Orca lo rifiuta lo si dice.
+    // chat Home, col nome di chi ha l'item. Dove le scelte vanno sempre a chi tiene la coda, un suo item in un gruppo
+    // resta nella sua chat (e se Orca lo rifiuta lo si dice), come prima della fila unica; quello di un altro bot va
+    // come ovunque: nella chat dell'item, o nella sua Home se la chat è di un gruppo.
     const suoItem = proprietario === destino.id
-    const nellItem = suoItem && (Boolean(EDIZIONE.scelteAllaCoda) || !chatDiGruppo(item?.chat))
+    const nellItem = suoItem && ((Boolean(EDIZIONE.scelteAllaCoda) && !alSuo) || !chatDiGruppo(item?.chat))
     const m = stessa ? messaggioScelta({ numero: voce.numero, titolo: String(item.title ?? voce.titolo), quesiti: quesitiDi(item.question), q: qi, o: oi, quando, diAltro: suoItem ? undefined : voce.bot || undefined }) : null
     if (!m) {
       chiedi(true)
@@ -979,6 +1108,80 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     return applicaInVolo
   }
 
+  // ---------- chiedere ai bot di scrivere la priorità nel titolo (la fila unica) ----------
+
+  async function caricaRichieste(): Promise<Record<string, { impronta: string; quando: number }> | null> {
+    if (richieste) return richieste
+    try {
+      const salvate = await orca.storage.get(CHIAVE_RICHIESTE)
+      const buone: Record<string, { impronta: string; quando: number }> = {}
+      for (const [id, r] of Object.entries(salvate && typeof salvate === 'object' && !Array.isArray(salvate) ? (salvate as Record<string, any>) : {})) {
+        if (typeof r?.impronta === 'string' && typeof r?.quando === 'number' && Number.isFinite(r.quando)) buone[id] = { impronta: r.impronta, quando: r.quando }
+      }
+      richieste = buone
+    } catch (e) {
+      orca.log('fila: ' + messaggio(e))
+    }
+    return richieste
+  }
+
+  /**
+   * «Ask the bots to set it». Senza `conferma`: l'anteprima del messaggio e a chi andrebbe, e non parte niente. Con
+   * `conferma` (l'impronta dell'anteprima vista): a ogni bot che ha item senza priorità va lo stesso messaggio, uno solo,
+   * nella sua chat Home, uno dopo l'altro. Chi l'ha già avuto uguale non lo riceve di nuovo; un bot che Orca non elenca,
+   * o di un server che non si sta leggendo o che non risponde, è saltato, e lo si dice. Solo da un clic nel pannello.
+   */
+  async function chiediPriorita(chiesta: unknown): Promise<AnteprimaRegole | { esiti: EsitoRegola[] } | { errore: string }> {
+    const conferma = chiesta && typeof chiesta === 'object' ? (chiesta as { conferma?: unknown }).conferma : undefined
+    if (conferma !== undefined && typeof conferma !== 'string') return { errore: 'The panel sent an invalid confirmation: nothing was sent.' }
+    const q = quadro ?? (await aggiorna())
+    const mandate = await caricaRichieste()
+    const letti = await caricaServer()
+    const tutte = richiestePriorita(q)
+    const invii = tutte.map((r) => {
+      const b = q.bot.find((x) => x.id === r.bot)
+      const computer = b ? computerDi(b.server, letti) : null
+      const perche: PercheSaltato | undefined =
+        !b || b.soloMotore || !ID_BOT.test(r.bot) ? { codice: 'assente' } : computer === null ? { codice: 'nonLetto', server: b.server?.nome ?? '' } : b.server?.vecchio ? { codice: 'muto', server: b.server.nome } : undefined
+      // La frase in inglese resta nei log e per chi non conosce il codice; il pannello la dice nella sua lingua da `perche`.
+      const motivo = !perche ? '' : perche.codice === 'assente' ? 'Orca does not list this bot right now: nothing can be sent to it.' : perche.codice === 'nonLetto' ? `It is on ${dettoComputer(b?.server)}, which Regia is not reading (Paired servers).` : `It is on ${dettoComputer(b?.server)}, which is not answering right now.`
+      const gia = mandate?.[r.bot]?.impronta === r.impronta ? mandate[r.bot].quando : undefined
+      return { bot: r.bot, nome: r.nome, oggetto: r.oggetto, corpo: r.corpo, impronta: r.impronta, server: computer ?? '', gia, motivo, perche }
+    })
+    const anteprima: AnteprimaRegole = { impronta: improntaRegole(tutte), regole: invii.map((x) => ({ bot: x.bot, nome: x.nome, oggetto: x.oggetto, corpo: x.corpo, ...(x.gia === undefined ? {} : { gia: x.gia }), ...(x.motivo ? { motivo: x.motivo, ...(x.perche ? { perche: x.perche } : {}) } : {}) })) }
+    if (conferma === undefined) return anteprima
+    if (!tutte.length) return { errore: 'Every item in the queue has a priority in its title: nothing was sent.' }
+    if (conferma !== anteprima.impronta) return { errore: 'The queue or the bots changed since the preview: nothing was sent. Look at the new preview.' }
+    if (!mandate) return { errore: 'Cannot read which requests were already sent: nothing was sent.' }
+    if (chiediInVolo) return chiediInVolo
+    chiediInVolo = (async () => {
+      const imp = await leggiImpostazioni()
+      const eseguibile = eseguibileBuono(dip, imp.orca, memoria)
+      const esiti: EsitoRegola[] = []
+      for (const x of invii) {
+        if (x.gia !== undefined) esiti.push({ bot: x.bot, nome: x.nome, stato: 'gia', quando: x.gia })
+        else if (x.motivo) esiti.push({ bot: x.bot, nome: x.nome, stato: 'saltato', motivo: x.motivo, ...(x.perche ? { perche: x.perche } : {}) })
+        else {
+          const motivo = await mandaRichiestaPriorita(dip, eseguibile, { bot: x.bot, corpo: x.corpo, server: x.server })
+          if (motivo) {
+            esiti.push({ bot: x.bot, nome: x.nome, stato: 'errore', motivo })
+            continue
+          }
+          const quando = dip.adesso()
+          richieste = { ...(richieste ?? {}), [x.bot]: { impronta: x.impronta, quando } }
+          // Segnata subito: se il worker si ferma a metà, a chi l'ha già avuta non riparte.
+          await orca.storage.set(CHIAVE_RICHIESTE, richieste).catch((e) => orca.log('fila: ' + messaggio(e)))
+          orca.log(`priority request sent to ${x.nome}`)
+          esiti.push({ bot: x.bot, nome: x.nome, stato: 'inviata', quando })
+        }
+      }
+      return { esiti }
+    })().finally(() => {
+      chiediInVolo = null
+    })
+    return chiediInVolo
+  }
+
   /** Un giro alla volta: chi chiede mentre uno è in corso aspetta quello. */
   function aggiorna(): Promise<Quadro> {
     if (!inCorso) {
@@ -1205,6 +1408,10 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   orca.panels.handle('regia.apri', (bersaglio) => apri(bersaglio))
   // Un'opzione premuta nella coda: la scelta va al bot dell'impostazione, se c'è. Solo da un clic nel pannello, mai da un giro.
   orca.panels.handle('regia.scelta', (chiesta) => scegli(chiesta))
+  // Il segno P di una riga della fila: la priorità scelta nel pannello. Resta nello storage del plugin: non manda niente.
+  orca.panels.handle('regia.priorita', (chiesta) => scegliePriorita(chiesta))
+  // «Ask the bots to set it»: l'anteprima non manda niente; la richiesta parte solo con la conferma dell'anteprima vista, da un clic.
+  orca.panels.handle('regia.priorita.chiedi', (chiesta) => chiediPriorita(chiesta))
   // Il menu «Send choices to» della Queue: quale bot riceve le scelte. Non manda niente.
   if (!EDIZIONE.scelteAllaCoda) orca.panels.handle('regia.botScelte', (chiesta) => sceglieBot(chiesta))
   // L'interruttore «EN / 中文»: la lingua del pannello. Non manda niente.

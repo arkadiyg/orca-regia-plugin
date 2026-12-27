@@ -13,7 +13,7 @@ The pictures on this page are mock-ups: the panel itself, on invented bots and p
 | View | What it shows |
 |---|---|
 | **Overview** | A diagram of who hands work to whom: you, the bots, the agents each bot started, the pull requests. Dashes flow toward whoever receives the work; amber means something waits on you. A bot that has something waiting on you and is working meanwhile says both ("working · 1 waiting on you"): its card stays amber, with a blue edge. Below it, one card per bot: what it is doing now, its open items, the agents it started, its next automation, the last thing it said. |
-| **Queue** | "Decide now": up to five items that wait on your answer, each question with its options as buttons (the recommended one marked). Then every open item in lanes, by priority and deadline. See "Choices" below for what a button does. |
+| **Queue** | One queue for every bot: the open items of all your bots, and the agents stopped in a terminal with no item, most urgent first. Four tabs (Waiting on you, In progress, Waiting, Planned), a strip of bot pictures that filters the list, and four bands (Today and tomorrow, Within 3 days, This week, When you can). Each row has its place, the bot's picture, the title, why it is there, its priority (a button: see "Priority" below) and when it last moved; an open row shows its questions with the options as buttons (the recommended one marked) and says where a choice would go. Items snoozed in Orca are left out and counted. "by project" (or "by bot") switches to the lanes of before: "Decide now", up to five items, then every open item in lanes, by priority and deadline. See "Choices" below for what a button does. |
 | **Flows** | The same diagram, and the recent messages between bots, coordinators and workers: subject and first line. |
 | **Office** | A map seen from above: one room per project, one avatar per bot and agent. A bot is one avatar however many chats it has, showing its most active one; the workers it started are agents of their own. Who is working sits at a desk, who waits on you has a question mark, who does both types with a question mark, the others rest on the couch. A click on an avatar opens its card, with the button for its chat or terminal. The list of before is one click away ("list"). |
 | **Hierarchy** | The teams your bots form, proposed from what the panel already reads and correctable by hand, and a builder for who reports to whom: levels you can drag, a level for each bot, and who may write to whom. “Apply to bots” sends each bot its rule, after a preview and your confirmation. Below, what is outside the rules right now. See "Teams and hierarchy". |
@@ -29,7 +29,7 @@ The panel updates by itself every few seconds, follows Orca's light or dark them
 
 | | |
 |---|---|
-| ![The Queue: three decisions to take now, then every open item in lanes by project](assets/queue-dark.webp) | ![The Office in the light theme: a map with one room per project and an avatar per agent](assets/office-light.webp) |
+| ![The Queue: one list for every bot, most urgent first, with the bot pictures as a filter, priorities and the options of each question](assets/queue-dark.webp) | ![The Office in the light theme: a map with one room per project and an avatar per agent](assets/office-light.webp) |
 | ![The Overview in the light theme](assets/overview-light.webp) | ![The Queue in the light theme](assets/queue-light.webp) |
 
 ## Install
@@ -100,6 +100,8 @@ One command writes, and only when you picked a bot, or "the bot that asked", in 
 
 A second command writes, and only when you click **Apply to bots…** in the Hierarchy view, read the preview and confirm it: `orca orchestration send --from regia --to bot:<id> --type status --subject "Regia · hierarchy rules" --body-file -`, once for each bot that has a level. It sends that bot a status message in its Home chat with its rule: its team and level, who it reports to, who it must not write to directly, who reports to it. The body goes on standard input; the names in it are cut to one line each. A bot that already got the same rule is not sent it again (the plugin keeps a fingerprint of the last rule sent to each bot in its storage). It is a message, not a setting: Regia changes no file of any bot. See "Teams and hierarchy".
 
+A third command writes, and only when you click **Ask the bots to set it…** in the Queue, read the preview and confirm it: `orca orchestration send --from regia --to bot:<id> --type status --subject "Regia · priority in item titles" --body-file -`. It goes once to each bot that has open items with no priority in their title, in its Home chat, and asks to write titles in the format below; a bot that already got the same text is not sent it again.
+
 ### What a click opens
 
 A click on an agent, a workspace or a terminal goes through Orca's plugin API (`terminal.focus`, `workspace.open`). A click on a chat link ("open chat", "answer in <bot>'s chat", a bot in the Office or in the diagram) runs one more command of the fixed list, and only then: `orca bot chats open <chat id> --bot <bot id> --focus`. It gives that chat its tab in the bot's workspace again, also when Orca had closed it, and brings it to the front. It sends nothing to the bot. The bot's id comes from `bot list`, the chat id from `bot chats` (the bot's Home chat) or from the item you are answering; each must have the shape of an id, or the command does not run. For a bot on a paired server the command carries `--environment <server>`, and the bot's workspace is opened too. If Orca does not have the command yet (it is missing from older versions), refuses or does not answer within 10 seconds, the click opens the bot's workspace as it did before 0.9.7, and a note on screen says why.
@@ -117,7 +119,7 @@ Everything works with nothing set. Settings → Plugins → Regia:
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Bot that holds the queue** | empty | If one bot orchestrates the others, write its name or id: the Queue becomes that bot's items, in lanes by project. Empty: the Queue shows the open items of every bot, in one lane per bot. |
+| **Bot that holds the queue** | empty | If one bot orchestrates the others, write its name or id: the lanes of the Queue ("by project") become that bot's items. Empty: the lanes show the open items of every bot, one lane per bot. The one queue shows every bot's items either way. |
 | **Read priority and project from item titles** | on | See "Titles" below. Off: titles are shown as they are. |
 | **Project order** | empty | Project names separated by commas, in the order you want their lanes. Others follow alphabetically. |
 | **Animations** | follow the system | "Off" stops them always. |
@@ -159,6 +161,12 @@ A weaker signal brings a lone bot into a team but never merges two teams. The bo
 **Apply to bots.** Defining the hierarchy sends nothing. The button shows the message each bot would get; "Send" then sends them, one per bot, once. Change the hierarchy and only the bots whose rule changed are sent a new one, after a new preview. The command is in "What it sends, and only when you ask". A bot on a paired server gets its rule only while that server is turned on in **Paired servers**.
 
 ### Titles
+
+### Priority
+
+The priority of a row in the one queue is, in this order: the one you picked in Regia; else the one in the item's title; else none, shown as a grey dash. The P mark is a button with four choices and "back to the bot's". Your pick is kept in the plugin's own storage until the item closes: the title is not rewritten and nothing is sent to the bot. It wins over everything: an item you set to P3 goes to the bottom even if it is due tomorrow, and the row says both.
+
+The band a row is in is the most urgent that applies: **Today and tomorrow** (P0, or a deadline that is past, today or tomorrow), **Within 3 days** (P1, a deadline within 3 days, or an orchestration worker linked to the item stopped on a question), **This week** (P2, a deadline within 7 days, or an agent stopped in a terminal), **When you can** (the rest). Only a deadline written with the alarm clock counts; a date elsewhere in the title does not. Inside a band: nearest deadline, more stopped workers, rows with a priority before rows without one, the most recent question first, highest number.
 
 If you (or the bot that keeps your queue) write item titles like this, the Queue sorts them by priority and deadline and groups them by project:
 
