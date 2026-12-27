@@ -14,8 +14,9 @@
 // I server Orca abbinati si leggono solo se nel menu «Paired servers» del pannello se ne sceglie uno, o tutti. Quello
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { apriChat, CASE_BOT, comandiARotazione, dipendenzeVere, dividiPercorso, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, mandaRegola, mandaRichiestaPriorita, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
-import { attesaNuove, botScelteDa, chatDiGruppo, chiaveDellaVoce, chiaveScelta, prioritaDa, prioritaVive, visteDa, visteNuove, type Ingressi, type PrioritaScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, richiestePriorita, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, vociDellaFila, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
+import { barraSalvata, leggiBarraOrca, memoriaBarra, type BarraOrca } from './gruppi-orca'
+import { apriChat, CASE_BOT, comandiARotazione, dipendenzeVere, dividiPercorso, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, depositoOrca, mandaRegola, mandaRichiestaPriorita, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
+import { attesaNuove, botScelteDa, chatDiGruppo, chiaveDellaVoce, chiaveScelta, prioritaDa, prioritaVive, visteDa, visteNuove, type Ingressi, type PrioritaScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, richiestePriorita, squadreCon, leadDa, leadDaGerarchia, leadVivi, tenendoGliAssenti, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, vociDellaFila, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
 import type { AnteprimaRegole, Bersaglio, BotScelte, PercheSaltato, EsitoRegola, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
@@ -96,6 +97,18 @@ const CHIAVE_GERARCHIA = 'gerarchia'
 const CHIAVE_REGOLE = 'gerarchia.inviate'
 const CHIAVE_VIOLAZIONI = 'gerarchia.avvisate'
 /**
+ * I gruppi di Orca: il lead scelto per ogni gruppo; gli ultimi gruppi letti (restano, con «not updated», se Orca
+ * smette di darli); l'interruttore di [ prefs ], dove c'è; e com'erano fatti team e lead l'ultima volta, per non
+ * avvisare di quello che cambia solo perché i team sono cambiati.
+ */
+const CHIAVE_LEAD = 'gruppi.lead'
+const CHIAVE_BARRA = 'gruppi.ultimi'
+const CHIAVE_SEGUI = 'gruppi.segui'
+const CHIAVE_STRUTTURA = 'gerarchia.struttura'
+const CHIAVE_CAMBIO = 'gruppi.cambio'
+/** Per quanto i gruppi che non si leggono restano senza la scritta «not updated»: Chromium scrive su disco con ritardo e riordina i suoi file. */
+export const PAZIENZA_GRUPPI_MS = 2 * 60_000
+/**
  * Quello che la fila unica ricorda, nello storage del plugin: da quando aspetta ogni domanda (la CLI non lo dice: si
  * prende nota la prima volta che se ne vede l'evento), e le priorità scelte nel pannello, che non toccano Orca: niente
  * titolo riscritto, niente messaggio al bot. Restano finché l'item è aperto.
@@ -163,6 +176,16 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // I team e la gerarchia: null finché lo storage non si è letto. Le regole mandate: per id del bot, l'impronta
   // della regola e quando; null finché non si sono lette, e allora «Apply to bots» non manda niente.
   let squadre: Required<Squadre> | null = null
+  // I gruppi di Orca: gli ultimi letti (undefined finché lo storage non si è letto, null se Orca non ne ha), da quando
+  // non si leggono, e l'interruttore (undefined finché non si è letto lo storage).
+  const memBarra = memoriaBarra()
+  let ultimaBarra: BarraOrca | null | undefined
+  let barraGuasta: number | null = null
+  let seguiOrca: boolean | undefined
+  // I lead sono già nello storage: senza, la prima volta si ricavano dalla gerarchia di prima.
+  let leadSalvati = false
+  let struttura: string | null | undefined
+  let cambio: { forma: string; quando: number } | null = null
   let regole: Record<string, { impronta: string; quando: number }> | null = null
   let violazioniViste: string | null = null
   let applicaInVolo: Promise<{ esiti: EsitoRegola[] } | { errore: string }> | null = null
@@ -362,6 +385,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     await segnaRegole(nuovo, adesso)
     if (!EDIZIONE.scelteAllaCoda) nuovo.invioScelte = destinoScelte(nuovo.bot, await caricaBotScelte())
     if (server) nuovo.serverScelto = server
+    if (!EDIZIONE.gruppiOrca) nuovo.seguiOrca = await segueOrca()
     const scelta = await caricaLingua()
     if (scelta) nuovo.linguaScelta = scelta
     nuovo.scelte = await scelteDel(nuovo, conCli && !cli.errore && !cli.parte?.parziale && codaLetta(nuovo, imp), adesso)
@@ -383,6 +407,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     // sempre quanto sono freschi i dati.
     await aggiornaBarra(nuovo)
     await avvisa(nuovo, imp.avvisi)
+    await notaStruttura(nuovo)
     await avvisaViolazioni(nuovo, imp.avvisi)
     orca.panels.post('regia.cambiato', { quando: nuovo.quando })
     return nuovo
@@ -941,7 +966,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     if (!squadre) {
       try {
         const [t, l, g] = await Promise.all([orca.storage.get(CHIAVE_TEAM), orca.storage.get(CHIAVE_LEGAMI), orca.storage.get(CHIAVE_GERARCHIA)])
-        squadre = { manuali: teamDa(t) ?? [], legami: legamiDa(l), gerarchia: gerarchiaDa(g) }
+        const lead = leadDa(await orca.storage.get(CHIAVE_LEAD))
+        leadSalvati = lead !== null
+        squadre = { manuali: teamDa(t) ?? [], legami: legamiDa(l), gerarchia: gerarchiaDa(g), barra: null, lead: lead ?? {}, cambio: 0 }
       } catch (e) {
         orca.log('gerarchia: ' + messaggio(e))
         return {}
@@ -955,16 +982,141 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
         await orca.storage.set(CHIAVE_LEGAMI, nuovi).catch((e) => orca.log('gerarchia: ' + messaggio(e)))
       }
     }
+    await leggiGruppi(squadre)
     return squadre
+  }
+
+  /** L'interruttore «Follow Orca's groups»: dove non c'è, i gruppi si leggono sempre; dove c'è, parte spento. */
+  async function segueOrca(): Promise<boolean> {
+    if (EDIZIONE.gruppiOrca) return true
+    if (seguiOrca === undefined) {
+      try {
+        seguiOrca = (await orca.storage.get(CHIAVE_SEGUI)) === true
+      } catch {
+        return false
+      }
+    }
+    return seguiOrca
+  }
+
+  /**
+   * I gruppi della barra di Orca, per questo giro: sola lettura, dai byte dei file del suo `localStorage`. Se non
+   * si leggono (la cartella non c'è, un file è sparito mentre Chromium compattava, la forma è cambiata) restano gli
+   * ultimi letti, e si riprova al giro dopo; solo dopo due minuti così portano «not updated». Se Orca non ha gruppi,
+   * o non ne ha mai dati, valgono i team proposti. Gli ultimi letti stanno nello storage del plugin: ci sono anche
+   * dopo un riavvio. Un lead scelto si dimentica quando il suo bot esce dal gruppo.
+   */
+  async function leggiGruppi(sq: Required<Squadre>): Promise<void> {
+    // La barra di questo giro si prepara a parte e si mette in `sq` solo alla fine, senza attese in mezzo: una richiesta
+    // del pannello arrivata intanto non trova mai i gruppi tolti a metà.
+    if (!(await segueOrca())) {
+      sq.barra = null
+      return
+    }
+    const adesso = dip.adesso()
+    if (ultimaBarra === undefined) {
+      try {
+        ultimaBarra = barraSalvata(await orca.storage.get(CHIAVE_BARRA))
+        const c = (await orca.storage.get(CHIAVE_CAMBIO)) as { forma?: unknown; quando?: unknown } | null
+        cambio = c && typeof c.forma === 'string' && typeof c.quando === 'number' ? { forma: c.forma, quando: c.quando } : null
+      } catch {
+        return
+      }
+    }
+    let letta = false
+    try {
+      const esito = await leggiBarraOrca(dip, memBarra, depositoOrca(dip.casa, dip.posto))
+      if (esito.stato === 'letta' || esito.stato === 'nessuno') {
+        const nuova = esito.stato === 'letta' ? esito.barra : null
+        barraGuasta = null
+        letta = true
+        if (JSON.stringify(nuova) !== JSON.stringify(ultimaBarra)) {
+          ultimaBarra = nuova
+          await orca.storage.set(CHIAVE_BARRA, nuova).catch((e) => orca.log('gruppi: ' + messaggio(e)))
+        }
+      } else barraGuasta ??= adesso
+    } catch {
+      // La cartella non c'è, o un file non si è letto in questo giro: restano gli ultimi, e si riprova.
+      barraGuasta ??= adesso
+    }
+    const barra = ultimaBarra
+    if (!barra) {
+      sq.barra = null
+      return
+    }
+    let lead = sq.lead
+    if (!leadSalvati || letta) {
+      const vivi = leadVivi(leadSalvati ? sq.lead : leadDaGerarchia(sq.gerarchia, barra), barra)
+      if (!leadSalvati || JSON.stringify(vivi) !== JSON.stringify(sq.lead)) {
+        lead = vivi
+        leadSalvati = true
+        await orca.storage.set(CHIAVE_LEAD, vivi).catch((e) => orca.log('gruppi: ' + messaggio(e)))
+      }
+    }
+    await notaCambio(barra, lead, adesso)
+    sq.lead = lead
+    sq.cambio = cambio?.quando ?? 0
+    sq.barra = { barra, vecchia: barraGuasta !== null && adesso - barraGuasta > PAZIENZA_GRUPPI_MS }
+  }
+
+  /**
+   * Quando i gruppi di Orca o i lead scelti sono cambiati l'ultima volta: da lì in poi vale la posta. Un messaggio
+   * partito prima non si giudica coi gruppi di adesso. La prima volta (il passaggio ai gruppi di Orca) conta come un cambio.
+   */
+  async function notaCambio(barra: BarraOrca, lead: Record<string, string>, adesso: number): Promise<void> {
+    const forma = JSON.stringify([barra.gruppi.map((g) => [g.id, g.bot]), Object.entries(lead).sort()])
+    if (cambio?.forma === forma) return
+    cambio = { forma, quando: adesso }
+    await orca.storage.set(CHIAVE_CAMBIO, cambio).catch((e) => orca.log('gruppi: ' + messaggio(e)))
+  }
+
+  /**
+   * Coi gruppi di Orca, dove sta ogni bot (team e livello): quando cambia perché sono cambiati i gruppi o i lead, le
+   * violazioni che nascono dal cambio (quelle di un bot che ha cambiato team o livello, o verso di lui) si annotano
+   * come già viste, senza avvisare. Una violazione nuova di un bot che è rimasto dov'era avvisa come sempre. La prima
+   * volta è il passaggio dalla gerarchia di prima: cambiano tutti. Senza i gruppi di Orca non si tocca niente.
+   */
+  async function notaStruttura(q: Quadro): Promise<void> {
+    if (!q.gerarchia || !q.barra) return
+    const teamDi = new Map((q.team ?? []).flatMap((t) => t.bot.map((id) => [id, t.id] as [string, string])))
+    const posti: Record<string, string> = {}
+    q.gerarchia.livelli.forEach((l, i) => l.membri.forEach((id) => (posti[id] = `${teamDi.get(id) ?? ''}:${i}`)))
+    const adesso = JSON.stringify(Object.entries(posti).sort())
+    try {
+      if (struttura === undefined) struttura = ((await orca.storage.get(CHIAVE_STRUTTURA)) as string | null) ?? null
+      if (struttura === adesso) return
+      let prima: Record<string, string> | null = null
+      try {
+        prima = struttura ? Object.fromEntries(JSON.parse(struttura) as [string, string][]) : null
+      } catch {
+        // Una forma di prima che non si legge: vale come la prima volta.
+      }
+      const tutti = new Set([...Object.keys(posti), ...Object.keys(prima ?? {})])
+      const cambiati = new Set([...tutti].filter((id) => !prima || prima[id] !== posti[id]))
+      const nate = (q.violazioni ?? []).filter((v) => cambiati.has(v.daId) || cambiati.has(v.aId)).map((v) => v.chiave)
+      const salvate = await orca.storage.get(CHIAVE_VIOLAZIONI)
+      // Senza niente di annotato (il primo giro) ci pensa `avvisaViolazioni`, che prende nota di tutto senza avvisare.
+      if (Array.isArray(salvate) && nate.some((k) => !salvate.includes(k))) {
+        await orca.storage.set(CHIAVE_VIOLAZIONI, [...new Set([...(salvate as string[]), ...nate])])
+        violazioniViste = null
+      }
+      await orca.storage.set(CHIAVE_STRUTTURA, adesso)
+      struttura = adesso
+    } catch (e) {
+      orca.log('gerarchia: ' + messaggio(e))
+    }
   }
 
   /** Rifà team, gerarchia e violazioni del quadro che c'è, dopo un salvataggio: senza un giro, e il pannello lo sa subito. */
   async function rifaiSquadre(q: Quadro): Promise<void> {
-    const nuove = squadreDi(q.bot, q.messaggi, squadre ?? {})
+    const nuove = squadreCon(q.bot, q.messaggi, squadre ?? {})
     delete q.team
+    delete q.barra
     delete q.gerarchia
     delete q.violazioni
-    Object.assign(q, nuove)
+    Object.assign(q, nuove.quadro)
+    q.bot = nuove.bot
+    await notaStruttura(q)
     await segnaRegole(q, dip.adesso())
     orca.panels.post('regia.cambiato', { quando: q.quando })
   }
@@ -1021,11 +1173,14 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   async function salvaGerarchia(chiesta: unknown): Promise<{ gerarchia: Gerarchia | null; team: Team[]; violazioni: Quadro['violazioni'] } | { errore: string }> {
     if (!chiesta || typeof chiesta !== 'object' || !('gerarchia' in chiesta)) return { errore: 'The panel sent an invalid hierarchy: nothing changed.' }
     const grezza = (chiesta as { gerarchia: unknown }).gerarchia
-    const nuova = grezza === null ? null : gerarchiaDa(grezza, dip.adesso())
+    let nuova = grezza === null ? null : gerarchiaDa(grezza, dip.adesso())
     if (grezza !== null && !nuova) return { errore: 'The panel sent an invalid hierarchy: nothing changed.' }
     const q = quadro ?? (await aggiorna())
     await caricaSquadre()
     if (!squadre) return { errore: 'Cannot read the plugin storage: nothing changed.' }
+    // Coi gruppi di Orca il pannello vede solo i bot dei gruppi che ci sono adesso: chi adesso non ha un posto tiene
+    // il livello che aveva nello storage.
+    if (nuova && q.barra) nuova = tenendoGliAssenti(nuova, squadre.gerarchia, new Set((q.gerarchia?.livelli ?? []).flatMap((l) => l.membri)))
     try {
       await orca.storage.set(CHIAVE_GERARCHIA, nuova)
       // Con una gerarchia nuova si riparte: quello che è fuori regola adesso si annota, senza avvisare.
@@ -1050,6 +1205,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     const q = quadro ?? (await aggiorna())
     await caricaSquadre()
     if (!squadre) return { errore: 'Cannot read the plugin storage: nothing changed.' }
+    if (q.barra) return { errore: 'The teams are Orca\'s groups: change them in the Orca sidebar. Nothing changed.' }
     // Solo bot che ci sono: un id inventato non entra nello storage.
     const veri = new Set(q.bot.map((b) => b.id))
     if (nuovi.some((t) => t.bot.some((id) => !veri.has(id)))) return { errore: 'One of those is not one of Orca\'s bots: nothing changed.' }
@@ -1065,6 +1221,61 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     await rifaiSquadre(q)
     const { team, violazioni } = statoSquadre(q)
     return { team, violazioni }
+  }
+
+  /**
+   * Il lead di un gruppo di Orca, scelto nel pannello: uno dei bot del gruppo, o `null` per tornare al primo
+   * nell'ordine di Orca. Si salva nello storage del plugin per id del gruppo. Non scrive in Orca e non manda niente.
+   */
+  async function sceglieLead(chiesta: unknown): Promise<{ team: Team[]; gerarchia: Gerarchia | null; violazioni: Quadro['violazioni'] } | { errore: string }> {
+    const c = (chiesta ?? {}) as { team?: unknown; bot?: unknown }
+    if (typeof c.team !== 'string' || !(c.bot === null || typeof c.bot === 'string')) return { errore: 'The panel sent an invalid lead: nothing changed.' }
+    const q = quadro ?? (await aggiorna())
+    await caricaSquadre()
+    if (!squadre) return { errore: 'Cannot read the plugin storage: nothing changed.' }
+    const t = q.barra ? q.team?.find((x) => x.id === c.team && x.origine === 'orca') : undefined
+    if (!t) return { errore: 'That is not one of Orca\'s groups: nothing changed.' }
+    if (c.bot !== null && !t.bot.includes(c.bot)) return { errore: 'That bot is not in that group: nothing changed.' }
+    const { [t.id]: _, ...altri } = squadre.lead
+    const nuovi = c.bot === null ? altri : { ...altri, [t.id]: c.bot }
+    try {
+      await orca.storage.set(CHIAVE_LEAD, nuovi)
+    } catch (e) {
+      return { errore: 'Cannot save the lead: ' + messaggio(e) }
+    }
+    squadre.lead = nuovi
+    leadSalvati = true
+    if (ultimaBarra) {
+      await notaCambio(ultimaBarra, nuovi, dip.adesso())
+      squadre.cambio = cambio?.quando ?? 0
+    }
+    orca.log(c.bot === null ? 'group lead back to the first bot in Orca\'s order' : 'group lead chosen')
+    await rifaiSquadre(q)
+    return statoSquadre(q)
+  }
+
+  /** L'interruttore «Follow Orca's groups» di [ prefs ]: si salva nello storage del plugin e vale dal giro che parte subito. */
+  async function sceglieGruppi(chiesta: unknown): Promise<{ seguiOrca: boolean } | { errore: string }> {
+    const segui = chiesta && typeof chiesta === 'object' ? (chiesta as { segui?: unknown }).segui : undefined
+    if (segui === undefined) return { seguiOrca: await segueOrca() }
+    if (typeof segui !== 'boolean') return { errore: 'The panel sent an invalid choice: nothing changed.' }
+    try {
+      await orca.storage.set(CHIAVE_SEGUI, segui)
+    } catch (e) {
+      return { errore: 'Cannot save the choice: ' + messaggio(e) }
+    }
+    seguiOrca = segui
+    if (!segui) {
+      // Spento: gli ultimi gruppi letti non restano nello storage del plugin. I lead scelti sì: non dicono niente dei
+      // gruppi, e servono se si riaccende.
+      ultimaBarra = null
+      barraGuasta = null
+      await orca.storage.set(CHIAVE_BARRA, null).catch((e) => orca.log('gruppi: ' + messaggio(e)))
+    }
+    if (quadro) quadro.seguiOrca = segui
+    orca.log(segui ? 'Orca\'s groups are read' : 'Orca\'s groups are no longer read')
+    void tutto().catch((e) => orca.log('giro: ' + messaggio(e)))
+    return { seguiOrca: segui }
   }
 
   /** Le regole di adesso, una per bot della gerarchia, con quello che il pannello deve sapere prima di mandarle. */
@@ -1093,7 +1304,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     if (conferma !== undefined && typeof conferma !== 'string') return { errore: 'The panel sent an invalid confirmation: nothing was sent.' }
     const q = quadro ?? (await aggiorna())
     await caricaSquadre()
-    const g = squadre?.gerarchia
+    // Quella che vale adesso: coi gruppi di Orca è la gerarchia salvata messa dentro i gruppi.
+    const g = squadre?.gerarchia ? q.gerarchia : null
     if (!g) return { errore: 'No hierarchy is defined yet: nothing was sent.' }
     const { anteprima, invii } = await anteprimaRegole(q, g)
     if (conferma === undefined) return anteprima
@@ -1448,6 +1660,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   })
   orca.panels.handle('regia.gerarchia.salva', (chiesta) => salvaGerarchia(chiesta))
   orca.panels.handle('regia.team.salva', (chiesta) => salvaTeam(chiesta))
+  orca.panels.handle('regia.gruppo.lead', (chiesta) => sceglieLead(chiesta))
+  if (!EDIZIONE.gruppiOrca) orca.panels.handle('regia.gruppi', (chiesta) => sceglieGruppi(chiesta))
   orca.panels.handle('regia.gerarchia.applica', (chiesta) => applica(chiesta))
   // L'immagine caricata di un bot. Il pannello dà solo l'id di un bot del quadro: si cerca tra le
   // foto già lette (dalle case dei bot, e per quelli dei server dall'app di Orca), e da qui non parte nessuna lettura di file.

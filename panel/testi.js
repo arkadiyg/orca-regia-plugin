@@ -746,6 +746,7 @@ const TESTI = {
     addLevel: '+ level',
     rulesTitle: 'who can write to whom',
     ruleBase: 'Always: each bot reports to the level right above it, in its own team; the first level of bots reports to you.',
+    ruleAsk: 'a bot may ask you directly: a question for you from a bot that reports to another bot is not outside the rules',
     ruleSkip: 'a bot may also write above the level it reports to (for example a worker straight to you)',
     rulePeers: 'bots on the same level of a team may write to each other',
     ruleTeams: 'Between teams',
@@ -784,6 +785,34 @@ const TESTI = {
     wroteTo: (da, a) => `${da} wrote to ${a}`,
     through: (nomi) => `instead of going through ${nomi}`,
     help: 'Teams are proposed from what Regia already reads, strongest first: bots in the same group chat, bots that wrote to each other, bots with a tab in the same project, bots on the same computer. The bots are split only on strong evidence (a group chat, or two sets of bots that write among themselves); otherwise there is one team with everyone. A team you rename, or move a bot into or out of, is yours from then on and the proposal no longer changes it. In the hierarchy the first level is you; a bot reports to the bots of its own team on the level above. “Outside the rules” lists a bot that has an open question for you while it should go through its lead, and a message between two bots that may not write to each other (only messages after the hierarchy was last saved). Everything here is saved in the plugin’s storage; nothing reaches a bot until you confirm “Apply to bots”.',
+    // The teams when they are the groups of the Orca sidebar (0.11.0).
+    nGroup: ['group', 'groups'],
+    orcaTitle: 'Groups',
+    orcaSub: (n) => `${n}, the same as in the Orca sidebar: name, icon, colour, bots, order and pins.`,
+    orcaStale: 'not updated',
+    orcaStaleLong: 'Orca’s groups cannot be read right now: these are the last ones read.',
+    orcaEdit: 'The groups are Orca’s. To create or rename one, move a bot or pin a group, use the Orca sidebar: Regia follows within a few seconds and never writes there.',
+    tagOrca: 'group · Orca',
+    tagPinned: 'pinned',
+    leadOf: (gruppo) => `Lead of ${gruppo}`,
+    leadDefault: (bot) => `${bot} · first in Orca’s order`,
+    leadMark: 'lead',
+    leadFixed: 'The lead of its group: to change it, pick another one in the group above',
+    leadFailed: (motivo) => `The lead was not saved: ${motivo}`,
+    looseTitle: 'not in a group',
+    looseNote: 'A bot in no group has no lead: it answers you directly, and a question from it is never outside the rules.',
+    looseLong: (n) => `not in a group (${n}): they answer you directly, and no rule applies to them`,
+    noneOrca: 'No levels yet. Turn them on and every group gets a lead (its first bot in Orca’s order, until you pick another) with the other bots reporting to it; a bot in no group answers you directly. The diagram draws it, Regia flags what goes around it, and “Apply to bots” tells each bot its rule.',
+    presetOrca: 'Turn on levels: Owner › Lead › Worker in every group',
+    subOrca: (n) => `${n} levels, inside every group. Pick the lead of a group in its card above; the other bots go below.`,
+    subOrcaFlat: (n) => `${n} levels: every bot of a group reports to you. Add a level to get a lead in each group.`,
+    ruleBaseOrca: 'Always: in every group the bots report to the level right above them, and the lead reports to you. A bot in no group answers you directly.',
+    helpOrca: 'The teams are the groups of the Orca sidebar, in the same order, pinned ones first: Regia reads them and never changes them. A Lucide icon of a group is not drawn here; an emoji or letters are. In every group one bot is the lead: the one you pick, or the first bot of the group in Orca’s order; the choice is saved per group and forgotten when that bot leaves the group. The other bots of the group report to it. A bot in no group has no lead and answers you directly. “Outside the rules” lists a bot that has an open question for you while it should go through its lead, and a message between two bots that may not write to each other (only messages after the hierarchy was last saved). When the sidebar is not sorted by hand, Regia still shows the saved order. If Orca stops giving the groups, the last ones read stay, marked “not updated”. Everything here is saved in the plugin’s storage; nothing reaches a bot until you confirm “Apply to bots”.',
+    treeLoose: 'not in a group',
+    treeLooseN: (n) => `Not in a group: ${n}`,
+    treeGroup: (nome, n) => `Group ${nome}: ${n}`,
+    treeLegendGroup: 'group',
+    treeHelpOrca: 'One frame per group of the Orca sidebar, in the same order, pinned ones first, with the colour of the group on its top edge. Bots in no group stand outside the frames and report to you. Inside a frame, each bot hangs under the bots it reports to; the top row reports to you. A red tag on a card is something outside the rules: “↗ You” is a bot that asked you directly instead of its lead, “↗” and a name is a message to a bot it may not write to. Point at the card, or reach it with Tab, and a red line runs from who wrote to who received; click the tag to keep the line shown. Change groups in the Orca sidebar, leads and levels in the Hierarchy view.',
     // The tree in the diagram.
     treeTeam: (nome, n) => `Team ${nome}: ${n}`,
     treeNoLevel: 'no level',
@@ -829,7 +858,12 @@ const TESTI = {
   // The «[ prefs ]» button in the top bar and its box (prefs.js): one section per subject.
   prefs: {
     button: '[ prefs ]',
-    title: 'Panel preferences'
+    title: 'Panel preferences',
+    // The switch for Orca's sidebar groups: only where they are not always read.
+    groupsTitle: 'Orca groups',
+    groupsFollow: 'Follow Orca’s groups',
+    groupsNote: 'Reads the sidebar groups, the pins and the order of the bots from Orca’s local storage on this computer. Read-only.',
+    groupsFailed: (motivo) => `The choice was not saved: ${motivo}`
   },
   // The language of the panel: the «EN / 中文» switch in the top bar (lingua.js).
   lingua: {

@@ -6,7 +6,8 @@
 import { EDIZIONE } from './edizione'
 import { NOME, opzioniPredefinite, type Opzioni } from './opzioni'
 import { confronta, doppioni, precedenza, type DaOrdinare } from './precedenza'
-import type { Agente, AltraChat, Attesa, Bot, Coda, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, SubAgente, Team, Violazione, VoceCoda, VoceFila } from './protocol'
+import type { BarraOrca } from './gruppi-orca'
+import type { Agente, AltraChat, Attesa, Barra, Bot, Coda, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, SubAgente, Team, Violazione, VoceCoda, VoceFila } from './protocol'
 
 type Grezzo = any
 
@@ -2134,10 +2135,16 @@ export function componi(x: Ingressi): Quadro {
   const completo = EDIZIONE.completa?.(x, bot, ufficio)
   if (completo) ({ bot, progetti: ufficio } = completo)
   const agenti = ufficio.flatMap((p) => p.agenti)
+  // Coi gruppi di Orca i bot escono nell'ordine della barra. La coda è già fatta: il suo ordine d'urgenza non cambia.
+  const squadre = squadreCon(bot, cli?.messaggi ?? [], x.squadre)
+  bot = squadre.bot
+  // Le corsie «by bot» seguono anche loro la barra; la fila unica resta com'è.
+  const posto = new Map(bot.map((b, i) => [b.nome, i]))
+  const inOrdine = squadre.quadro.barra && coda.diTutti ? { ...coda, progetti: [...coda.progetti].sort((x, y) => (posto.get(x) ?? 999) - (posto.get(y) ?? 999)) } : coda
   return {
     quando: x.adesso,
     ...(completo?.quadro ?? {}),
-    ...squadreDi(bot, cli?.messaggi ?? [], x.squadre),
+    ...squadre.quadro,
     fermo: Boolean(x.fermo),
     ...(x.sandbox ? { sandbox: { prove: x.sandbox.prove } } : {}),
     fonti: {
@@ -2154,7 +2161,7 @@ export function componi(x: Ingressi): Quadro {
       incroci: motoreVivo ? (motore?.incroci.length ?? 0) : 0
     },
     attese,
-    coda,
+    coda: inOrdine,
     bot,
     botInArrivo: x.botInArrivo.filter((n, i, tutti) => liscio(n) && !veri.has(liscio(n)) && tutti.findIndex((m) => liscio(m) === liscio(n)) === i),
     automazioni,
@@ -2280,7 +2287,17 @@ const idMembro = (x: unknown): string | null => (typeof x === 'string' && x.leng
 export type Legame = { a: string; b: string; forza: 0 | 1 | 2; nome?: string }
 
 /** Quello che il worker tiene nello storage del plugin per i team e la gerarchia. */
-export type Squadre = { manuali?: Team[]; legami?: Legame[]; gerarchia?: Gerarchia | null }
+export type Squadre = {
+  manuali?: Team[]
+  legami?: Legame[]
+  gerarchia?: Gerarchia | null
+  /** I gruppi della barra di Orca, se si leggono e Orca ne ha: allora i team sono quelli. `vecchia`: sono gli ultimi letti. */
+  barra?: { barra: BarraOrca; vecchia?: boolean } | null
+  /** Il lead scelto nel pannello per ogni gruppo di Orca, per id del team (`idGruppo`). */
+  lead?: Record<string, string>
+  /** Quando i gruppi di Orca (o i lead scelti) sono cambiati l'ultima volta (ms): la posta di prima non si giudica coi gruppi di adesso. */
+  cambio?: number
+}
 
 const legame = (x: string, y: string, forza: Legame['forza'], nome = ''): Legame => ({ a: x < y ? x : y, b: x < y ? y : x, forza, ...(nome ? { nome } : {}) })
 
@@ -2487,11 +2504,13 @@ export function componiTeam(proposti: Team[], manuali: Team[], bot: Bot[]): Team
   return [...fatti.filter((t) => t.bot.length), ...auto].map((t) => ({ ...t, bot: [...t.bot].sort((x, y) => (posto.get(x) as number) - (posto.get(y) as number)) })).sort((x, y) => primo(x) - primo(y))
 }
 
-export const REGOLE_PREDEFINITE: RegoleGerarchia = { salti: false, traPari: true, traTeam: 'lead' }
+export const REGOLE_PREDEFINITE: RegoleGerarchia = { salti: false, traPari: true, traTeam: 'lead', dirette: true }
 
 /**
  * La gerarchia com'è nello storage del plugin, o come la manda il pannello, controllata: da 2 a 8 livelli col nome,
- * il primo (chi usa il pannello) senza bot, ogni bot in un livello solo, e le tre regole. Null: non è una gerarchia.
+ * il primo (chi usa il pannello) senza bot, ogni bot in un livello solo, e le regole. Null: non è una gerarchia.
+ * `dirette` (un bot può fare una domanda direttamente a chi usa il pannello) è nata dopo: una gerarchia salvata senza
+ * la tiene spenta, così niente cambia senza che qualcuno lo scelga.
  */
 export function gerarchiaDa(x: unknown, salvata?: number): Gerarchia | null {
   const g = x as { livelli?: unknown; regole?: Partial<RegoleGerarchia>; salvata?: unknown } | null
@@ -2512,7 +2531,7 @@ export function gerarchiaDa(x: unknown, salvata?: number): Gerarchia | null {
   }
   const r = g.regole ?? {}
   const quando = salvata ?? (typeof g.salvata === 'number' && Number.isFinite(g.salvata) ? g.salvata : 0)
-  return { livelli, regole: { salti: r.salti === true, traPari: r.traPari !== false, traTeam: r.traTeam === 'tutti' || r.traTeam === 'nessuno' ? r.traTeam : 'lead' }, salvata: quando }
+  return { livelli, regole: { salti: r.salti === true, traPari: r.traPari !== false, traTeam: r.traTeam === 'tutti' || r.traTeam === 'nessuno' ? r.traTeam : 'lead', dirette: typeof r.dirette === 'boolean' ? r.dirette : Boolean(EDIZIONE.domandeDirette) }, salvata: quando }
 }
 
 /** Dove sta ogni bot che ha un posto nella gerarchia: il suo livello (da 1: lo 0 è chi usa il pannello) e il suo team. */
@@ -2557,7 +2576,8 @@ export function puoScrivere(g: Gerarchia, team: Team[], da: string, a: string, p
 
 /**
  * Quello che adesso è fuori dalle regole. Un bot che ha un bot sopra di sé e un item che aspetta una risposta da chi
- * usa il pannello gli sta scrivendo direttamente, saltando chi gli sta sopra (`salto`; non con la regola `salti`).
+ * usa il pannello gli sta scrivendo direttamente, saltando chi gli sta sopra (`salto`; non con la regola `salti`, né
+ * con `dirette`: allora una domanda a chi usa il pannello può andare diretta).
  * Un messaggio tra due bot che non si potevano scrivere (`messaggio`): conta solo la posta arrivata dopo che la
  * gerarchia è stata salvata, perché prima la regola non c'era. Dal più recente.
  */
@@ -2566,7 +2586,7 @@ export function violazioni(g: Gerarchia, team: Team[], bot: Bot[], messaggi: Mes
   const nomeDi = new Map(bot.map((b) => [b.id, b.nome]))
   const nomi = (ids: string[]): string[] => ids.map((id) => nomeDi.get(id) ?? '').filter(Boolean)
   const fuori: Violazione[] = []
-  if (!g.regole.salti) {
+  if (!g.regole.salti && !g.regole.dirette) {
     for (const b of bot) {
       const sopra = riportaA(g, team, b.id, posti)
       if (!sopra || sopra.proprietario) continue
@@ -2587,12 +2607,168 @@ export function violazioni(g: Gerarchia, team: Team[], bot: Bot[], messaggi: Mes
   return fuori.sort((x, y) => (y.quando ?? 0) - (x.quando ?? 0)).slice(0, 60)
 }
 
-/** Team, gerarchia e violazioni del quadro, da quello che c'è nello storage del plugin. Senza bot: niente. */
-export function squadreDi(bot: Bot[], messaggi: Messaggio[], x: Squadre = {}): Pick<Quadro, 'team' | 'gerarchia' | 'violazioni'> {
-  if (!bot.length) return {}
-  const team = componiTeam(proponiTeam(bot, messaggi, x.legami ?? []), x.manuali ?? [], bot)
-  return { team, ...(x.gerarchia ? { gerarchia: x.gerarchia, violazioni: violazioni(x.gerarchia, team, bot, messaggi) } : {}) }
+/** L'id del team che è un gruppo di Orca: dall'id che gli dà Orca, in una forma che sta in un attributo e nello storage. */
+export const idGruppo = (id: string): string => `g-${improntaDi(id)}`
+
+/**
+ * I lead scelti come sono nello storage del plugin, controllati: per id del team, l'id di un bot. Null: non c'è
+ * ancora niente di salvato (la prima volta si ricavano dalla gerarchia di prima: `leadDaGerarchia`).
+ */
+export function leadDa(x: unknown): Record<string, string> | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null
+  const fuori: Record<string, string> = {}
+  for (const [k, v] of Object.entries(x as Record<string, unknown>).slice(0, 200)) {
+    const id = idMembro(v)
+    if (/^g-[0-9a-f]{16}$/.test(k) && id) fuori[k] = id
+  }
+  return fuori
 }
+
+/**
+ * Da una gerarchia salvata prima che i team fossero i gruppi di Orca, il lead di ogni gruppo: il primo dei suoi bot
+ * (nell'ordine di Orca) che stava nel primo livello di bot. Un gruppo che non ne ha prende il predefinito.
+ */
+export function leadDaGerarchia(g: Gerarchia | null | undefined, barra: BarraOrca): Record<string, string> {
+  const primi = new Set((g?.livelli[1]?.membri ?? []).map((id) => id.toLowerCase()))
+  const fuori: Record<string, string> = {}
+  for (const gr of barra.gruppi) {
+    const suo = gr.bot.find((id) => primi.has(id))
+    if (suo) fuori[idGruppo(gr.id)] = suo
+  }
+  return fuori
+}
+
+/**
+ * I lead scelti che valgono ancora: il gruppo c'è e quel bot è ancora tra i suoi (anche se adesso Orca non lo
+ * elenca: un server scollegato non fa dimenticare la scelta). Gli altri si dimenticano.
+ */
+export function leadVivi(lead: Record<string, string>, barra: BarraOrca): Record<string, string> {
+  const dentro = new Map(barra.gruppi.map((g) => [idGruppo(g.id), new Set(g.bot)]))
+  return Object.fromEntries(Object.entries(lead).filter(([k, v]) => dentro.get(k)?.has(v.toLowerCase())))
+}
+
+/**
+ * I team quando sono i gruppi di Orca, e l'ordine della barra. Un gruppo senza nessuno dei bot che si vedono non si
+ * mostra, e la chiave di un bot che non c'è più si salta. Un bot che Orca non ha ancora piazzato va dove lo mette
+ * lei: dopo i gruppi in testa. Prima i fissati. `ordine`: gli id dei bot, tutti, nell'ordine della barra.
+ */
+export function teamDiOrca(barra: BarraOrca, bot: Bot[], lead: Record<string, string> = {}): { team: Team[]; barra: Barra; ordine: string[] } {
+  const veri = new Map(bot.map((b) => [b.id.toLowerCase(), b.id]))
+  const fissati = new Set(barra.fissati.flatMap((r) => ('gruppo' in r ? [r.gruppo] : [])))
+  const perId = new Map<string, Team>()
+  const nelGruppo = new Set<string>()
+  for (const g of barra.gruppi) {
+    const suoi = g.bot.map((id) => veri.get(id)).filter((id): id is string => Boolean(id))
+    if (!suoi.length) continue
+    for (const id of suoi) nelGruppo.add(id)
+    const id = idGruppo(g.id), scelto = suoi.find((b) => b.toLowerCase() === lead[id]?.toLowerCase())
+    perId.set(g.id, { id, nome: g.nome, bot: suoi, origine: 'orca', ...(g.icona ? { icona: g.icona } : {}), ...(g.colore ? { colore: g.colore } : {}), ...(fissati.has(g.id) ? { fissato: true as const } : {}), lead: scelto ?? suoi[0], ...(scelto ? { leadScelto: true as const } : {}) })
+  }
+  type Riga = { team: string } | { bot: string }
+  const chiave = (r: Riga): string => ('team' in r ? `t:${r.team}` : `b:${r.bot}`)
+  const diOrca = (r: BarraOrca['righe'][number]): Riga | null => {
+    if ('gruppo' in r) return perId.has(r.gruppo) ? { team: (perId.get(r.gruppo) as Team).id } : null
+    const id = veri.get(r.bot)
+    return id && !nelGruppo.has(id) ? { bot: id } : null
+  }
+  const piazzati = new Set(barra.righe.flatMap((r) => ('bot' in r ? [veri.get(r.bot) ?? ''] : [])))
+  const nuovi: Riga[] = bot.filter((b) => !nelGruppo.has(b.id) && !piazzati.has(b.id)).map((b) => ({ bot: b.id }))
+  const resto: Riga[] = []
+  barra.righe.forEach((r, i) => {
+    if (i === barra.iniziali) resto.push(...nuovi)
+    const riga = diOrca(r)
+    if (riga) resto.push(riga)
+  })
+  if (barra.iniziali >= barra.righe.length) resto.push(...nuovi)
+  const inCima = barra.fissati.map(diOrca).filter((r): r is Riga => r !== null)
+  const sopra = new Set(inCima.map(chiave))
+  const visti = new Set<string>()
+  const righe = [...inCima, ...resto.filter((r) => !sopra.has(chiave(r)))].filter((r) => !visti.has(chiave(r)) && Boolean(visti.add(chiave(r))))
+  const perTeam = new Map([...perId.values()].map((t) => [t.id, t]))
+  // L'ordine dei bot: i fissati (un gruppo coi suoi bot, o un bot, anche se sta in un gruppo), poi il resto della barra.
+  const ordine: string[] = []
+  const metti = (id: string | undefined): void => {
+    if (id && !ordine.includes(id)) ordine.push(id)
+  }
+  for (const r of barra.fissati) {
+    if ('gruppo' in r) perId.get(r.gruppo)?.bot.forEach(metti)
+    else metti(veri.get(r.bot))
+  }
+  for (const r of righe) {
+    if ('team' in r) perTeam.get(r.team)?.bot.forEach(metti)
+    else metti(r.bot)
+  }
+  bot.forEach((b) => metti(b.id))
+  const team = righe.flatMap((r) => ('team' in r ? [perTeam.get(r.team) as Team] : []))
+  return { team, barra: { righe, fissati: inCima.filter((r) => visti.has(chiave(r))).length }, ordine }
+}
+
+/**
+ * La gerarchia che vale quando i team sono i gruppi di Orca, da quella salvata: gli stessi livelli coi loro nomi e le
+ * stesse regole. In ogni gruppo il lead sta nel primo livello di bot; gli altri restano nel livello in cui erano
+ * salvati, se è sotto il primo, e altrimenti nel secondo. Un bot sciolto non ha un posto: non ha un lead, risponde a
+ * chi usa il pannello, e le regole non lo riguardano.
+ * Una gerarchia salvata con un solo livello di bot («tutti riportano a me») resta com'è: nei gruppi non ci sono né
+ * lead né worker finché chi usa il pannello non aggiunge un livello.
+ * `cambio`: quando i gruppi sono cambiati l'ultima volta; un messaggio partito prima non è fuori regola (`violazioni`
+ * guarda `salvata`, che qui è la più recente delle due).
+ */
+export function gerarchiaDiOrca(g: Gerarchia, team: Team[], cambio = 0): Gerarchia {
+  const salvata = Math.max(g.salvata, cambio)
+  if (g.livelli.length < 3) {
+    // Com'è salvata, coi soli bot che stanno in un gruppo: uno sciolto non ha un posto nemmeno qui.
+    const dentro = new Set(team.flatMap((t) => t.bot))
+    return { livelli: g.livelli.map((l) => ({ nome: l.nome, membri: l.membri.filter((id) => dentro.has(id)) })), regole: g.regole, salvata }
+  }
+  const salvato = new Map<string, number>()
+  g.livelli.forEach((l, i) => l.membri.forEach((id) => salvato.set(id, i)))
+  const livelli: Livello[] = g.livelli.map((l) => ({ nome: l.nome, membri: [] }))
+  for (const t of team) {
+    for (const id of t.bot) {
+      const s = salvato.get(id) ?? 0
+      livelli[id === t.lead ? 1 : s >= 2 ? s : 2].membri.push(id)
+    }
+  }
+  return { livelli, regole: g.regole, salvata }
+}
+
+/**
+ * La gerarchia da salvare quando il pannello ne manda una coi gruppi di Orca: quella che vale lì ha solo i bot dei
+ * gruppi che si vedono adesso, e salvandola così un bot che adesso non ha un posto (il suo server è scollegato, o è
+ * uscito da ogni gruppo) perderebbe il livello che aveva. Quei bot restano nel livello salvato, se c'è ancora.
+ * `conPosto`: i bot che adesso hanno un posto, cioè quelli di cui il pannello ha potuto decidere.
+ */
+export function tenendoGliAssenti(nuova: Gerarchia, prima: Gerarchia | null | undefined, conPosto: ReadonlySet<string>): Gerarchia {
+  if (!prima) return nuova
+  const detti = new Set(nuova.livelli.flatMap((l) => l.membri))
+  const livelli = nuova.livelli.map((l) => ({ nome: l.nome, membri: [...l.membri] }))
+  prima.livelli.forEach((l, i) => {
+    if (!i || i >= livelli.length) return
+    for (const id of l.membri) if (!detti.has(id) && !conPosto.has(id)) livelli[i].membri.push(id)
+  })
+  return { ...nuova, livelli }
+}
+
+/**
+ * Team, barra, gerarchia e violazioni del quadro, da quello che c'è nello storage del plugin, e i bot nell'ordine in
+ * cui vanno mostrati. Coi gruppi di Orca i team sono quelli e l'ordine è quello della barra; senza, i team proposti
+ * e corretti a mano, e i bot com'erano. Senza bot: niente.
+ */
+export function squadreCon(bot: Bot[], messaggi: Messaggio[], x: Squadre = {}): { quadro: Pick<Quadro, 'team' | 'barra' | 'gerarchia' | 'violazioni'>; bot: Bot[] } {
+  if (!bot.length) return { quadro: {}, bot }
+  if (x.barra) {
+    const o = teamDiOrca(x.barra.barra, bot, x.lead)
+    const posto = new Map(o.ordine.map((id, i) => [id, i]))
+    const ordinati = [...bot].sort((a, b) => (posto.get(a.id) as number) - (posto.get(b.id) as number))
+    const g = x.gerarchia ? gerarchiaDiOrca(x.gerarchia, o.team, x.cambio) : null
+    return { quadro: { team: o.team, barra: { ...o.barra, ...(x.barra.vecchia ? { vecchia: true as const } : {}) }, ...(g ? { gerarchia: g, violazioni: violazioni(g, o.team, ordinati, messaggi) } : {}) }, bot: ordinati }
+  }
+  const team = componiTeam(proponiTeam(bot, messaggi, x.legami ?? []), x.manuali ?? [], bot)
+  return { quadro: { team, ...(x.gerarchia ? { gerarchia: x.gerarchia, violazioni: violazioni(x.gerarchia, team, bot, messaggi) } : {}) }, bot }
+}
+
+/** Solo la parte del quadro di `squadreCon`. */
+export const squadreDi = (bot: Bot[], messaggi: Messaggio[], x: Squadre = {}): Pick<Quadro, 'team' | 'barra' | 'gerarchia' | 'violazioni'> => squadreCon(bot, messaggi, x).quadro
 
 /** L'oggetto del messaggio con la regola di un bot: testo fisso. */
 export const OGGETTO_REGOLA = 'Regia · hierarchy rules'
@@ -2637,7 +2813,7 @@ export function regolePerBot(g: Gerarchia, team: Team[], bot: Bot[], quando: num
       `Team: ${rigaPulita(t.nome, 40)}`,
       `Your level: ${livelli[suo.livello]} (level ${suo.livello + 1} of ${livelli.length}: ${livelli.join(' › ')})`,
       sopra.proprietario ? `Report to: your owner, directly.` : `Report to: ${tramite}.`,
-      ...(sopra.proprietario || g.regole.salti ? [] : [`Do not write directly to your owner: questions, results and blockers go through ${tramite}.`]),
+      ...(sopra.proprietario || g.regole.salti ? [] : [g.regole.dirette ? `You may ask your owner a question directly when you need a decision. Results and blockers still go through ${tramite}.` : `Do not write directly to your owner: questions, results and blockers go through ${tramite}.`]),
       ...(sotto.length ? [`Reporting to you: ${elencoNomi(sotto)}. What they need from your owner comes through you.`] : []),
       ...(pari.length ? [g.regole.traPari ? `Same level in your team (${elencoNomi(pari)}): you may write to them.` : `Same level in your team (${elencoNomi(pari)}): do not write to them directly${capi.length ? `, go through ${tramite}` : ''}.`] : []),
       ...(altri.length

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.11.0 — 2026-12-27
+
+It asks for the same capabilities and settings as 0.10.1, so updating needs no new approval. It runs no new command of the Orca CLI and sends nothing new. One thing it can read is new, and it is **off until you turn it on**: see below.
+
+### Added
+
+- **The same groups as the Orca sidebar.** Orca now has groups of bots, pins and a manual order in its sidebar. With **Follow Orca's groups** on, in the **[ prefs ]** box, the teams of the panel are those groups: same name, colour, bots and order, pinned ones first. An emoji or letters icon is shown too. They are read, never changed: to create or rename a group, move a bot or pin something, use the Orca sidebar, and the panel follows within a few seconds.
+  - **One order everywhere.** The Overview (one frame per group, bots in no group outside the frames), the Office, the strip of bot pictures and the "by bot" lanes of the Queue, and the Context view at equal fullness, follow the sidebar. The single queue keeps its order of urgency.
+  - **Levels inside each group.** With a hierarchy, every group has a lead: the bot you pick in the Hierarchy view, or the first bot of the group in Orca's order. The other bots of the group report to it. The pick is saved per group, in the plugin's storage, and forgotten when that bot leaves the group. A hierarchy you saved before is kept: its levels, their names and the rules stay, and each bot is placed inside its group. Nothing is sent to any bot because of this; "Apply to bots" still needs your click, and shows which bots do not have the current rule.
+  - **A bot in no group has no lead.** It answers you directly, and a question from it is never flagged as outside the rules.
+  - **A hierarchy with a single level of bots stays as it was.** If every bot reported to you, the groups are shown without leads and workers, with no new notification and no new rule; leads appear when you add a level.
+  - **Mail from before the groups last changed is not judged** with the groups of now: it never shows in "Outside the rules".
+  - **Never an invented group.** If Orca has no groups, or the switch is off, the teams are the ones the panel proposes, as before. If the groups were read and then cannot be, the last ones read stay, marked "not updated" after two minutes.
+
+- **A rule for direct questions: "a bot may ask you directly".** In the Hierarchy view, next to the other rules. On: a bot that reports to another bot may still put a question to you; it gets no red tag in the diagram, is not listed in "Outside the rules" and raises no notification, and its "Apply to bots" message says that questions for you may go direct while results and blockers go through its lead. Messages between bots that may not write to each other are flagged as before. A new hierarchy starts with it on; a hierarchy you saved before keeps it off until you tick it, so nothing changes by itself.
+
+### What it reads, when the switch is on
+
+Two entries of the Orca app's local storage on this computer (`Local Storage/leveldb` in Orca's data folder): `orca.botSidebarFolders.v1` and `orca.botSidebarPins.v1`. The files are read as bytes, like the list of bots on paired servers since 0.9.2: the storage is never opened the way Orca opens it, never locked, never copied, never written. Nothing else in it is decoded or kept, and only entries written by the Orca window itself count. With the switch off, those files are not opened for this, and the last groups read are removed from the plugin's storage.
+
+### Limits
+
+- **Lucide icons of a group are not drawn.** The panel ships no icon set: such a group shows its colour and its name.
+- **When the sidebar is not sorted by hand** (by activity, recent, or name), the panel still shows the saved manual order: Orca reorders the bots by itself there, and that is not reproduced.
+- **A bot Orca has not placed yet** (in no group and never moved) goes after the leading groups, in the order `bot list` gives, which may differ from where the sidebar shows it until you move it once.
+- **A pinned bot that is in a group** comes first in the picture strip and in the lanes, and stays inside its group's frame in the Overview.
+- **One layout per computer.** Orca keeps these two entries once for the app, not per profile or per window: with several Orca profiles on one computer, they share the groups, in Orca and here.
+- **It is Orca's internal format.** If a later Orca keeps the groups differently, the last ones read stay, marked "not updated", and the switch can be turned off. When `orca bot list --json` gives the groups, the panel will use that instead.
+- **A few seconds late.** Chromium writes its local storage to disk some seconds after a change, and the panel reads it on its next round.
+- **What was tried live, and what was not.** On one Mac (Orca 1.4.324), on the author's own setup, where the groups are always read: a bot dragged into a group in the Orca sidebar, and out again, was followed by the panel within a couple of seconds, and the lead of the group stayed the same. **Pins were tried only with invented data**, not live. Not tried either: Windows and Linux (where the folder is looked for under `%APPDATA%` and `~/.config`), two Orca profiles on one computer, and the "Follow Orca's groups" switch inside Orca, which is covered by tests only.
+
 ## 0.10.1 — 2026-12-27
 
 It asks for the same capabilities and settings as 0.10.0, so updating needs no new approval. It runs no new command of the Orca CLI.

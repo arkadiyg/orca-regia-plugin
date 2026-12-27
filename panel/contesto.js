@@ -144,7 +144,10 @@ export function righeContesto(q, ora) {
     return { fase: '', testo: secondi === null ? dici(a.stato) : T.contesto.since(a.stato, dici(a.stato), durata(secondi)) }
   }
   const righe = chiSiConta(q, g.tutti).map((a) => ({ a, ctx: ctxDi(a), stato: statoDi(a) }))
-  const con = righe.filter((r) => r.ctx).sort((x, y) => y.ctx.tratto - x.ctx.tratto || y.ctx.numero - x.ctx.numero || x.a.nome.localeCompare(y.a.nome))
+  // Dal più pieno; a parità, coi gruppi di Orca vale l'ordine della barra (i bot del quadro lo sono già), se no il nome.
+  const posto = q.barra ? new Map(q.bot.map((b, i) => [b.nome.toLowerCase(), i])) : null
+  const inBarra = (a) => (posto && a.bot ? (posto.get(a.nome.toLowerCase()) ?? 999) : 999)
+  const con = righe.filter((r) => r.ctx).sort((x, y) => y.ctx.tratto - x.ctx.tratto || y.ctx.numero - x.ctx.numero || inBarra(x.a) - inBarra(y.a) || x.a.nome.localeCompare(y.a.nome))
   const inUfficio = new Set(g.tutti.filter((a) => a.bot).map((a) => a.nome.toLowerCase()))
   const senza = [
     ...righe.filter((r) => !r.ctx).map((r) => ({ ...r, perche: q.fonti.motore.spento ? T.contesto.why.noFile : r.a.vecchio !== undefined || !q.fonti.motore.ok ? T.contesto.why.stopped : r.a.altreChat ? T.contesto.why.noHome : fornitoreDi(r.a) === 'claude' ? T.contesto.why.notYet : T.contesto.why.unknown })),

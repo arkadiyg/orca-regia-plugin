@@ -455,11 +455,23 @@ export type Prova = {
 }
 
 /**
- * Un team di bot: quelli che lavorano insieme. `origine`: `auto` l'ha proposto la Regia da quello che legge (chat di
+ * Un team di bot: quelli che lavorano insieme. `origine`: `orca` è un gruppo della barra laterale di Orca (nome, icona,
+ * colore, bot e ordine sono i suoi, e qui non si cambiano); `auto` l'ha proposto la Regia da quello che legge (chat di
  * gruppo, messaggi, progetti, server); `manuale` l'ha corretto chi usa il pannello (nome o membri), e la proposta non
  * lo tocca più. `bot`: gli id dei suoi bot, ognuno in un team solo.
+ * Solo per un gruppo di Orca: `icona` e `colore` come in Orca; `fissato` se è fissato in cima alla barra; `lead` il
+ * bot che fa da lead (quello scelto nel pannello, se `leadScelto`; altrimenti il primo del gruppo nell'ordine di Orca).
  */
-export type Team = { id: string; nome: string; bot: string[]; origine: 'auto' | 'manuale' }
+export type Team = { id: string; nome: string; bot: string[]; origine: 'auto' | 'manuale' | 'orca'; icona?: IconaTeam; colore?: string; fissato?: true; lead?: string; leadScelto?: true }
+/** L'icona di un gruppo di Orca: un'emoji, una o due lettere, o il nome di un'icona Lucide (il pannello non la disegna). */
+export type IconaTeam = { emoji: string } | { lettere: string } | { lucide: string }
+
+/**
+ * La barra laterale di Orca, quando i team sono i suoi gruppi. `righe`: gruppi (l'id del team) e bot sciolti (in
+ * nessun gruppo) nell'ordine della barra, prima i fissati; `fissati`: quante delle prime righe sono fissate.
+ * `vecchia`: Orca non dà più i gruppi, o non si leggono: sono gli ultimi letti.
+ */
+export type Barra = { righe: ({ team: string } | { bot: string })[]; fissati: number; vecchia?: true }
 
 /** Un livello della gerarchia: il suo nome («Lead») e gli id dei bot che ci stanno. Il primo livello è chi usa il pannello, e non ha bot. */
 export type Livello = { nome: string; membri: string[] }
@@ -475,6 +487,11 @@ export type RegoleGerarchia = {
   traPari: boolean
   /** Tra team diversi: `tutti` si scrivono liberamente, `lead` solo i bot del primo livello di bot, `nessuno` mai. */
   traTeam: 'tutti' | 'lead' | 'nessuno'
+  /**
+   * Un bot può fare una domanda direttamente a chi usa il pannello (un suo item che aspetta una risposta), anche se
+   * riporta a un altro bot: allora non è fuori regola e non avvisa. I messaggi tra bot restano giudicati dalle altre regole.
+   */
+  dirette: boolean
 }
 
 /**
@@ -563,6 +580,13 @@ export type Quadro = {
    * Ogni bot è in un team solo. Manca solo in un quadro senza bot.
    */
   team?: Team[]
+  /**
+   * C'è quando i team sono i gruppi di Orca: l'ordine della barra, che vale in ogni vista. I bot del quadro (`bot`) sono
+   * già in quell'ordine. Un bot sciolto non sta in nessun team: non ha un lead e risponde a chi usa il pannello.
+   */
+  barra?: Barra
+  /** Solo dove c'è l'interruttore in [ prefs ]: se i gruppi di Orca si leggono. Senza: si leggono sempre. */
+  seguiOrca?: boolean
   /** La gerarchia definita nel costruttore. Manca: non ne è stata definita una. */
   gerarchia?: Gerarchia
   /** Quello che adesso è fuori dalle regole della gerarchia. Manca senza una gerarchia. */
@@ -632,6 +656,17 @@ declare module 'orca' {
     'regia.gerarchia.salva': { input: { gerarchia: { livelli: Livello[]; regole: RegoleGerarchia } | null }; output: { gerarchia: Gerarchia | null; team: Team[]; violazioni: Violazione[] } | { errore: string } }
     /** Salva i team corretti a mano (nome, membri) nello storage del plugin; un elenco vuoto torna alla proposta. Non manda niente. */
     'regia.team.salva': { input: { team: { id: string; nome: string; bot: string[] }[] }; output: { team: Team[]; violazioni: Violazione[] } | { errore: string } }
+    /**
+     * Il lead di un gruppo di Orca: `bot` è uno dei suoi, `null` torna al primo del gruppo nell'ordine di Orca. Si salva
+     * nello storage del plugin per id del gruppo, e si dimentica se quel bot esce dal gruppo. Non scrive in Orca e non manda niente.
+     */
+    'regia.gruppo.lead': { input: { team: string; bot: string | null }; output: { team: Team[]; gerarchia: Gerarchia | null; violazioni: Violazione[] } | { errore: string } }
+    /**
+     * L'interruttore «Follow Orca's groups» di [ prefs ] (solo dove c'è). Senza `segui`: com'è adesso. Con `segui`: lo
+     * salva nello storage del plugin. Acceso, la Regia legge dal `localStorage` dell'app di Orca i gruppi, i pin e
+     * l'ordine dei bot; spento, non apre quei file per questo.
+     */
+    'regia.gruppi': { input: { segui?: boolean }; output: { seguiOrca: boolean } | { errore: string } }
     /**
      * «Apply to bots». Senza `conferma`: l'anteprima delle regole, una per bot, e niente parte. Con `conferma` (l'impronta
      * dell'anteprima vista): manda a ogni bot la sua regola, una volta sola. Solo da un clic nel pannello.

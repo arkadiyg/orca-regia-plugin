@@ -757,8 +757,37 @@ export function riportaA(q, id, posti = postiDi(q)) {
   }
   return { proprietario: true, bot: [] }
 }
-/** Il diagramma diventa un albero, con un riquadro per team, quando i team sono più d'uno o c'è una gerarchia. */
-export const conAlbero = (q) => teamDelQuadro(q).length > 1 || Boolean(q.gerarchia)
+/**
+ * La barra di Orca, quando i team sono i suoi gruppi: le righe (gruppi e bot sciolti) nel suo ordine. Null: non lo sono.
+ * Vale anche quando nessun gruppo ha un bot che si vede (un gruppo appena creato, un server scollegato): allora ci sono
+ * solo bot sciolti, e si disegnano lo stesso.
+ */
+export const barraDelQuadro = (q) => (q.barra && Array.isArray(q.barra.righe) ? q.barra : null)
+/**
+ * Le righe da mostrare coi gruppi di Orca, nell'ordine della barra: un gruppo (`team`), oppure i bot sciolti che nella
+ * barra stanno di fila (`bot`), che non fanno un gruppo: nessun riquadro e nessun nome inventato.
+ */
+export function righeDiBarra(q) {
+  const barra = barraDelQuadro(q)
+  if (!barra) return null
+  const team = new Map(teamDelQuadro(q).map((t) => [t.id, t])), bot = new Map(q.bot.map((b) => [b.id, b]))
+  const righe = []
+  for (const r of barra.righe) {
+    if (r.team && team.has(r.team)) righe.push({ team: team.get(r.team) })
+    else if (r.bot && bot.has(r.bot)) {
+      const prima = righe.at(-1)
+      if (prima && prima.bot) prima.bot.push(bot.get(r.bot))
+      else righe.push({ bot: [bot.get(r.bot)] })
+    }
+  }
+  return righe
+}
+/** L'icona di un gruppo di Orca, quando si può scrivere: un'emoji o delle lettere. Un'icona Lucide non si disegna. */
+export const iconaTeam = (t) => (t && t.icona ? t.icona.emoji || t.icona.lettere || '' : '')
+/** Il segno di un gruppo di Orca: un quadretto del suo colore (in SVG: niente stili scritti nella pagina) e la sua icona. */
+export const segnoTeam = (t) => `${t.colore && /^#[0-9a-f]{6}$/i.test(t.colore) ? `<svg class="segno-colore" viewBox="0 0 8 8" aria-hidden="true"><path d="M0 0h8v8H0z" fill="${e(t.colore)}"/></svg>` : ''}${iconaTeam(t) ? `<span class="segno-icona" aria-hidden="true">${e(iconaTeam(t))}</span>` : ''}`
+/** Il diagramma diventa un albero, con un riquadro per team, quando i team sono più d'uno, c'è una gerarchia, o sono i gruppi di Orca. */
+export const conAlbero = (q) => teamDelQuadro(q).length > 1 || Boolean(q.gerarchia) || Boolean(barraDelQuadro(q))
 
 // ---------- il diagramma dei flussi ----------
 const RECENTE_MS = 15 * 60_000
@@ -831,7 +860,7 @@ function alberoDi(q, { diBot, tra, recente, lead }) {
     const posta = capi.flatMap((n) => tra(b.nome, n))
     return { sopra: capi, msg: posta.length, vivo: recente(posta) }
   }
-  const team = teamDelQuadro(q).map((t) => {
+  const diTeam = (t) => {
     const suoi = t.bot.map((id) => perId.get(id)).filter(Boolean)
     const righe = []
     if (livelli) {
@@ -848,15 +877,21 @@ function alberoDi(q, { diBot, tra, recente, lead }) {
       const altri = suoi.filter((b) => b !== capo)
       if (altri.length) righe.push({ livello: '', nodi: altri.map((b) => ({ ...diBot(b), id: b.id, ...(capo ? conCapi(b, [capo.nome]) : { sopra: [t.nome], msg: 0, vivo: false }) })) })
     }
-    return { id: t.id, nome: t.nome, quanti: suoi.length, righe }
-  })
+    return { id: t.id, nome: t.nome, quanti: suoi.length, righe, ...(t.origine === 'orca' ? { colore: /^#[0-9a-f]{6}$/i.test(t.colore || '') ? t.colore : '', icona: iconaTeam(t), fissato: Boolean(t.fissato) } : {}) }
+  }
+  // Coi gruppi di Orca i riquadri seguono la barra, e i bot sciolti di fila stanno insieme senza riquadro: non hanno
+  // un lead e riportano a chi usa il pannello.
+  const barra = righeDiBarra(q)
+  const team = barra
+    ? barra.map((r, i) => (r.team ? diTeam(r.team) : { id: `sciolti-${i}`, nome: '', sciolti: true, quanti: r.bot.length, righe: [{ livello: '', nodi: r.bot.map((b) => ({ ...diBot(b), id: b.id, livello: '', sopra: [], msg: 0, vivo: false })) }] }))
+    : teamDelQuadro(q).map(diTeam)
   const coppie = new Map()
   for (const v of q.violazioni || []) {
     const k = `${v.daId}\n${v.aId}`, c = coppie.get(k) || { da: v.daId, a: v.aId, tipo: v.tipo, nomi: [v.da, v.a], n: 0, cosa: v.cosa, via: v.via }
     c.n++
     coppie.set(k, c)
   }
-  return { team, fuori: [...coppie.values()], livelloTu: livelli ? livelli[0].nome : '', conGerarchia: Boolean(livelli) }
+  return { team, fuori: [...coppie.values()], livelloTu: livelli ? livelli[0].nome : '', conGerarchia: Boolean(livelli), orca: Boolean(barra), vecchia: Boolean(barra && q.barra.vecchia), gruppi: team.filter((t) => !t.sciolti).length }
 }
 
 /**
@@ -1312,14 +1347,21 @@ function albero(f, largo, vista = {}) {
   const dove = new Map()
   for (const b of bande) {
     const su = cima[b.r], cx = b.x0 + lb / 2
-    sfondo.push(`<g class="banda"><rect x="${b.x0}" y="${su}" width="${lb}" height="${b.alta}"/><text class="banda-nome" x="${b.x0 + 8}" y="${su + 15}">${e(tronca(b.t.nome, Math.floor((lb - 70) / 6.6)))}</text><text class="banda-n" x="${b.x0 + lb - 8}" y="${su + 15}" text-anchor="end">${e(plurale(b.t.quanti, ...G.nBot))}</text></g>`)
+    // Un gruppo di Orca porta in cima una riga del suo colore, davanti al nome la sua icona, e «pinned» se è fissato.
+    // I bot sciolti non hanno un riquadro: solo una scritta tenue.
+    if (b.t.sciolti) sfondo.push(`<g class="banda sciolti"><text class="banda-n" x="${b.x0 + 8}" y="${su + 15}">${e(G.treeLoose)}</text><text class="banda-n" x="${b.x0 + lb - 8}" y="${su + 15}" text-anchor="end">${e(plurale(b.t.quanti, ...G.nBot))}</text></g>`)
+    else {
+      const dopo = `${b.t.fissato ? `${G.tagPinned} · ` : ''}${plurale(b.t.quanti, ...G.nBot)}`
+      const nome = `${b.t.icona ? `${b.t.icona} ` : ''}${b.t.nome}`
+      sfondo.push(`<g class="banda${b.t.fissato ? ' fissata' : ''}"><rect x="${b.x0}" y="${su}" width="${lb}" height="${b.alta}"/>${b.t.colore ? `<path class="banda-colore" d="M${b.x0} ${su + 1.5}h${lb}" stroke="${e(b.t.colore)}"/>` : ''}<text class="banda-nome" x="${b.x0 + 8}" y="${su + 15}">${e(tronca(nome, Math.floor((lb - 30 - larga(dopo) * 5.8) / 6.6)))}</text><text class="banda-n" x="${b.x0 + lb - 8}" y="${su + 15}" text-anchor="end">${e(dopo)}</text></g>`)
+    }
     // Da chi usa il pannello a ogni team: i team della prima riga dall'alto, gli altri girando lungo il margine.
     // Chi riporta a lui (con una gerarchia la riga in cima, senza tutto il team) accende il filo: se qualcuno lo
     // aspetta è ambra e sale dal team; se no, quando qualcuno lavora, è blu e scende.
     const via = b.r === 0 ? [[xt, yTuGiu], [xt, SBARRA], [cx, SBARRA], [cx, su - 2]] : [[xt, yTuGiu], [xt, SBARRA], [3, SBARRA], [3, su - 9], [cx, su - 9], [cx, su - 2]]
     const diretti = b.linee.flatMap((l) => l.nodi).filter((nd) => !nd.finto && (!a.conGerarchia || (nd.sopra && !nd.sopra.length)))
     const attese = diretti.filter((nd) => nd.stato[0] === 'aspetta').length
-    const dice = info(G.treeTeam(b.t.nome, plurale(b.t.quanti, ...G.nBot)), a.conGerarchia ? G.treeReportsToYou : '', attese ? G.treeWaiting(plurale(attese, ...G.nBot)) : '')
+    const dice = info(b.t.sciolti ? G.treeLooseN(plurale(b.t.quanti, ...G.nBot)) : a.orca ? G.treeGroup(b.t.nome, plurale(b.t.quanti, ...G.nBot)) : G.treeTeam(b.t.nome, plurale(b.t.quanti, ...G.nBot)), a.conGerarchia || b.t.sciolti ? G.treeReportsToYou : '', attese ? G.treeWaiting(plurale(attese, ...G.nBot)) : '')
     if (attese) filo([[cx, su], [cx, via.at(-2)[1]], ...via.slice(1, -2).reverse(), [xt, yTuGiu + 2]], 'aspetta', dice, attese)
     else filo(via, diretti.some((nd) => nd.stato[0] === 'lavoro') ? 'vivo' : 'fermo', dice)
     // Il canale: il margine destro del riquadro (a sinistra ci sono i nomi dei livelli). Ci scende il filo verso un bot
@@ -1341,8 +1383,8 @@ function albero(f, largo, vista = {}) {
         }
         const breve = l.w < 96 ? nd.stato[1].replace(T.stato.workersBusy, l.w < 80 ? T.stato.working : T.stato.workersBusy).replace(T.stato.waitingOnYou, T.stato.forYou) : nd.stato[1]
         const chat = nd.finto ? '' : azApri(nd.chat, 'bot:' + nd.nome)
-        const riporta = nd.finto ? '' : nd.sopra === null ? G.treeNoLevel : !a.conGerarchia ? '' : nd.sopra.length ? G.treeReportsTo(nd.sopra.join(', ')) : G.treeReportsToYou
-        nodi.push({ bot: nd.id || '', x: nd.x, y, w: l.w, h: A.bot, k: nd.stato[0], ico: nd.ico, foto: nd.foto, sua: nd.sua, emoji: nd.emoji, ctx: nd.ctx || null, server: nd.server || '', id, nome: nd.nome, righe: [breve], classe: nd.finto ? 'snodo-team' : l.riga.senza ? 'previsto' : '', azione: chat, figli: figliDi(nd), ora: f.ora, dice: [nd.finto ? G.treeTeam(nd.nome, nd.stato[1]) : T.hover.botKind(nd.nome, false), nd.finto ? '' : nd.livello ? G.treeLevel(nd.livello, b.t.nome) : b.t.nome, riporta, nd.finto ? '' : dueStati(nd.stato), nd.server ? T.server.livesOn(nd.server) : '', nd.finto ? '' : T.hover.botChat(nd.nome, nd.chat)] })
+        const riporta = nd.finto ? '' : b.t.sciolti ? G.treeReportsToYou : nd.sopra === null ? G.treeNoLevel : !a.conGerarchia ? '' : nd.sopra.length ? G.treeReportsTo(nd.sopra.join(', ')) : G.treeReportsToYou
+        nodi.push({ bot: nd.id || '', x: nd.x, y, w: l.w, h: A.bot, k: nd.stato[0], ico: nd.ico, foto: nd.foto, sua: nd.sua, emoji: nd.emoji, ctx: nd.ctx || null, server: nd.server || '', id, nome: nd.nome, righe: [breve], classe: nd.finto ? 'snodo-team' : l.riga.senza ? 'previsto' : '', azione: chat, figli: figliDi(nd), ora: f.ora, dice: [nd.finto ? G.treeTeam(nd.nome, nd.stato[1]) : T.hover.botKind(nd.nome, false), nd.finto ? '' : b.t.sciolti ? G.treeLoose : nd.livello ? G.treeLevel(nd.livello, b.t.nome) : b.t.nome, riporta, nd.finto ? '' : dueStati(nd.stato), nd.server ? T.server.livesOn(nd.server) : '', nd.finto ? '' : T.hover.botChat(nd.nome, nd.chat)] })
       }
     }
   }
@@ -1385,9 +1427,9 @@ function albero(f, largo, vista = {}) {
     if (carta) Object.assign(carta, { fuori: bot, dice: [...carta.dice.slice(0, -1), G.skipTitle(c.nome, c.n), carta.dice.at(-1)] })
   }
   const quanteFuori = a.fuori.reduce((n, v) => n + v.n, 0)
-  nodi.unshift({ x: xt, y: Y_TU, w: wt, h: A.tu, forma: 'riga', ico: '·tu', ...(TU() ? { umano: largo ? 256 : 128, nome: TU().nome, righe: TU().righe } : { nome: T.diagramma.you, righe: a.livelloTu ? [a.livelloTu] : [] }), classe: 'tu', dice: [TU() ? TU().dice : T.diagramma.you, a.livelloTu, plurale(a.team.length, ...G.nTeam), quanteFuori ? G.treeOutside(quanteFuori) : ''] })
+  nodi.unshift({ x: xt, y: Y_TU, w: wt, h: A.tu, forma: 'riga', ico: '·tu', ...(TU() ? { umano: largo ? 256 : 128, nome: TU().nome, righe: TU().righe } : { nome: T.diagramma.you, righe: a.livelloTu ? [a.livelloTu] : [] }), classe: 'tu', dice: [TU() ? TU().dice : T.diagramma.you, a.livelloTu, a.orca ? plurale(a.gruppi, ...G.nGroup) : plurale(a.team.length, ...G.nTeam), a.vecchia ? G.orcaStaleLong : '', quanteFuori ? G.treeOutside(quanteFuori) : ''] })
   const H = giu - 10
-  const etichetta = G.treeAria(plurale(a.team.length, ...G.nTeam), plurale(a.team.reduce((n, t) => n + t.quanti, 0), ...G.nBot))
+  const etichetta = G.treeAria(a.orca ? plurale(a.gruppi, ...G.nGroup) : plurale(a.team.length, ...G.nTeam), plurale(a.team.reduce((n, t) => n + t.quanti, 0), ...G.nBot))
   // I nodini di chi lavora pulsano nello strato sotto il disegno, come nel diagramma a un centro solo.
   const vivi = nodi.map((d) => (d.figli ? figliSvg(d.figli, d.x - d.w / 2, d.y + d.h / 2, d.y - d.h / 2, { nome: d.nome, ora: f.ora }).vivi : '')).join('')
   const taglio = largo ? 'largo' : 'stretto'
@@ -1402,7 +1444,7 @@ export function diagramma(q, ora, vista = {}) {
     const G = T.gerarchia, fuori = f.albero.fuori.reduce((n, v) => n + v.n, 0)
     return `<figure class="diagramma con-albero">${albero(f, false, vista)}${albero(f, true, vista)}</figure>
     <div class="legenda fili">
-      <span class="c-filo"><i class="filo"></i>${f.albero.conGerarchia ? G.treeLegendReports : G.treeLegendTeam}</span>
+      <span class="c-filo"><i class="filo"></i>${f.albero.conGerarchia ? G.treeLegendReports : f.albero.orca ? G.treeLegendGroup : G.treeLegendTeam}</span>${f.albero.vecchia ? `<span class="c-aspetta vivo">${G.orcaStale}</span>` : ''}
       <span class="c-aspetta"><i class="filo spesso"></i>${T.diagramma.legend.waiting}</span>
       <span class="c-lavoro"><i class="filo spesso"></i>${T.diagramma.legend.active}</span>
       <span class="c-errore"><i class="cartellino-l" aria-hidden="true">↗</i>${G.treeLegendOutside}${fuori ? ` <b class="num">${fuori}</b>` : ''}</span>
@@ -1410,7 +1452,7 @@ export function diagramma(q, ora, vista = {}) {
       <button type="button" class="collega" data-vista="gerarchia">${T.schede.hierarchy} ›</button>
       <span class="muto">${plurale(f.messaggiOggi, ...T.n.messageToday)}</span>
     </div>
-    ${comeSiLegge(G.treeHelp)}`
+    ${comeSiLegge(f.albero.orca ? G.treeHelpOrca : G.treeHelp)}`
   }
   return `<figure class="diagramma">${disegno(f, false, vista)}${disegno(f, true, vista)}</figure>
     <div class="legenda fili">
@@ -1950,7 +1992,9 @@ export function fila(q, ora, vista = {}) {
   // (tranne quello scelto, che resta per poterlo togliere).
   const perBot = new Map()
   for (const r of dellaScheda) if (r.f.botId) perBot.set(r.f.botId, (perBot.get(r.f.botId) || 0) + 1)
-  const inStriscia = q.bot.filter((b) => perBot.has(b.id) || b.id === scelto).sort((x, y) => (perBot.get(y.id) || 0) - (perBot.get(x.id) || 0) || nomeBreve(x).localeCompare(nomeBreve(y), 'en', { sensitivity: 'base' }))
+  // Coi gruppi di Orca le foto stanno nell'ordine della barra (i bot del quadro lo sono già); senza, chi ha più righe prima.
+  const presenti = q.bot.filter((b) => perBot.has(b.id) || b.id === scelto)
+  const inStriscia = barraDelQuadro(q) ? presenti : presenti.sort((x, y) => (perBot.get(y.id) || 0) - (perBot.get(x.id) || 0) || nomeBreve(x).localeCompare(nomeBreve(y), 'en', { sensitivity: 'base' }))
   const unBot = (id, foto, nome, n, dice) => `<button type="button" class="fb${n ? '' : ' zero'}" data-fila-bot="${e(id)}" data-k="fila-bot:${e(id || 'tutti')}" aria-pressed="${id === scelto}" aria-label="${e(dice)}" title="${e(dice)}">${foto}<span class="fb-n">${e(nome)}</span><em class="num${scheda === 'tu' && n ? ' amb' : ''}" aria-hidden="true">${n}</em></button>`
   const striscia = `<div class="fila-bot" role="group" aria-label="${T.fila.botsLabel}">${unBot('', `<span class="fpfp"><span class="pfp segno-t tutti" aria-hidden="true"><b>∗</b></span></span>`, T.fila.allBots, dellaScheda.length, T.fila.botCount(T.fila.allBots, dellaScheda.length))}${inStriscia.map((b) => unBot(b.id, fotoFila(b), nomeBreve(b), perBot.get(b.id) || 0, `${T.fila.botCount(b.nome, perBot.get(b.id) || 0)}${nomeServer(b) ? ` · ${T.server.livesOn(nomeServer(b))}` : ''}`)).join('')}</div>`
 
@@ -2117,6 +2161,17 @@ export function tabelle(q, ora, vista = {}) {
   const ordinati = [...q.bot].sort((x, y) => (!q.coda.diTutti && y.nome === q.coda.bot) - (!q.coda.diTutti && x.nome === q.coda.bot))
   // Con più di un team le schede stanno raggruppate per team, ognuno col suo titolo; i bot in arrivo in fondo.
   const team = teamDelQuadro(q)
+  // Coi gruppi di Orca le schede seguono la barra: un gruppo col suo titolo (colore, icona, «pinned»), poi i bot sciolti
+  // dove li mette la barra, senza titolo. I bot sono già in quell'ordine: chi tiene la coda non passa davanti.
+  const barra = righeDiBarra(q)
+  if (barra) {
+    const posto = new Map(q.bot.map((b, i) => [b.id, i]))
+    const scheda = (b) => tabellaBot(b, ora, posto.get(b.id), q, vista)
+    const G = T.gerarchia
+    return `<h2>${T.bot.title} <small>${T.bot.nActive(q.bot.length)}${q.botInArrivo.length ? T.bot.nComing(q.botInArrivo.length) : ''} · ${plurale(team.length, ...G.nGroup)}${q.barra.vecchia ? ` · <span class="c-aspetta vivo" title="${e(G.orcaStaleLong)}">${G.orcaStale}</span>` : ''}</small></h2>
+    ${barra.map((r) => (r.team ? `<section class="gruppo-team di-orca" data-team="${e(r.team.id)}"><h3 class="titolo-team">${segnoTeam(r.team)}${e(r.team.nome)} <small>${r.team.fissato ? `${G.tagPinned} · ` : ''}${plurale(r.team.bot.length, ...G.nBot)}</small></h3><div class="bots">${r.team.bot.map((id) => q.bot.find((b) => b.id === id)).filter(Boolean).map(scheda).join('')}</div></section>` : `<div class="bots sciolti">${r.bot.map(scheda).join('')}</div>`)).join('')}
+    ${q.botInArrivo.length ? `<div class="bots">${q.botInArrivo.map((nome, i) => previstoHtml(nome, q.bot.length + i)).join('')}</div>` : ''}`
+  }
   if (team.length > 1) {
     const posto = new Map(ordinati.map((b, i) => [b.id, i]))
     const gruppi = team.map((t) => ({ t, suoi: ordinati.filter((b) => t.bot.includes(b.id)) })).filter((g) => g.suoi.length)
@@ -2205,7 +2260,7 @@ export function stanzePerTeam(q) {
     const nomi = (x) => new Set(x.agenti.map((a) => a.nome.toLowerCase()))
     const sue = dentro.map((x) => p.schede.filter((s) => nomi(x).has(String(s).toLowerCase())))
     const resto = p.schede.filter((s) => !sue.some((l) => l.includes(s)))
-    return [...dentro.map((x, i) => ({ ...p, nome: `${p.nome} · ${x.t.nome}`, daStanza: p.nome, schede: sue[i], agenti: x.agenti })), ...(altri.length || resto.length ? [{ ...p, schede: resto, agenti: altri }] : [])]
+    return [...dentro.map((x, i) => ({ ...p, nome: `${p.nome} · ${x.t.nome}`, daStanza: p.nome, postoTeam: team.indexOf(x.t), schede: sue[i], agenti: x.agenti })), ...(altri.length || resto.length ? [{ ...p, schede: resto, agenti: altri }] : [])]
   })
 }
 const PESO = { 'aspetta te': 0, errore: 1, 'al lavoro': 2, finito: 3, fermo: 4 }
@@ -2266,7 +2321,8 @@ export function ufficio(q, ora, vista = {}) {
     ${vuoteHtml}
     ${comeSiLegge(`${nota} ${T.ufficio.clickDesk}`)}`
   }
-  const stanze = piene.map((p) => ({ nome: p.nome, daStanza: p.daStanza || p.nome, schede: p.schede.length, agenti: p.agenti.map((a) => ({ ...a, chiave: chiaveAgente(a, p.daStanza || p.nome) })) })).sort((x, y) => postoStanza(x.nome) - postoStanza(y.nome) || x.nome.localeCompare(y.nome))
+  // Coi gruppi di Orca le stanze di una stanza divisa per gruppo («Bots · <gruppo>») stanno nell'ordine della barra.
+  const stanze = piene.map((p) => ({ nome: p.nome, daStanza: p.daStanza || p.nome, postoTeam: p.postoTeam ?? 99, schede: p.schede.length, agenti: p.agenti.map((a) => ({ ...a, chiave: chiaveAgente(a, p.daStanza || p.nome) })) })).sort((x, y) => postoStanza(x.nome) - postoStanza(y.nome) || (q.barra ? x.daStanza.localeCompare(y.daStanza) || x.postoTeam - y.postoTeam : 0) || x.nome.localeCompare(y.nome))
   // Chi è appena uscito resta un attimo nella sua stanza, per andarsene con la sua animazione.
   for (const u of vista.partiti || []) {
     const stanza = stanze.find((x) => x.daStanza === u.progetto)

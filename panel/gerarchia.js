@@ -5,15 +5,18 @@
 // Qui c'è solo HTML e conti: dal quadro (e da quello che si sta facendo nel pannello) alla pagina, e da una modifica
 // al valore da salvare. A salvare e a mandare ci pensa il worker, su richiesta di regia.js; niente parte da qui.
 import { T } from './testi.js'
-import { chiaveIcona, comeSiLegge, e, nomeBreve, oraDi, plurale, postiDi, ritratto, suaDi } from './viste.js'
+import { chiaveIcona, comeSiLegge, e, nomeBreve, oraDi, plurale, postiDi, ritratto, segnoTeam, suaDi } from './viste.js'
 
 const G = T.gerarchia
 export const MASSIMO_LIVELLI = 8
 export const NUOVO_TEAM = '·nuovo'
 export const SENZA_LIVELLO = -1
-const REGOLE = { salti: false, traPari: true, traTeam: 'lead' }
+// Una gerarchia nuova parte con le domande dirette a chi usa il pannello permesse.
+const REGOLE = { salti: false, traPari: true, traTeam: 'lead', dirette: true }
 
 const teamDi = (q) => (Array.isArray(q.team) ? q.team : [])
+/** I team sono i gruppi della barra di Orca: qui non si creano, non si rinominano e non ci si spostano bot. */
+const diOrca = (q) => Boolean(q.barra && Array.isArray(q.barra.righe))
 const botPerId = (q) => new Map(q.bot.map((b) => [b.id, b]))
 const nn = (i) => String(i + 1).padStart(2, '0')
 
@@ -62,6 +65,8 @@ function leadDi(q, t) {
 
 /** Il preset «3 levels»: chi usa il pannello, un lead per team, e tutti gli altri bot del team sotto di lui. */
 export function presetTreLivelli(q) {
+  // Coi gruppi di Orca il lead di ogni gruppo è quello scelto, o il primo nell'ordine di Orca: i livelli partono vuoti.
+  if (diOrca(q)) return { livelli: [{ nome: G.levelOwner, membri: [] }, { nome: G.levelLead, membri: [] }, { nome: G.levelWorker, membri: [] }], regole: { ...REGOLE, ...(q.gerarchia?.regole ?? {}) } }
   const lead = teamDi(q).map((t) => leadDi(q, t)).filter(Boolean)
   const tutti = teamDi(q).flatMap((t) => t.bot)
   return { livelli: [{ nome: G.levelOwner, membri: [] }, { nome: G.levelLead, membri: lead }, { nome: G.levelWorker, membri: tutti.filter((id) => !lead.includes(id)) }], regole: { ...REGOLE } }
@@ -70,6 +75,8 @@ export function presetTreLivelli(q) {
 /** Un bot messo in un livello (da 1 in giù; `SENZA_LIVELLO` lo toglie dalla gerarchia). */
 export function botNelLivello(q, bot, livello) {
   const g = bozza(q)
+  // Coi gruppi di Orca il primo livello di bot è dei lead (si scelgono nel gruppo), e nessun bot di un gruppo resta senza livello.
+  if (diOrca(q) && (!conLead(q) || livello === SENZA_LIVELLO || livello === 1 || teamDi(q).some((t) => t.lead === bot) || !postiDi(q).has(bot))) return null
   if (!g || !q.bot.some((b) => b.id === bot) || !(livello === SENZA_LIVELLO || (Number.isInteger(livello) && livello >= 1 && livello < g.livelli.length))) return null
   for (const l of g.livelli) l.membri = l.membri.filter((id) => id !== bot)
   if (livello !== SENZA_LIVELLO) g.livelli[livello].membri.push(bot)
@@ -79,6 +86,8 @@ export function botNelLivello(q, bot, livello) {
 /** Un livello spostato al posto di un altro. Il primo (chi usa il pannello) resta dov'è. */
 export function livelloSpostato(q, da, a) {
   const g = bozza(q)
+  // Coi gruppi di Orca il primo livello di bot resta il primo: è quello dei lead.
+  if (diOrca(q) && (da === 1 || a === 1)) return null
   if (!g || ![da, a].every((i) => Number.isInteger(i) && i >= 1 && i < g.livelli.length) || da === a) return null
   const [tolto] = g.livelli.splice(da, 1)
   g.livelli.splice(a, 0, tolto)
@@ -105,6 +114,8 @@ export function livelloAggiunto(q) {
 /** Un livello tolto: i suoi bot restano senza livello. Ne restano sempre almeno due. */
 export function livelloTolto(q, i) {
   const g = bozza(q)
+  // Coi gruppi di Orca ne restano almeno tre: chi usa il pannello, i lead, e chi riporta a loro.
+  if (diOrca(q) && (i === 1 || (g && g.livelli.length <= 3))) return null
   if (!g || i < 1 || i >= g.livelli.length || g.livelli.length <= 2) return null
   g.livelli.splice(i, 1)
   return g
@@ -113,7 +124,7 @@ export function livelloTolto(q, i) {
 export function regolaCambiata(q, nome, valore) {
   const g = bozza(q)
   if (!g) return null
-  if (nome === 'salti' || nome === 'traPari') g.regole[nome] = Boolean(valore)
+  if (nome === 'salti' || nome === 'traPari' || nome === 'dirette') g.regole[nome] = Boolean(valore)
   else if (nome === 'traTeam' && ['tutti', 'lead', 'nessuno'].includes(valore)) g.regole.traTeam = valore
   else return null
   return g
@@ -124,8 +135,49 @@ export function regolaCambiata(q, nome, valore) {
 const faccia = (b) => ritratto({ nome: b.nome, ico: chiaveIcona(b), bot: true, foto: b.foto, sua: suaDi(b), emoji: b.emoji ?? null })
 const menu = (attributi, voci, scelto, etichetta) => `<label class="scegli"><span class="suono">${e(etichetta)}</span><select ${attributi}>${voci.map(([v, t]) => `<option value="${e(v)}"${String(v) === String(scelto) ? ' selected' : ''}>${e(t)}</option>`).join('')}</select></label>`
 
+/** Coi gruppi di Orca c'è un lead per gruppo quando sotto il primo livello di bot ce n'è un altro: con un solo livello di bot tutti riportano a chi usa il pannello. */
+const conLead = (q) => Boolean(q.gerarchia && q.gerarchia.livelli.length >= 3)
+
+/** I team quando sono i gruppi di Orca: nell'ordine della barra, col colore e l'icona di Orca, e il lead di ogni gruppo. */
+function sezioneGruppi(q) {
+  const per = botPerId(q), perTeam = new Map(teamDi(q).map((t) => [t.id, t])), posti = postiDi(q)
+  const livello = (id) => (posti.has(id) ? `<small class="muto">${e(q.gerarchia.livelli[posti.get(id).livello].nome)}</small>` : '')
+  const riga = (b) => `<li>${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${livello(b.id)}</li>`
+  let n = 0
+  const carta = (t) => {
+    const suoi = t.bot.map((id) => per.get(id)).filter(Boolean)
+    const voci = [['', G.leadDefault(nomeBreve(suoi[0]))], ...suoi.map((b) => [b.id, nomeBreve(b)])]
+    return `<section class="squadra box c-quieto di-orca" data-team="${e(t.id)}">
+      <span class="tag">${nn(n++)} ${G.tagOrca}${t.fissato ? ` · ${G.tagPinned}` : ''}</span>
+      <p class="sq-titolo">${segnoTeam(t)}<b class="taglia">${e(t.nome)}</b></p>
+      <ul class="sq-bot">${suoi.map(riga).join('')}</ul>
+      ${conLead(q) ? `<div class="sq-lead"><span>${e(q.gerarchia.livelli[1].nome)}</span>${menu(`data-ger-campo="gruppo-lead" data-id="${e(t.id)}" data-k="gruppo-lead:${e(t.id)}"`, voci, t.leadScelto ? t.lead : '', G.leadOf(t.nome))}</div>` : ''}
+    </section>`
+  }
+  // Gli sciolti di fila stanno in una carta sola, dove li mette la barra.
+  const carte = []
+  let sciolti = []
+  const chiudi = () => {
+    if (sciolti.length) carte.push(`<section class="squadra box c-quieto sciolti"><span class="tag">${G.looseTitle}</span><ul class="sq-bot">${sciolti.map(riga).join('')}</ul></section>`)
+    sciolti = []
+  }
+  for (const r of q.barra.righe) {
+    if (r.team && perTeam.has(r.team)) {
+      chiudi()
+      carte.push(carta(perTeam.get(r.team)))
+    } else if (r.bot && per.has(r.bot)) sciolti.push(per.get(r.bot))
+  }
+  const quanti = q.barra.righe.filter((r) => r.bot).length
+  chiudi()
+  return `<p class="ger-dice">${G.orcaEdit}</p>
+    ${q.barra.vecchia ? `<p class="ger-errore c-aspetta vivo">${G.orcaStaleLong}</p>` : ''}
+    <div class="squadre">${carte.join('')}</div>
+    ${quanti ? `<p class="ger-dice muto">${G.looseNote}</p>` : ''}`
+}
+
 function sezioneTeam(q) {
   const team = teamDi(q), per = botPerId(q)
+  if (diOrca(q)) return sezioneGruppi(q)
   if (!team.length) return `<p class="niente">${G.noBots}</p>`
   const voci = [...team.map((t) => [t.id, t.nome]), [NUOVO_TEAM, G.newTeam]]
   const carta = (t, i) => `<section class="squadra box c-quieto" data-team="${e(t.id)}">
@@ -154,25 +206,36 @@ function catene(q) {
 }
 
 function sezioneLivelli(q) {
-  const g = q.gerarchia
+  const g = q.gerarchia, orca = diOrca(q)
   if (!g) {
-    return `<div class="niente ger-vuota"><p>${G.none}</p>
-      <p><button type="button" class="tasto" data-ger="preset" data-k="ger-preset"${teamDi(q).length ? '' : ' disabled'}>${G.preset}</button></p></div>`
+    return `<div class="niente ger-vuota"><p>${orca ? G.noneOrca : G.none}</p>
+      <p><button type="button" class="tasto" data-ger="preset" data-k="ger-preset"${teamDi(q).length || (orca && q.bot.length) ? '' : ' disabled'}>${orca ? G.presetOrca : G.preset}</button></p></div>`
   }
   const team = teamDi(q), per = botPerId(q), posti = postiDi(q)
-  const voci = [...g.livelli.map((l, i) => [i, l.nome]).slice(1), [SENZA_LIVELLO, G.noLevel]]
-  const pedina = (b, livello) => `<li class="pedina" draggable="true" data-ger-bot="${e(b.id)}">${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${menu(`data-ger-campo="livello-di" data-id="${e(b.id)}" data-k="livello-di:${e(b.id)}"`, voci, livello, G.levelOf(b.nome))}</li>`
+  const voci = orca ? g.livelli.map((l, i) => [i, l.nome]).slice(2) : [...g.livelli.map((l, i) => [i, l.nome]).slice(1), [SENZA_LIVELLO, G.noLevel]]
+  // Coi gruppi di Orca un bot non si trascina: il lead si sceglie nel suo gruppo, e gli altri scelgono solo tra i livelli
+  // sotto (il menu c'è quando sono più d'uno). Un bot sciolto non ha un livello.
+  const lead = new Set(orca && conLead(q) ? team.map((t) => t.lead) : [])
+  const pedina = (b, livello) =>
+    orca
+      ? `<li class="pedina">${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${lead.has(b.id) ? `<small class="muto" title="${G.leadFixed}">${G.leadMark}</small>` : livello !== SENZA_LIVELLO && voci.length > 1 ? menu(`data-ger-campo="livello-di" data-id="${e(b.id)}" data-k="livello-di:${e(b.id)}"`, voci, livello, G.levelOf(b.nome)) : ''}</li>`
+      : `<li class="pedina" draggable="true" data-ger-bot="${e(b.id)}">${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${menu(`data-ger-campo="livello-di" data-id="${e(b.id)}" data-k="livello-di:${e(b.id)}"`, voci, livello, G.levelOf(b.nome))}</li>`
   // Dentro un livello i bot stanno divisi per team, quando i team sono più d'uno.
   const perTeam = (ids, livello) => {
     const gruppi = team.map((t) => [t, ids.filter((id) => t.bot.includes(id)).map((id) => per.get(id)).filter(Boolean)]).filter(([, suoi]) => suoi.length)
-    if (!gruppi.length) return `<p class="muto posa">${livello === SENZA_LIVELLO ? '' : G.dropHere}</p>`
+    // I bot sciolti (coi gruppi di Orca): in nessun team, tutti insieme.
+    const sciolti = orca && livello === SENZA_LIVELLO ? ids.map((id) => per.get(id)).filter(Boolean) : []
+    if (sciolti.length) return `<ul class="pedine">${sciolti.map((b) => pedina(b, livello)).join('')}</ul>`
+    if (!gruppi.length) return `<p class="muto posa">${livello === SENZA_LIVELLO || orca ? '' : G.dropHere}</p>`
     return gruppi.map(([t, suoi]) => `${team.length > 1 ? `<span class="di-team">${e(t.nome)}</span>` : ''}<ul class="pedine">${suoi.map((b) => pedina(b, livello)).join('')}</ul>`).join('')
   }
   const riga = (l, i) => {
     const ultimo = g.livelli.length - 1
-    const tasti = i === 0 ? `<span class="muto">${G.you}</span>` : `<span class="lv-tasti"><button type="button" data-ger="su" data-i="${i}" data-k="lv-su:${i}" title="${G.moveUp}" aria-label="${G.moveUp}"${i <= 1 ? ' disabled' : ''}>↑</button><button type="button" data-ger="giu" data-i="${i}" data-k="lv-giu:${i}" title="${G.moveDown}" aria-label="${G.moveDown}"${i >= ultimo ? ' disabled' : ''}>↓</button><button type="button" data-ger="togli" data-i="${i}" data-k="lv-togli:${i}" title="${G.removeLevel}" aria-label="${G.removeLevel}"${g.livelli.length <= 2 ? ' disabled' : ''}>✕</button></span>`
-    return `<li class="livello${i === 0 ? ' di-chi-usa' : ''}" data-livello="${i}"${i ? ' draggable="true"' : ''}>
-      <div class="lv-testa">${i ? `<span class="presa-lv" aria-hidden="true" title="${G.dragLevel}">⠿</span>` : ''}<span class="lv-n">${nn(i)}</span><label class="lv-nome"><span class="suono">${G.levelName}</span><input type="text" maxlength="30" value="${e(l.nome)}" data-ger-campo="livello-nome" data-i="${i}" data-k="livello-nome:${i}" spellcheck="false" /></label>${tasti}</div>
+    // Coi gruppi di Orca il livello dei lead resta il primo e non si toglie, e sotto ne resta almeno uno.
+    const fermo = orca && i === 1
+    const tasti = i === 0 ? `<span class="muto">${G.you}</span>` : `<span class="lv-tasti"><button type="button" data-ger="su" data-i="${i}" data-k="lv-su:${i}" title="${G.moveUp}" aria-label="${G.moveUp}"${i <= (orca ? 2 : 1) ? ' disabled' : ''}>↑</button><button type="button" data-ger="giu" data-i="${i}" data-k="lv-giu:${i}" title="${G.moveDown}" aria-label="${G.moveDown}"${i >= ultimo || fermo ? ' disabled' : ''}>↓</button><button type="button" data-ger="togli" data-i="${i}" data-k="lv-togli:${i}" title="${G.removeLevel}" aria-label="${G.removeLevel}"${g.livelli.length <= (orca ? 3 : 2) || fermo ? ' disabled' : ''}>✕</button></span>`
+    return `<li class="livello${i === 0 ? ' di-chi-usa' : ''}" data-livello="${i}"${i && !orca ? ' draggable="true"' : ''}>
+      <div class="lv-testa">${i && !orca ? `<span class="presa-lv" aria-hidden="true" title="${G.dragLevel}">⠿</span>` : ''}<span class="lv-n">${nn(i)}</span><label class="lv-nome"><span class="suono">${G.levelName}</span><input type="text" maxlength="30" value="${e(l.nome)}" data-ger-campo="livello-nome" data-i="${i}" data-k="livello-nome:${i}" spellcheck="false" /></label>${tasti}</div>
       ${i ? `<div class="lv-corpo">${perTeam(l.membri, i)}</div>` : ''}
     </li>`
   }
@@ -180,10 +243,11 @@ function sezioneLivelli(q) {
   const r = g.regole
   const spunta = (nome, testo) => `<label class="spunta"><input type="checkbox" data-ger-campo="regola" data-id="${nome}" data-k="regola:${nome}"${r[nome] ? ' checked' : ''} /> ${testo}</label>`
   return `<ol class="livelli">${g.livelli.map(riga).join('')}</ol>
-    ${senza.length ? `<div class="livello senza" data-livello="${SENZA_LIVELLO}"><div class="lv-testa"><span class="lv-n">··</span><span class="lv-nome muto">${G.noLevelLong(senza.length)}</span></div><div class="lv-corpo">${perTeam(senza, SENZA_LIVELLO)}</div></div>` : ''}
+    ${senza.length ? `<div class="livello senza" data-livello="${SENZA_LIVELLO}"><div class="lv-testa"><span class="lv-n">··</span><span class="lv-nome muto">${orca ? G.looseLong(senza.length) : G.noLevelLong(senza.length)}</span></div><div class="lv-corpo">${perTeam(senza, SENZA_LIVELLO)}</div></div>` : ''}
     <p class="ger-azioni"><button type="button" class="tasto" data-ger="aggiungi" data-k="ger-aggiungi"${g.livelli.length >= MASSIMO_LIVELLI ? ' disabled' : ''}>${G.addLevel}</button><button type="button" class="collega" data-ger="preset" data-k="ger-preset">${G.presetAgain}</button><button type="button" class="collega" data-ger="via" data-k="ger-via">${G.remove}</button></p>
     <fieldset class="regole"><legend>${G.rulesTitle}</legend>
-      <p class="muto">${G.ruleBase}</p>
+      <p class="muto">${orca ? G.ruleBaseOrca : G.ruleBase}</p>
+      ${spunta('dirette', G.ruleAsk)}
       ${spunta('salti', G.ruleSkip)}
       ${spunta('traPari', G.rulePeers)}
       <div class="tra-team"><span>${G.ruleTeams}</span>${menu('data-ger-campo="regola" data-id="traTeam" data-k="regola:traTeam"', [['lead', G.teamsLeads], ['tutti', G.teamsAll], ['nessuno', G.teamsNone]], r.traTeam, G.ruleTeams)}</div>
@@ -238,11 +302,12 @@ function sezioneViolazioni(q, ora) {
 export function gerarchia(q, ora, vista = {}) {
   const ger = vista.ger || {}
   const team = teamDi(q)
-  return `<h2>${G.teamsTitle} <small>${team.length ? G.teamsSub(plurale(team.length, ...G.nTeam)) : ''}</small></h2>
+  const orca = diOrca(q)
+  return `<h2>${orca ? G.orcaTitle : G.teamsTitle} <small>${!team.length ? '' : orca ? G.orcaSub(plurale(team.length, ...G.nGroup)) : G.teamsSub(plurale(team.length, ...G.nTeam))}${orca && q.barra.vecchia ? ` · <span class="c-aspetta vivo">${G.orcaStale}</span>` : ''}</small></h2>
     ${sezioneTeam(q)}
-    <h2>${G.title} <small>${q.gerarchia ? G.sub(q.gerarchia.livelli.length) : ''}</small></h2>
+    <h2>${G.title} <small>${q.gerarchia ? (orca ? (conLead(q) ? G.subOrca : G.subOrcaFlat)(q.gerarchia.livelli.length) : G.sub(q.gerarchia.livelli.length)) : ''}</small></h2>
     ${sezioneLivelli(q)}
     ${sezioneApplica(q, ger)}
     ${sezioneViolazioni(q, ora)}
-    ${comeSiLegge(G.help)}`
+    ${comeSiLegge(orca ? G.helpOrca : G.help)}`
 }

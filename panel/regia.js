@@ -5,7 +5,7 @@ import * as GER from './gerarchia.js'
 import { T } from './testi.js'
 import { avviaColori, sezioneColori } from './colors.js'
 import { sezioneModelli, PREF_MODELLI } from './models.js'
-import { montaPrefs } from './prefs.js'
+import { montaPrefs, sezioneGruppi } from './prefs.js'
 import { avviaLingua, interruttore } from './lingua.js'
 
 const api = globalThis.orca
@@ -713,6 +713,8 @@ document.addEventListener('change', (evento) => {
   const d = el.dataset
   if (d.gerCampo === 'team-nome') void salvaTeam(GER.teamRinominato(quadro, d.id, el.value))
   else if (d.gerCampo === 'team-bot') void salvaTeam(GER.botSpostato(quadro, d.id, el.value))
+  // Il lead di un gruppo di Orca: uno dei suoi bot, o (vuoto) il primo nell'ordine di Orca. Si salva nel plugin, non in Orca.
+  else if (d.gerCampo === 'gruppo-lead') void chiedeGerarchia('regia.gruppo.lead', { team: d.id, bot: el.value || null }, T.gerarchia.leadFailed)
   else if (d.gerCampo === 'livello-nome') void salvaGerarchia(oNiente(GER.livelloRinominato(quadro, Number(d.i), el.value)))
   else if (d.gerCampo === 'livello-di') void salvaGerarchia(oNiente(GER.botNelLivello(quadro, d.id, Number(el.value))))
   else if (d.gerCampo === 'regola') void salvaGerarchia(oNiente(GER.regolaCambiata(quadro, d.id, el.type === 'checkbox' ? el.checked : el.value)))
@@ -1186,7 +1188,30 @@ const coloriPref = {
     return true
   }
 }
-prefs = montaPrefs({ tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [sezModelli.sezione, coloriPref] })
+// La sezione «Orca groups»: l'interruttore che fa leggere i gruppi, i pin e l'ordine della barra di Orca. Lo salva il
+// worker nello storage del plugin; il giro che fa subito dopo porta i gruppi (o toglie quelli di prima).
+const gruppiPref = {
+  id: 'gruppi',
+  disegna: () => sezioneGruppi(quadro?.seguiOrca),
+  cambia: (el) => {
+    if (el.dataset.pref !== 'gruppi') return false
+    const segui = el.checked
+    void (async () => {
+      let r
+      try {
+        r = await api.plugin.request('regia.gruppi', { segui })
+      } catch (errore) {
+        r = { errore: errore?.code || errore?.message || T.pannello.errorWord }
+      }
+      if (r && typeof r.seguiOrca === 'boolean') {
+        if (quadro) quadro = { ...quadro, seguiOrca: r.seguiOrca }
+      } else avviso(T.prefs.groupsFailed(r?.errore || T.pannello.errorWord))
+      prefs?.ridisegna()
+    })()
+    return false
+  }
+}
+prefs = montaPrefs({ tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [sezModelli.sezione, coloriPref, gruppiPref] })
 
 // Il pannello si apre sempre sulla Panoramica: il diagramma dei flussi è la prima cosa che si vede.
 await carica()
