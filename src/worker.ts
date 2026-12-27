@@ -1352,9 +1352,10 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
           if (riga && !riga.cartella) {
             let cartella = cartellaDi(riga, righe), diQui = false
             if (!cartella && riga.padreAltrove) {
-              // A freddo le righe di questo computer non ci sono ancora: si legge solo il suo `worktree ps`.
-              const mie = memoria.installazione && memoria.grezza ? memoria.grezza.schede.filter((w: any) => !w?._server) : ((await leggiSchedeDi(dip, (await leggiImpostazioni()).orca, memoria, '')) ?? [])
-              cartella = cartellaDi(riga, righe, schedeApribili(mie), memoria.installazione)
+              // Se questo computer non ha ancora risposto (a freddo, o nel primo giro) si legge solo il suo `worktree ps`.
+              if (!memoria.mie) await leggiSchedeDi(dip, (await leggiImpostazioni()).orca, memoria, '')
+              const mie = memoria.mie
+              if (mie) cartella = cartellaDi(riga, righe, schedeApribili(mie.schede), mie.installazione)
               diQui = Boolean(cartella)
             }
             if (cartella) {

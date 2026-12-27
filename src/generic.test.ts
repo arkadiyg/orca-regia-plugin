@@ -1786,13 +1786,45 @@ test('a git worktree of a server started from a folder of this computer opens th
     assert.match(si.r.motivo, /^Opened Night Owl on this computer in Orca/)
     assert.deepEqual(si.aperti, ['demo-repo::' + wt, CASA_QUI])
   }
-  // Another Orca's folder with the same id, an Orca that does not say its name, a folder that is gone, a parent that is not a folder.
-  for (const [genitore, installazione, righe] of [[{ ...mio, installationId: 'demo-install-other' }, MIA, [qui]], [mio, undefined, [qui]], [mio, MIA, []], [{ ...mio, workspaceKey: 'worktree:demo-repo::/x' }, MIA, [qui]]] as const) {
+  // A row that does not say its kind is what its id says.
+  assert.equal((await prova(mio, MIA, [{ ...qui, workspaceKind: undefined }])).r.aperto, true)
+  // Another Orca's folder with the same id, an Orca that does not say its name, a folder that is gone, a parent that is a git
+  // worktree listed here, and a row with a folder's id that says it is a git worktree.
+  const gitQui = { ...qui, workspaceKind: 'git', worktreeId: 'demo-repo::/x', path: '/x' }
+  for (const [genitore, installazione, righe] of [[{ ...mio, installationId: 'demo-install-other' }, MIA, [qui]], [mio, undefined, [qui]], [mio, MIA, []], [{ ...mio, workspaceKey: 'demo-repo::/x' }, MIA, [qui, gitQui]], [mio, MIA, [{ ...qui, workspaceKind: 'git' }]]] as const) {
     const no = await prova(genitore, installazione, [...righe])
     assert.equal(no.r.aperto, false)
     assert.match(no.r.motivo, /git worktree of the paired server “hub”/)
     assert.deepEqual(no.aperti, ['demo-repo::' + wt])
   }
+})
+
+test('this computer\'s folders read by a click are kept for the next one, when the round could not read them', async () => {
+  const f = dueComputer()
+  const wt = '/home/demo-server/orca/workspaces/nightly-sync', CASA_QUI = 'folder:demo-home-here'
+  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'nightly-sync', path: wt, bot: null, status: 'active', crossStoreParent: { parent: { installationId: 'demo-install-here', workspaceKey: CASA_QUI } }, agents: [] }])
+  const base = f.dip.lancia
+  let guasto = true, letture = 0
+  f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+    if (argomenti.includes('--environment') || !argomenti.includes('ps')) return base(eseguibile, argomenti, scadenzaMs)
+    letture++
+    if (guasto) return JSON.stringify({ ok: false, error: { code: 'runtime_unavailable', message: 'not now' } })
+    const d = JSON.parse(await base(eseguibile, argomenti, scadenzaMs))
+    d.result.installationId = 'demo-install-here'
+    d.result.worktrees.push({ workspaceKind: 'folder', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] })
+    return JSON.stringify(d)
+  }
+  const { worker, aperti } = await montaApri(nonLaTrova, f)
+  await worker.request('regia.aggiorna')
+  assert.ok(letture > 0)
+  guasto = false
+  const prima = letture
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' })).aperto, true)
+    assert.deepEqual(aperti.splice(0), ['demo-repo::' + wt, CASA_QUI])
+  }
+  // One read for the two clicks.
+  assert.equal(letture, prima + 1)
 })
 
 test('only an id that Orca does not find gets the paired-server explanation: any other error of Orca is said as it is', async () => {
