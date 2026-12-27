@@ -5,7 +5,7 @@
 // Qui c'è solo HTML e conti: dal quadro (e da quello che si sta facendo nel pannello) alla pagina, e da una modifica
 // al valore da salvare. A salvare e a mandare ci pensa il worker, su richiesta di regia.js; niente parte da qui.
 import { T } from './testi.js'
-import { chiaveIcona, comeSiLegge, e, nomeBreve, oraDi, plurale, postiDi, ritratto, segnoTeam, suaDi } from './viste.js'
+import { chiaveIcona, comeSiLegge, e, nomeBreve, nomeConServer, oraDi, plurale, postiDi, ritratto, segnoTeam, suaDi } from './viste.js'
 
 const G = T.gerarchia
 export const MASSIMO_LIVELLI = 8
@@ -142,7 +142,7 @@ const conLead = (q) => Boolean(q.gerarchia && q.gerarchia.livelli.length >= 3)
 function sezioneGruppi(q) {
   const per = botPerId(q), perTeam = new Map(teamDi(q).map((t) => [t.id, t])), posti = postiDi(q)
   const livello = (id) => (posti.has(id) ? `<small class="muto">${e(q.gerarchia.livelli[posti.get(id).livello].nome)}</small>` : '')
-  const riga = (b) => `<li>${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${livello(b.id)}</li>`
+  const riga = (b) => `<li>${faccia(b)}${nomeConServer(b, 'nome')}${livello(b.id)}</li>`
   let n = 0
   const carta = (t) => {
     const suoi = t.bot.map((id) => per.get(id)).filter(Boolean)
@@ -183,7 +183,7 @@ function sezioneTeam(q) {
   const carta = (t, i) => `<section class="squadra box c-quieto" data-team="${e(t.id)}">
       <span class="tag">${nn(i)} ${t.origine === 'manuale' ? G.tagByHand : G.tagProposed}</span>
       <label class="sq-nome"><span class="suono">${G.teamName}</span><input type="text" maxlength="40" value="${e(t.nome)}" data-ger-campo="team-nome" data-id="${e(t.id)}" data-k="team-nome:${e(t.id)}" spellcheck="false" /></label>
-      <ul class="sq-bot">${t.bot.map((id) => per.get(id)).filter(Boolean).map((b) => `<li>${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${menu(`data-ger-campo="team-bot" data-id="${e(b.id)}" data-k="team-bot:${e(b.id)}"`, voci, t.id, G.teamOf(b.nome))}</li>`).join('')}</ul>
+      <ul class="sq-bot">${t.bot.map((id) => per.get(id)).filter(Boolean).map((b) => `<li>${faccia(b)}${nomeConServer(b, 'nome')}${menu(`data-ger-campo="team-bot" data-id="${e(b.id)}" data-k="team-bot:${e(b.id)}"`, voci, t.id, G.teamOf(b.nome))}</li>`).join('')}</ul>
     </section>`
   const aMano = team.some((t) => t.origine === 'manuale')
   return `<div class="squadre">${team.map(carta).join('')}</div>
@@ -218,8 +218,8 @@ function sezioneLivelli(q) {
   const lead = new Set(orca && conLead(q) ? team.map((t) => t.lead) : [])
   const pedina = (b, livello) =>
     orca
-      ? `<li class="pedina">${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${lead.has(b.id) ? `<small class="muto" title="${G.leadFixed}">${G.leadMark}</small>` : livello !== SENZA_LIVELLO && voci.length > 1 ? menu(`data-ger-campo="livello-di" data-id="${e(b.id)}" data-k="livello-di:${e(b.id)}"`, voci, livello, G.levelOf(b.nome)) : ''}</li>`
-      : `<li class="pedina" draggable="true" data-ger-bot="${e(b.id)}">${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${menu(`data-ger-campo="livello-di" data-id="${e(b.id)}" data-k="livello-di:${e(b.id)}"`, voci, livello, G.levelOf(b.nome))}</li>`
+      ? `<li class="pedina">${faccia(b)}${nomeConServer(b, 'nome')}${lead.has(b.id) ? `<small class="muto" title="${G.leadFixed}">${G.leadMark}</small>` : livello !== SENZA_LIVELLO && voci.length > 1 ? menu(`data-ger-campo="livello-di" data-id="${e(b.id)}" data-k="livello-di:${e(b.id)}"`, voci, livello, G.levelOf(b.nome)) : ''}</li>`
+      : `<li class="pedina" draggable="true" data-ger-bot="${e(b.id)}">${faccia(b)}${nomeConServer(b, 'nome')}${menu(`data-ger-campo="livello-di" data-id="${e(b.id)}" data-k="livello-di:${e(b.id)}"`, voci, livello, G.levelOf(b.nome))}</li>`
   // Dentro un livello i bot stanno divisi per team, quando i team sono più d'uno.
   const perTeam = (ids, livello) => {
     const gruppi = team.map((t) => [t, ids.filter((id) => t.bot.includes(id)).map((id) => per.get(id)).filter(Boolean)]).filter(([, suoi]) => suoi.length)

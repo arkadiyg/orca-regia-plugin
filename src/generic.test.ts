@@ -1761,6 +1761,80 @@ test('the mark of a paired server sits next to every bot and agent that lives on
   for (const html of [V.panoramica(senza, NOW, {}), V.tabelle(senza, NOW, {})]) assert.equal(segni(html), 0)
 })
 
+test('every tile of a bot on a paired server has the server\'s name in writing, once for a screen reader, and no local bot does', async () => {
+  const V = await import('../panel/viste.js'), G = await import('../panel/gerarchia.js')
+  // Atlas on a server that Orca calls `nome` and asks for as `env-7`: an avatar carries only the second.
+  const sul = (nome: string, o: Partial<Opzioni> = {}): any => {
+    const q = quadro(o) as any, server = { nome, via: 'env-7' }
+    q.bot.find((b: any) => b.nome === 'Atlas').server = server
+    for (const v of q.coda.voci) if (v.bot === 'Atlas') v.server = server
+    for (const p of q.progetti) for (const a of p.agenti) if (a.bot && a.nome === 'Atlas') Object.assign(a, { server: 'env-7', stato: 'al lavoro' })
+    // The agent stopped in a terminal is a worker of its, and one of its questions has a choice already sent: two more kinds of row.
+    q.coda.fila.find((f: any) => f.tipo === 'agente').botId = q.bot.find((b: any) => b.nome === 'Atlas').id
+    q.coda.voci.find((v: any) => v.bot === 'Atlas' && v.stato === 'needs_you').inviata = { quando: NOW }
+    return q
+  }
+  const avatar = (q: any) => q.progetti.flatMap((p: any) => p.agenti.map((a: any) => V.chiaveAgente(a, p.nome))).find((k: string) => k.startsWith('bot:') && k.endsWith('/Atlas'))
+  const livelli = (q: any) => ({ ...q, gerarchia: G.presetTreLivelli(q) })
+  const viste = (q: any): Record<string, string> => ({
+    diagram: V.panoramica(q, NOW, {}), tree: V.panoramica(livelli(q), NOW, {}), cards: V.tabelle(q, NOW, {}),
+    map: V.ufficio(q, NOW, {}), 'map, card open': V.ufficio(q, NOW, { scelto: avatar(q) }).split('id="scheda-agente"')[1], list: V.ufficio(q, NOW, { lista: true }),
+    ...Object.fromEntries(['tu', 'corso', 'previsti'].map((scheda) => ['queue ' + scheda, V.fila(q, NOW, { scheda })])), lanes: V.coda(q, NOW, {}), scoreboard: V.tabellone(q, { aperto: 'lavoro' }),
+    hierarchy: G.gerarchia(livelli(q), NOW, {}), 'hierarchy, groups of Orca': G.gerarchia({ ...livelli(q), barra: { righe: q.bot.map((b: any) => ({ bot: b.id })) } }, NOW, {})
+  })
+  const scritte = (h: string): string[] => [...h.matchAll(/<(?:span|text) class="[^"]*srv-nome[^"]*"[^>]*>([^<]*)</g)].map((m) => m[1])
+  const suoi = viste(sul('studio-mini'))
+  for (const [dove, h] of Object.entries(suoi)) {
+    assert.ok(scritte(h).length >= 1 && scritte(h).every((t) => t === 'studio-m…' || t === 'studio-mini'), `${dove}: ${scritte(h)}`)
+    // The mark or the tile says it: the written name is hidden from a screen reader.
+    for (const [tag] of h.matchAll(/<(?:span|text) class="[^"]*srv-nome[^"]*"[^>]*>/g)) assert.ok(tag.includes('aria-hidden="true"'), dove)
+    assert.match(h, /aria-label="[^"]*On the paired server studio-mini/, dove)
+    assert.ok(!h.includes('On the paired server env-7'), dove)
+  }
+  // Each tile by itself: a view has more than one kind. The diagram and the map in the wide drawing and in the narrow one.
+  const quante = (h: string, pezzo: string) => h.split(pezzo).length - 1
+  for (const dove of ['diagram', 'tree']) assert.equal(quante(suoi[dove], '<text class="ruolo srv-nome"'), 2, dove)
+  assert.equal(quante(suoi.map, '<text class="chi srv-nome"'), 2)
+  // In its team (or among the bots in no group), and in its level.
+  for (const dove of ['hierarchy', 'hierarchy, groups of Orca']) assert.equal(scritte(suoi[dove]).length, 2, dove)
+  for (const pezzo of ['class="nome con-srv"', 'class="prog con-srv"']) assert.ok(suoi.lanes.includes(pezzo), pezzo)
+  for (const scheda of ['tu', 'corso', 'previsti']) {
+    const [striscia, ...pezzi] = suoi['queue ' + scheda].split('<li class="fr'), righe = pezzi.filter((r) => r.includes('class="su-server"'))
+    assert.equal(scritte(striscia).length, 1, scheda)
+    assert.ok(righe.length >= 1 && righe.every((r) => scritte(r).length === 1), scheda)
+    // A sent row and the row of a stopped agent are drawn apart.
+    if (scheda === 'tu') assert.ok(righe.some((r) => r.startsWith(' piana inviata')) && righe.some((r) => / agente"/.test(r)))
+  }
+  // A long name: escaped, and whole on hover.
+  for (const [dove, h] of Object.entries(viste(sul('a-very-long-server-name <b>')))) assert.ok(!h.includes('server-name <b>') && h.includes('a-very-long-server-name &lt;b&gt;'), dove)
+  for (const [dove, h] of Object.entries(viste(quadro()))) assert.deepEqual(scritte(h), [], dove)
+  // Any other agent on a server is as before: the mark, and nothing in writing.
+  const altri = quadro() as any
+  for (const p of altri.progetti) for (const a of p.agenti) if (!a.bot) a.server = 'env-7'
+  const mappa = V.ufficio(altri, NOW, {})
+  assert.ok(mappa.includes('class="srv-m"') && scritte(mappa).length === 0 && !/aria-label="[^"]*On the paired server/.test(mappa))
+  // The bot of that name lives on another server: its server's name is not lent to this avatar.
+  const altrove = sul('studio-mini')
+  altrove.bot.find((b: any) => b.nome === 'Atlas').server.via = 'env-8'
+  assert.ok(!V.ufficio(altrove, NOW, {}).includes('studio-m'))
+  // With one bot's queue a lane is a project, also one called like the bot: no server there.
+  const suaCoda = sul('studio-mini', { codaBot: 'Atlas' })
+  for (const v of suaCoda.coda.voci) v.progetto = 'Atlas'
+  suaCoda.coda.progetti = ['Atlas']
+  assert.ok(suaCoda.coda.decidi.length > 0)
+  assert.deepEqual(scritte(V.coda(suaCoda, NOW, {})), [])
+  // The bot that holds the queue, at the centre of the diagram.
+  assert.equal(quante(V.panoramica(sul('studio-mini', { codaBot: 'Atlas' }), NOW, {}), '<text class="ruolo srv-nome"'), 2)
+  // «Atlas (hub)» is read as «Atlas», on the server hub.
+  const doppio = sul('hub')
+  doppio.bot.find((b: any) => b.nome === 'Atlas').nome = 'Atlas (hub)'
+  for (const p of doppio.progetti) for (const a of p.agenti) if (a.nome === 'Atlas') a.nome = 'Atlas (hub)'
+  assert.match(V.panoramica(doppio, NOW, {}), /aria-label="Atlas, On the paired server hub,/)
+  assert.ok(!/aria-label="[^"]*\(hub\)[^"]*On the paired server hub/.test(V.ufficio(doppio, NOW, {})))
+  // «Nova (hub)», as two bots with one name are told apart: the server is not written twice.
+  assert.ok(V.nomeConServer({ nome: 'Nova (hub)', server: { nome: 'hub' } }, 'nome').startsWith('<span class="nome con-srv"><span class="taglia">Nova</span>'))
+})
+
 test('a bot whose uploaded picture cannot be read shows its initials, not a random drawing', async () => {
   const V = await import('../panel/viste.js')
   assert.deepEqual(['Quill', 'Night Owl', 'atlas (hub)', 'Élan vital extra', '🦊', ''].map(V.inizialiDi), ['QU', 'NO', 'AT', 'ÉV', '', ''])
