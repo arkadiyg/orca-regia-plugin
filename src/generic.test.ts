@@ -1827,6 +1827,47 @@ test('this computer\'s folders read by a click are kept for the next one, when t
   assert.equal(letture, prima + 1)
 })
 
+test('a click during a round never looks for a folder of this computer in the rows of the round before', async () => {
+  const f = dueComputer()
+  const wt = '/home/demo-server/orca/workspaces/nightly-sync', CASA_QUI = 'folder:demo-home-here'
+  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'nightly-sync', path: wt, bot: null, status: 'active', crossStoreParent: { parent: { installationId: 'demo-install-here', workspaceKey: CASA_QUI } }, agents: [] }])
+  const base = f.dip.lancia
+  // The first round: another installation, with the folder. The second: this one, without it, held up at the server.
+  let secondo = false, libera = () => {}, arrivato = () => {}
+  const fermo = new Promise<void>((r) => (libera = r)), alServer = new Promise<void>((r) => (arrivato = r))
+  f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+    if (!argomenti.includes('ps')) return base(eseguibile, argomenti, scadenzaMs)
+    if (argomenti.includes('--environment')) {
+      if (secondo) await (arrivato(), fermo)
+      return base(eseguibile, argomenti, scadenzaMs)
+    }
+    const d = JSON.parse(await base(eseguibile, argomenti, scadenzaMs))
+    d.result.installationId = secondo ? 'demo-install-here' : 'demo-install-old'
+    if (!secondo) d.result.worktrees.push({ workspaceKind: 'folder-workspace', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] })
+    return JSON.stringify(d)
+  }
+  const { worker, aperti } = await montaApri(nonLaTrova, f)
+  await worker.request('regia.aggiorna')
+  secondo = true
+  const giro = worker.request('regia.aggiorna')
+  try {
+    await alServer
+    assert.equal((await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' })).aperto, false)
+    assert.deepEqual(aperti, ['demo-repo::' + wt])
+  } finally {
+    libera()
+    await giro
+  }
+})
+
+test('a row of `worktree ps` whose kind contradicts its id is left out; one with no kind is what its id says', async () => {
+  const { schedeApribili } = await import('./norma')
+  const id = { cartella: 'folder:demo-notes', git: 'demo-repo::/x' }
+  const passa = (worktreeId: string, workspaceKind?: string) => schedeApribili([{ worktreeId, path: '/x', workspaceKind }]).map((r) => r.cartella)
+  assert.deepEqual([passa(id.cartella, 'folder-workspace'), passa(id.cartella), passa(id.git, 'git'), passa(id.git)], [[true], [true], [false], [false]])
+  assert.deepEqual([passa(id.cartella, 'git'), passa(id.git, 'folder-workspace')], [[], []])
+})
+
 test('only an id that Orca does not find gets the paired-server explanation: any other error of Orca is said as it is', async () => {
   const f = dueComputer()
   const wt = '/home/demo-server/orca/workspaces/retry-budget'

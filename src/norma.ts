@@ -1012,8 +1012,8 @@ export function schedeApribili(worktrees: Grezzo[]): SchedaApribile[] {
   return (worktrees ?? []).flatMap((w) => {
     const id = typeof w?.worktreeId === 'string' && (ID_CARTELLA.test(w.worktreeId) || ID_WORKTREE.test(w.worktreeId)) ? w.worktreeId : ''
     if (!id || typeof w.path !== 'string' || !w.path) return []
-    // Una riga che si contraddice (un id di cartella, ma detta un worktree git) non si apre; senza il tipo vale l'id.
-    if (id.startsWith('folder:') && w.workspaceKind === 'git') return []
+    // Una riga che si contraddice (un id di cartella, ma detta un worktree git, o il contrario) non si apre; senza il tipo vale l'id.
+    if (id.startsWith('folder:') ? w.workspaceKind === 'git' : w.workspaceKind === 'folder-workspace') return []
     const padre = w.workspaceLineage?.parentWorkspaceKey
     const altrove = w.crossStoreParent?.parent
     const padreAltrove = typeof altrove?.installationId === 'string' && altrove.installationId && typeof altrove.workspaceKey === 'string' && ID_CARTELLA.test(altrove.workspaceKey) ? { installazione: altrove.installationId, id: altrove.workspaceKey } : null
