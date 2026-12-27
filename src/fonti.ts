@@ -684,6 +684,8 @@ export type MemoriaCli = {
   lenti: Record<string, number>
   /** Per posto (questo computer e ogni server abbinato letto), l'ultima risposta buona: un server che tace resta a schermo com'era. */
   posti: Record<string, DiPosto>
+  /** Come si chiama l'Orca di questo computer (`installationId` di `worktree ps`), per riconoscere le sue cartelle tra quelle che nomina un server. Vuoto: non lo dice. */
+  installazione: string
   /** I server abbinati che non hanno risposto, e quando: per un minuto non gli si chiede niente. «refresh» li richiede comunque. */
   muti: Record<string, number>
   /**
@@ -716,7 +718,7 @@ export type MemoriaCli = {
   legamiInVolo: Set<string>
   legamiFalliti: Map<string, number>
 }
-export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, muti: {}, zitti: {}, sentiti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map(), legami: new Map(), legamiInVolo: new Set(), legamiFalliti: new Map() })
+export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, installazione: '', muti: {}, zitti: {}, sentiti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map(), legami: new Map(), legamiInVolo: new Set(), legamiFalliti: new Map() })
 
 /** Quante `worker-show` insieme, al massimo: ognuna costa più di mezzo secondo, e non deve pesare sui giri. */
 export const SFORZI_INSIEME = 2
@@ -1013,6 +1015,7 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   const diPosto = async (posto: string, cosa: keyof DiPosto): Promise<any> => {
     const r = await prova(cosa, undefined, false, posto)
     const p = tieni(posto)
+    if (r && posto === QUI && cosa === 'schede') mem.installazione = typeof r.installationId === 'string' ? r.installationId : ''
     if (r) posti[posto] = { ...p, [cosa]: (r[CAMPO[cosa]] ?? []).map((x: any) => (cosa === 'schede' && x && typeof x === 'object' ? { ...x, _server: posto || undefined } : x)) }
     return r
   }
@@ -1145,6 +1148,7 @@ export async function leggiSchedeDi(dip: Dipendenze, percorsoOrca: string, mem: 
   for (const e of mem.buono && tutti.includes(mem.buono) ? [mem.buono] : tutti) {
     try {
       const r = await comando(dip, [e], 'schede', undefined, undefined, server)
+      if (!server) mem.installazione = typeof r?.installationId === 'string' ? r.installationId : ''
       return Array.isArray(r?.[CAMPO.schede]) ? r[CAMPO.schede] : []
     } catch (x) {
       errore = x
@@ -1152,7 +1156,8 @@ export async function leggiSchedeDi(dip: Dipendenze, percorsoOrca: string, mem: 
       if ((x as { rifiutato?: boolean })?.rifiutato !== undefined || fermatoDallaScadenza(x)) break
     }
   }
-  if (!(errore as { rifiutato?: boolean })?.rifiutato) {
+  // Di questo computer, chiesto da un clic, non si segna niente: `muti` è dei server abbinati.
+  if (server && !(errore as { rifiutato?: boolean })?.rifiutato) {
     mem.muti[server] = dip.adesso()
     if (mem.sentiti[server]) mem.zitti[server] ??= dip.adesso()
   }

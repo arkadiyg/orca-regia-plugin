@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.7-ag.6 — 2026-12-27
+
+One fix. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.
+
+- **A click on an agent in a git worktree of a paired server no longer ends with "no workspace has this id".** Orca does not open such a worktree for a plugin yet. The panel was meant to open its bot's home, or its parent folder on that server, but it looked for an error code that Orca does not give to plugins, so that never happened. It now recognises Orca's answer. With neither of the two on the server, it opens the folder of this computer the worktree was started from, such as a bot's home, if it is still there. A note on screen says what opened, or why nothing did.
+
 ## 0.9.7-ag.5 — 2026-12-25
 
 One fix. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.

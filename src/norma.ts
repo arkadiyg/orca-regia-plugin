@@ -1003,8 +1003,9 @@ export function schedaPer<T extends { path: string }>(schede: T[], percorso: str
 const ID_CARTELLA = /^folder:[A-Za-z0-9._:-]{1,128}$/
 const ID_WORKTREE = /^[A-Za-z0-9._-]{1,128}::[^\u0000-\u001f\u007f]{1,1000}$/
 
-/** Una riga di `worktree ps` che `workspace.open` sa aprire. Resta nel worker: il pannello non riceve né `id` né `padre`. */
-export type SchedaApribile = { id: string; path: string; cartella: boolean; progetto: string; nome: string; bot: string | null; padre: string | null }
+/** Una riga di `worktree ps` che `workspace.open` sa aprire. Resta nel worker: il pannello non riceve né `id` né i
+ * genitori. `padreAltrove`: la cartella genitore sta in un'altra Orca (`installazione`), non in quella che ha dato la riga. */
+export type SchedaApribile = { id: string; path: string; cartella: boolean; progetto: string; nome: string; bot: string | null; padre: string | null; padreAltrove: { installazione: string; id: string } | null }
 
 /** Le righe grezze di `worktree ps` (di un posto solo) con un id che Orca sa aprire; le altre si lasciano fuori. */
 export function schedeApribili(worktrees: Grezzo[]): SchedaApribile[] {
@@ -1012,18 +1013,31 @@ export function schedeApribili(worktrees: Grezzo[]): SchedaApribile[] {
     const id = typeof w?.worktreeId === 'string' && (ID_CARTELLA.test(w.worktreeId) || ID_WORKTREE.test(w.worktreeId)) ? w.worktreeId : ''
     if (!id || typeof w.path !== 'string' || !w.path) return []
     const padre = w.workspaceLineage?.parentWorkspaceKey
-    return [{ id, path: w.path, cartella: id.startsWith('folder:'), progetto: String(w.repo ?? ''), nome: String(w.displayName ?? ''), bot: typeof w.bot === 'string' ? w.bot : null, padre: typeof padre === 'string' && ID_CARTELLA.test(padre) ? padre : null }]
+    const altrove = w.crossStoreParent?.parent
+    const padreAltrove = typeof altrove?.installationId === 'string' && altrove.installationId && typeof altrove.workspaceKey === 'string' && ID_CARTELLA.test(altrove.workspaceKey) ? { installazione: altrove.installationId, id: altrove.workspaceKey } : null
+    return [{ id, path: w.path, cartella: id.startsWith('folder:'), progetto: String(w.repo ?? ''), nome: String(w.displayName ?? ''), bot: typeof w.bot === 'string' ? w.bot : null, padre: typeof padre === 'string' && ID_CARTELLA.test(padre) ? padre : null, padreAltrove }]
   })
 }
 
 /**
- * La cartella da aprire al posto di un worktree che Orca non apre: la casa del suo bot, se è tra le cartelle di quel
- * posto; altrimenti la cartella genitore, solo se è anche lei una di quelle cartelle. Altrimenti nessuna.
+ * L'errore di `workspace.open` per un id che Orca non trova. Ai plugin arriva come `action_failed` con questa frase, la
+ * stessa per ogni versione dell'API di questo metodo; `selector_not_found` è il codice che ha dentro Orca.
  */
-export function cartellaDi(riga: SchedaApribile, righe: SchedaApribile[]): SchedaApribile | null {
-  const cartelle = righe.filter((r) => r.cartella && r.id !== riga.id)
+export function idIgnoto(e: unknown): boolean {
+  const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown }
+  return code === 'selector_not_found' || (code === 'action_failed' && message === 'no workspace has this id')
+}
+
+/**
+ * La cartella da aprire al posto di un worktree che Orca non apre: la casa del suo bot, se è tra le cartelle di quel
+ * posto; altrimenti la cartella genitore, solo se è anche lei una di quelle cartelle. Altrimenti la cartella di questo
+ * computer da cui è nato, se la riga nomina proprio questa Orca (`installazione`) e la cartella c'è ancora (`qui`: le
+ * righe di questo computer). Altrimenti nessuna.
+ */
+export function cartellaDi(riga: SchedaApribile, righe: SchedaApribile[], qui: SchedaApribile[] = [], installazione = ''): SchedaApribile | null {
+  const cartelle = righe.filter((r) => r.cartella && r.id !== riga.id), altrove = riga.padreAltrove
   const casa = riga.bot ? cartelle.find((r) => r.progetto === 'Bots' && (r.bot === riga.bot || r.nome === riga.bot)) : undefined
-  return casa ?? (riga.padre ? cartelle.find((r) => r.id === riga.padre) : undefined) ?? null
+  return casa ?? (riga.padre ? cartelle.find((r) => r.id === riga.padre) : undefined) ?? (altrove && installazione && altrove.installazione === installazione ? qui.find((r) => r.cartella && r.id === altrove.id) : undefined) ?? null
 }
 
 /** La casa di un bot dentro un percorso: `~/.orca/bots/<casa>`. */
