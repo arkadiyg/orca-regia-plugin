@@ -4,10 +4,10 @@
 import { afterEach, assert, mockHost, mountWorker, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
 import { BOTS, HOME, demoCli, demoHomes, demoSandbox, demoState } from '../demo/demo.mjs'
-import { argomentiDi, argomentiSforzo, cliDiLinux, cliDiWindows, COMANDI, envPerLaCli, eseguibileBuono, eseguibiliCli, leggiCliAGiri, leggiMascotta, leggiPfp, leggiRegistro, leggiSandbox, mascotteOrca, memoriaCli, ORCA_APP, RIPROVA_BOT_MS, RIPROVA_SERVER_MS, MASSIMO_SFORZI, RIPROVA_SFORZO_MS, SCADENZA_SFORZO_MS, SFORZI_INSIEME, type Dipendenze, type Posto } from './fonti'
+import { argomentiDi, argomentiSforzo, cliDiLinux, cliDiWindows, COMANDI, envPerLaCli, eseguibileBuono, eseguibiliCli, leggiCliAGiri, leggiMascotta, leggiPfp, leggiRegistro, leggiSandbox, mascotteOrca, memoriaCli, nomeSoloEIlWorker, ORCA_APP, RIPROVA_BOT_MS, RIPROVA_SERVER_MS, MASSIMO_SFORZI, RIPROVA_SFORZO_MS, SCADENZA_SFORZO_MS, SFORZI_INSIEME, type Dipendenze, type Posto } from './fonti'
 import { componi, componiCoda, leggiTitolo, normaCli, normaMotore, normaSandbox, offertaCreaBot, orchestratoreTra, ordinaProgetti, proveFinite, serverDi, testoAvviso, voceBarra } from './norma'
 import { impostazioniDa, NEUTRE, NOME, type Opzioni } from './opzioni'
-import { avvia, deactivate, GIRO_A_RIPOSO_MS, GIRO_CLI_MS } from './worker'
+import { avvia, deactivate, GIRO_A_RIPOSO_MS, GIRO_CLI_MS, PAUSA_MASSIMA_MS, pausaCli } from './worker'
 
 const NOW = Date.UTC(2026, 5, 10, 12, 0, 0)
 const con = (o: Partial<Opzioni>): Opzioni => ({ ...NEUTRE, ...o })
@@ -265,6 +265,20 @@ test('the CLI is launched with an environment that has APPDATA on Windows, where
   assert.deepEqual(envPerLaCli({ PATH: '/usr/bin' }, '/home/demo', 'linux'), { PATH: '/usr/bin' })
 })
 
+test('commands for this computer stay on this computer: the CLI is launched without the variables that point it at a server', () => {
+  // Orca started with `ORCA_ENVIRONMENT` or a pairing code sends every CLI command that names no server to that server:
+  // the rounds would read the server and show it as this computer (found by arkadiyg, #35). These are the three
+  // variables Orca's CLI reads.
+  const env = envPerLaCli({ PATH: '/usr/bin', ORCA_ENVIRONMENT: 'hub', ORCA_PAIRING_CODE: 'orca://pair?x', ORCA_REMOTE_PAIRING: 'orca://pair?y', ORCA_USER_DATA_PATH: '/data', ORCA_ENVIRONMENT_NOTE: 'kept' }, '/home/demo', 'linux')
+  assert.deepEqual(env, { PATH: '/usr/bin', ORCA_USER_DATA_PATH: '/data', ORCA_ENVIRONMENT_NOTE: 'kept' })
+  // On Windows the names of variables are not case-sensitive. Elsewhere they are, and another spelling is another variable.
+  assert.deepEqual(Object.keys(envPerLaCli({ Orca_Environment: 'hub', orca_pairing_code: 'x', APPDATA: 'D:\\a', LOCALAPPDATA: 'D:\\l' }, 'C:\\Users\\demo', 'win32')).sort(), ['APPDATA', 'LOCALAPPDATA'])
+  assert.deepEqual(envPerLaCli({ Orca_Environment: 'hub' }, '/home/demo', 'linux'), { Orca_Environment: 'hub' })
+  // A command for a paired server still says so itself, with `--environment`.
+  assert.deepEqual(argomentiDi('schede', undefined, 'hub'), ['worktree', 'ps', '--limit', '300', '--environment', 'hub', '--json'])
+  assert.equal(argomentiDi('schede').includes('--environment'), false)
+})
+
 test('on Windows the CLI is looked for by its full path, because the worker runs inside the app folder', () => {
   // Launched by name alone, the CLI looks for its command in the folder it sits in, and the worker
   // runs inside the app folder: from there the command is not there, and every call dies.
@@ -311,6 +325,49 @@ test('on Linux the CLI is looked for in the shim Orca keeps, then in the install
   assert.equal(cliDiLinux('/home/demo', 'linux', { ORCA_USER_DATA_PATH: '/home/demo/.config/orca' }, '', '').filter((c) => c.endsWith('linux-orca-cli-shim/orca')).length, 1)
   assert.deepEqual(cliDiLinux('/Users/demo', 'darwin', {}, '/Applications/Orca.app/Contents/Resources', ''), [])
   assert.deepEqual(cliDiLinux('C:\\Users\\demo', 'win32', {}, '', ''), [])
+})
+
+test('on Windows a bare `orca` is not run when it would be the app itself: the executable that runs the worker, in the folder the worker runs in', () => {
+  // Without a folder, Windows looks for a command in the current folder first, then in PATH, trying `.com` and `.exe`.
+  // In the app folder `orca` is `Orca.exe`: the app, not the CLI. It never answered a command (#2), and a second launch
+  // of the app is the one way Orca brings its own window to the front (#34).
+  const app = 'E:\\Orca'
+  // The two full paths that are tried: the CLI of the running app, and the one of the default install folder.
+  const cli = [`${app}\\resources\\bin\\orca.exe`, 'C:\\Users\\demo\\AppData\\Local\\Programs\\orca\\resources\\bin\\orca.exe']
+  const win = (altro: Partial<Posto>): Posto => ({ sistema: 'win32', ambiente: {}, risorse: `${app}\\resources`, eseguibile: `${app}\\Orca.exe`, ...altro })
+  for (const cartella of [app, 'e:\\orca\\', 'E:/Orca', 'E:\\Orca\\resources\\..']) {
+    assert.equal(nomeSoloEIlWorker(win({ cartella })), true, cartella)
+    assert.deepEqual(eseguibiliCli('', 'C:\\Users\\demo', win({ cartella })), cli, cartella)
+  }
+  // The setting still comes first, and is still tried.
+  assert.deepEqual(eseguibiliCli('D:\\tools\\orca.exe', 'C:\\Users\\demo', win({ cartella: app })), ['D:\\tools\\orca.exe', ...cli])
+  // Anywhere else the bare name stays last, as before: another folder, a folder that is not known, a worker run by something else.
+  for (const altro of [{ cartella: 'C:\\Users\\demo' }, { cartella: `${app}\\resources` }, {}, { cartella: app, eseguibile: `${app}\\node.exe` }, { cartella: app, eseguibile: '' }]) {
+    assert.equal(nomeSoloEIlWorker(win(altro)), false, JSON.stringify(altro))
+    assert.equal(eseguibiliCli('', 'C:\\Users\\demo', win(altro)).at(-1), 'orca', JSON.stringify(altro))
+  }
+  // Not on macOS or Linux, whatever the folders say.
+  assert.equal(nomeSoloEIlWorker({ sistema: 'darwin', ambiente: {}, eseguibile: '/Applications/Orca.app/Contents/MacOS/Orca', cartella: '/Applications/Orca.app/Contents/MacOS' }), false)
+  assert.deepEqual(eseguibiliCli('', HOME, { ...MAC, eseguibile: '/x/orca', cartella: '/x' }), [ORCA_APP, 'orca'])
+})
+
+test('on Windows, when nothing answers, the app itself is never launched as if it were the CLI', async () => {
+  const f = finte()
+  const provati: string[] = []
+  f.dip.posto = { sistema: 'win32', ambiente: {}, risorse: 'E:\\Orca\\resources', eseguibile: 'E:\\Orca\\Orca.exe', cartella: 'E:\\Orca' }
+  f.dip.lancia = async (eseguibile) => {
+    provati.push(eseguibile)
+    throw Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })
+  }
+  const { worker } = await monta(f)
+  const q = await worker.request('regia.aggiorna')
+  assert.equal(q.fonti.cli.ok, false)
+  assert.ok(provati.length > 0)
+  // Every candidate was tried, each by its full path.
+  assert.deepEqual([...new Set(provati)], eseguibiliCli('', HOME, f.dip.posto))
+  assert.equal(new Set(provati).size, 2)
+  for (const e of provati) assert.match(e, /\\resources\\bin\\orca\.exe$/)
+  assert.equal(provati.some((e) => /^orca(\.exe)?$/i.test(e)), false)
 })
 
 test('on Linux a bare `orca` is never run, not even last: there it is the GNOME screen reader', async () => {
@@ -900,6 +957,138 @@ test('worker: with no panel open the CLI is read once a minute and events add no
   assert.equal(f.timer.at(-1)!.ms, GIRO_CLI_MS)
 })
 
+test('the pause between two CLI rounds grows with a slow CLI: as long as the round with a panel open, nine times at rest, five minutes at most', () => {
+  // A quick CLI: as before, 4 seconds with a panel open and a minute at rest.
+  assert.equal(pausaCli(false, 600), 4_000)
+  assert.equal(pausaCli(true, 600), 60_000)
+  assert.equal(pausaCli(false, 0), GIRO_CLI_MS)
+  assert.equal(pausaCli(true, 0), GIRO_A_RIPOSO_MS)
+  // A panel open: the CLI is busy with Regia half of the time at most.
+  assert.equal(pausaCli(false, 17_000), 17_000)
+  assert.equal(pausaCli(false, 30_000), 30_000)
+  // At rest: about a tenth of the time.
+  assert.equal(pausaCli(true, 20_000), 180_000)
+  // Never more than five minutes, so the status bar and the notifications stay alive.
+  assert.equal(pausaCli(true, 60_000), 300_000)
+  assert.equal(pausaCli(false, 3_600_000), PAUSA_MASSIMA_MS)
+  // A duration that is not a number counts as none.
+  for (const d of [NaN, -5, Infinity, undefined as unknown as number]) assert.deepEqual([pausaCli(false, d), pausaCli(true, d)], [GIRO_CLI_MS, GIRO_A_RIPOSO_MS])
+})
+
+test('worker: a slow CLI gets room, and a long pause is not taken for a closed panel', async () => {
+  const f = finte()
+  let ora = NOW
+  f.dip.adesso = () => ora
+  const lancia = f.dip.lancia
+  // Every command takes three seconds (`worker-show` runs alongside, in the background: its seconds are not added twice).
+  f.dip.lancia = async (eseguibile, argomenti, scadenza) => {
+    if (argomenti[1] !== 'worker-show') ora += 3000
+    return lancia(eseguibile, argomenti, scadenza)
+  }
+  const { worker } = await monta(f)
+  const giro = async () => {
+    const da = ora
+    f.timer.at(-1)!.fn()
+    await new Promise((r) => setTimeout(r, 40))
+    return ora - da
+  }
+  // A panel is open. The first round reads everything; the pause after it is as long as it took.
+  const primo = await worker.request('regia.quadro')
+  assert.ok(primo.durataGiro > 15_000, String(primo.durataGiro))
+  assert.equal(f.timer.at(-1)!.ms, primo.durataGiro)
+  // The panel asks for the picture after every round, as it does when the worker tells it. The next rounds are shorter
+  // (the rest is read in turns) but still longer than 15 seconds: the pause follows, and the worker does not go to rest.
+  let durata = 0
+  for (let n = 0; n < 4; n++) {
+    await worker.request('regia.quadro')
+    ora += f.timer.at(-1)!.ms
+    durata = await giro()
+    assert.ok(durata > 15_000 && durata < GIRO_A_RIPOSO_MS, String(durata))
+    assert.equal(f.timer.at(-1)!.ms, durata, `round ${n}`)
+  }
+  // An Orca event inside the pause books nothing: the timed round is coming anyway.
+  await worker.request('regia.quadro')
+  const prenotati = f.timer.length
+  ora += durata - 1000
+  await worker.emit('agent.status.changed', { workspaceId: null, paneKey: 'p1', state: 'working', receivedAt: ora })
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(f.timer.length, prenotati)
+  // The panel closes: nobody asks any more. Within two rounds the worker rests, nine rounds long.
+  let giri = 0
+  ora += 1000
+  do {
+    durata = await giro()
+    giri++
+    ora += f.timer.at(-1)!.ms
+  } while (f.timer.at(-1)!.ms < GIRO_A_RIPOSO_MS && giri < 5)
+  assert.ok(giri <= 2, String(giri))
+  assert.equal(f.timer.at(-1)!.ms, Math.min(PAUSA_MASSIMA_MS, 9 * durata))
+  assert.ok(9 * durata > GIRO_A_RIPOSO_MS)
+  // At rest an event still adds nothing, and the next round keeps the long pause.
+  const aRiposo = f.timer.length
+  await worker.emit('agent.status.changed', { workspaceId: null, paneKey: 'p1', state: 'waiting', receivedAt: ora })
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(f.timer.length, aRiposo)
+  durata = await giro()
+  assert.equal(f.timer.at(-1)!.ms, Math.min(PAUSA_MASSIMA_MS, 9 * durata))
+  assert.deepEqual(worker.refusals, [])
+})
+
+// The non-interference pact: with no click, Regia reads, updates its own status bar item, may show a notification and
+// keeps its own storage. It never brings a window, a chat or a terminal to the front, and never writes to a bot.
+test('worker: with no click nothing is opened and nothing is sent, at rest and with a panel open', async () => {
+  const f = finte()
+  let ora = NOW
+  f.dip.adesso = () => ora
+  const { host, worker } = await monta(f)
+  const aTempo = async () => {
+    f.timer.at(-1)!.fn()
+    await new Promise((r) => setTimeout(r, 40))
+  }
+  const evento = async () => {
+    for (const state of ['waiting', 'working'] as const) await worker.emit('agent.status.changed', { workspaceId: null, paneKey: 'p1', state, receivedAt: ora })
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  const methods = (from: number) => host.calls.slice(from).map((c: { method: string }) => c.method)
+  // At rest: the first round reads everything, then one round a minute, with Orca events in between.
+  let last: string[] = []
+  for (let round = 0; round < 4; round++) {
+    const from = host.calls.length
+    await aTempo()
+    assert.equal(f.timer.at(-1)!.ms, GIRO_A_RIPOSO_MS, `round ${round}`)
+    last = methods(from)
+    ora += GIRO_A_RIPOSO_MS
+    await evento()
+  }
+  // What a once-a-minute round still calls when nothing changed: every setting, and the list of workspaces. Plus the CLI reads, below.
+  assert.deepEqual([...new Set(last)].sort(), ['settings.get', 'workspace.list'])
+  assert.equal(last.filter((m) => m === 'workspace.list').length, 1)
+  assert.equal(last.filter((m) => m === 'settings.get').length, 9)
+  // A panel opens and asks for the picture: rounds every 4 seconds.
+  for (let round = 0; round < 3; round++) {
+    await worker.request('regia.quadro')
+    await aTempo()
+    assert.equal(f.timer.at(-1)!.ms, GIRO_CLI_MS, `round ${round}`)
+    ora += GIRO_CLI_MS
+    await evento()
+  }
+  // Every call to Orca since the worker started. The first is not the worker's: subscribing to `workspace.changed`
+  // makes Orca's runtime read the context once.
+  assert.ok(host.calls.length > 20)
+  assert.equal(host.calls[0].method, 'workspace.readContext')
+  assert.equal(host.callsOf('workspace.readContext').length, 1)
+  for (const c of host.calls.slice(1)) assert.match(c.method, /^(workspace\.list|statusBar\.update|notifications\.show|settings\.get|storage\.[a-z]+)$/)
+  for (const never of ['terminal.focus', 'workspace.open', 'commands.run']) assert.equal(host.callsOf(never).length, 0, never)
+  // Every CLI command: a read of the fixed list. No `bot chats open`, no `bot item show`, no `orchestration send`.
+  const reads = (['bot', 'item', 'lavori', 'chat', 'schede', 'automazioni', 'posta', 'operai', 'sforzo'] as const).map((n) => COMANDI[n] as readonly string[])
+  assert.ok(f.lanci.length > 30)
+  for (const a of f.lanci) {
+    const args = a.filter((x) => x !== '--json')
+    assert.ok(reads.some((c) => c.length === args.length && c.every((x, i) => /^\{\w+\}$/.test(x) || x === args[i])), a.join(' '))
+  }
+  assert.equal(f.invii.length, 0)
+})
+
 test('worker: the pause runs from the end of a slow round, and an Orca event adds no round of its own', async () => {
   const f = finte()
   let ora = NOW
@@ -919,17 +1108,20 @@ test('worker: the pause runs from the end of a slow round, and an Orca event add
   const worker = await mountWorker({ default: lento, deactivate }, { host, events: ['agent.status.changed', 'workspace.changed', 'workspace.created', 'workspace.removed'], commands: ['show'] })
   attivo = worker
   const evento = () => worker.emit('agent.status.changed', { workspaceId: null, paneKey: 'p1', state: 'working', receivedAt: ora })
-  // A panel is open. The first round took many seconds, and the next one is still a whole pause away.
-  await worker.request('regia.quadro')
+  // A panel is open. The first round took many seconds, and the next one is still a whole pause away: since 0.9.8 a
+  // pause as long as the round it follows.
+  const primo = await worker.request('regia.quadro')
   assert.ok(ora - NOW > GIRO_CLI_MS, String(ora - NOW))
-  assert.equal(f.timer.at(-1)!.ms, GIRO_CLI_MS)
+  assert.equal(primo.durataGiro, ora - NOW)
+  assert.equal(f.timer.at(-1)!.ms, primo.durataGiro)
   // The panel reads the new picture, as it does after every round. Right after the round an event books nothing.
   await worker.request('regia.quadro')
   const prenotati = f.timer.length
   await evento()
   assert.equal(f.timer.length, prenotati)
   // The timed round starts, and an event arrives before it has read anything: no round right behind it.
-  ora += GIRO_CLI_MS
+  ora += f.timer.at(-1)!.ms
+  const inizio = ora
   let sblocca = () => {}
   trattieni = new Promise((r) => (sblocca = r))
   f.timer.at(-1)!.fn()
@@ -937,7 +1129,8 @@ test('worker: the pause runs from the end of a slow round, and an Orca event add
   sblocca()
   await new Promise((r) => setTimeout(r, 40))
   assert.equal(f.timer.length, prenotati + 1)
-  assert.equal(f.timer.at(-1)!.ms, GIRO_CLI_MS)
+  assert.ok(ora - inizio > GIRO_CLI_MS)
+  assert.equal(f.timer.at(-1)!.ms, ora - inizio)
 })
 
 test('worker, with a state file: only that file is read, and only its folder is watched', async () => {
@@ -2137,6 +2330,9 @@ test('the manifest adds nothing to what 0.8.4 contributed: same capabilities, ex
   assert.deepEqual(m.capabilities.map((c: { kind: string }) => c.kind).sort(), ['agent:read', 'notifications:show', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write'])
   assert.deepEqual(m.contributes.settings.map((x: { key: string }) => x.key), ['queueBot', 'titleFormat', 'laneOrder', 'animations', 'notifications', 'refreshSeconds', 'expectedBots', 'stateFile', 'orcaCli'])
   assert.deepEqual(Object.keys(m.contributes).sort(), ['commands', 'events', 'panels', 'settings', 'statusBarItems'])
+  // No hooks: Regia never blocks or rewrites what Orca or an agent does.
+  assert.equal('hooks' in m.contributes, false)
+  assert.equal(m.engines.orca, '>=1.4.259')
 })
 
 test('choices, no bot picked: a click sends nothing; the panel copies the answer and opens the chat', async () => {
@@ -2802,7 +2998,10 @@ test('the backlog of worker-show never grows past the cap, however many dispatch
 test('the panel waits two minutes for a picture, not the 30 seconds of the default: a slow CLI is not a dead worker', () => {
   const sorgente = readFileSync(new URL('../panel/regia.js', import.meta.url), 'utf8')
   assert.match(sorgente, /const ATTESA_QUADRO_MS = 120_000\b/)
-  assert.match(sorgente, /api\.plugin\.request\(nome, \{ timeoutMs: ATTESA_QUADRO_MS \}\)/)
+  // `plugin.request` takes (name, input, options): passed as the input, the wait did not apply (0.9.7; found by arkadiyg, #35).
+  assert.match(sorgente, /api\.plugin\.request\(nome, \{\}, \{ timeoutMs: ATTESA_QUADRO_MS \}\)/)
+  // Everywhere in the panel, `timeoutMs` is in the third argument.
+  for (const m of sorgente.matchAll(/plugin\.request\(([^\n]*)/g)) if (m[1].includes('timeoutMs')) assert.match(m[1], /^[^,]+, \{[^{}]*\}, \{ timeoutMs: [A-Z_]+ \}\)/, m[0])
 })
 
 test('the Office card of an agent leaves out the five state-file rows when no state file is set', async () => {
@@ -2940,11 +3139,17 @@ test('the banners tell slow from stopped: no «Not updating» while a slow round
   assert.deepEqual(guasti(base, NOW + 20_000), [])
   assert.equal(guasti(base, NOW + 45_000).length, 1)
   assert.match(guasti(base, NOW + 45_000)[0], /^Not updating: last data from /)
-  // A round that took 40 seconds: the next picture is due about 84 seconds after this one began. Until well after that, nothing.
+  // A round that took 40 seconds: the pause after it is 40 seconds too (0.9.8), so the next picture is due about 120
+  // seconds after this one began. Until well after that, nothing.
   const lento = { ...base, durataGiro: 40_000 }
   assert.deepEqual(guasti(lento, NOW + 45_000), [])
   assert.deepEqual(guasti(lento, NOW + 100_000), [])
-  assert.match(guasti(lento, NOW + 130_000)[0], /^Not updating: last data from /)
+  assert.deepEqual(guasti(lento, NOW + 130_000), [])
+  assert.match(guasti(lento, NOW + 160_000)[0], /^Not updating: last data from /)
+  // A round of 30 seconds and a pause of 30: the picture on screen is at most 90 seconds old when the next one comes.
+  assert.deepEqual(guasti({ ...base, durataGiro: 30_000 }, NOW + 90_000), [])
+  // A CLI that answers in 17 seconds: nothing in red just because the pause is longer.
+  assert.deepEqual(guasti({ ...base, durataGiro: 17_000 }, NOW + 3 * 17_000), [])
   // However slow the rounds, a worker that stopped is told within five minutes.
   assert.deepEqual(guasti({ ...base, durataGiro: 3_600_000 }, NOW + 299_000), [])
   assert.match(guasti({ ...base, durataGiro: 3_600_000 }, NOW + 301_000)[0], /^Not updating/)

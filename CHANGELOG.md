@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.9.8 — 2026-12-27
+
+It asks for the same capabilities and settings as 0.9.7, so updating needs no new approval. It runs no new command of the Orca CLI.
+
+Thank you to **arkadiyg**, who found that the panel's two-minute wait never applied and that commands for this computer could end up on a server (#35), and to **wangweijun-ai**, who timed Orca's window jumping to the front on Windows once a minute, to the millisecond, and switched Regia off and on to show the link (#34).
+
+### Fixed
+
+- **The panel really waits two minutes for the picture.** 0.9.7 said it did, but the wait was passed to Orca in the wrong place (as the request's data, not as its options), so Orca's 30 seconds still applied: where the first read takes longer than that, the panel could still say the worker was not answering. "refresh" still answers after 25 seconds at most with the picture it has. Thanks to arkadiyg (#35).
+
+- **Commands for this computer stay on this computer.** When Orca itself was started with `ORCA_ENVIRONMENT`, `ORCA_PAIRING_CODE` or `ORCA_REMOTE_PAIRING` set, its CLI sends every command that names no server to that server, and the plugin passed those variables on: the rounds could read the server and show it as this computer. The three variables are now left out of the environment the CLI is launched with. A command for a paired server says so itself, with `--environment`, as before. Thanks to arkadiyg (#35).
+
+### Changed
+
+- **Windows: the command `orca` by name alone is not run when it would be the app itself.** When no CLI answers, the last thing tried was the bare name `orca`. Windows looks for a bare name in the current folder before PATH, and the worker runs in Orca's own folder, where `orca` is `Orca.exe`: the app, not the CLI. That launch never answered a command (#2). It is now left out when the folder the worker runs in is the folder of the executable that runs it. The CLI is still looked for by its full path, and the "Orca CLI" setting still comes first. Nothing changes on macOS or Linux, or on Windows when the worker runs anywhere else.
+
+- **A slow CLI gets room.** The Orca CLI also serves your agents and you, and Regia read it on a fixed beat: 4 seconds after the previous read with the panel open, a minute with no panel open, however long a read took. Where a round of reads takes 20 seconds, that kept the CLI busy most of the time. The pause now follows the round before it: with the panel open it is at least as long as that round (the CLI is busy with Regia half of the time at most), and with no panel open nine times as long (about a tenth), five minutes at most. With a quick CLI nothing changes. Where the CLI is slow, the status bar item and the notifications can lag by up to five minutes with no panel open; opening the panel still reads at once. An Orca event inside the pause still adds no read. "Not updating" waits for the longer pause too: 30 seconds plus three times the last round, five minutes at most.
+
+### Not fixed: Orca's window jumping to the front on Windows (#34)
+
+Not confirmed as fixed, because we have no Windows machine and the cause is not proven. What was checked:
+
+- **Regia's own calls are ruled out by a test**, shipped in the package: at rest and with a panel open, with no click, the worker only calls `workspace.list`, `settings.get`, its own `storage`, `statusBar.update` and `notifications.show`, and only runs the read commands of its fixed list. Nothing that opens or focuses a window, a chat or a terminal. A once-a-minute round with nothing new calls `settings.get` once per setting and `workspace.list` once, and reads the CLI.
+- **In Orca's code** (1.4.324, read on macOS), the sequence in the report (window raised, always-on-top for 250 ms, focus) is reached only when a second Orca process is started for the same profile. No plugin call leads to it.
+- So the likely link is a command launch that starts `Orca.exe` itself instead of the CLI. The change above removes the one such launch in Regia's code. Whether that is what happens on the reporter's machine is not known: it needs a test there.
+
 ## 0.9.7 — 2026-12-24
 
 It asks for the same capabilities and settings as 0.9.6, so updating needs no new approval. It runs one more command of the Orca CLI, and only when you click a chat link: `orca bot chats open`, see below.

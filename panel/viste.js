@@ -186,10 +186,11 @@ export function motoreFermo(q, ora) {
 const TACE_DA_S = 60
 /**
  * Dopo quanti secondi senza un quadro nuovo si dice «Not updating». Di solito 30. Dove la CLI è lenta un giro dura decine di
- * secondi (`durataGiro`), e il quadro dopo arriva dopo un altro giro e la pausa tra i due: si aspettano due giri in più. Mai
- * più di cinque minuti: un worker fermo si dice comunque.
+ * secondi (`durataGiro`), e il quadro dopo arriva dopo la pausa tra i due giri, che dalla 0.9.8 è lunga quanto un giro
+ * (`pausaCli` nel worker), e dopo il giro stesso: dall'inizio di un giro alla fine del successivo passano tre giri. Mai più
+ * di cinque minuti: un worker fermo si dice comunque.
  */
-const attesaQuadro = (q) => Math.min(300, 30 + (typeof q.durataGiro === 'number' && q.durataGiro > 0 ? Math.round((2 * q.durataGiro) / 1000) : 0))
+const attesaQuadro = (q) => Math.min(300, 30 + (typeof q.durataGiro === 'number' && q.durataGiro > 0 ? Math.round((3 * q.durataGiro) / 1000) : 0))
 
 export function fonti(q, ora) {
   const f = q.fonti

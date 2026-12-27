@@ -60,6 +60,13 @@ export const COMANDI = {
 } as const
 export type NomeComando = keyof typeof COMANDI
 
+/**
+ * Le variabili d'ambiente con cui la CLI di Orca va a un altro computer senza che il comando lo dica: un server
+ * abbinato per nome, o un codice di abbinamento (in Orca: `REMOTE_RUNTIME_SELECTOR_ENV_KEYS`).
+ * Sta qui in alto perché `envPerLaCli` serve già mentre il modulo si carica (`MASCOTTE_ORCA`).
+ */
+export const VERSO_UN_SERVER = ['ORCA_ENVIRONMENT', 'ORCA_PAIRING_CODE', 'ORCA_REMOTE_PAIRING'] as const
+
 /** L'id di un bot è un UUID: solo così entra in un comando. */
 export const ID_BOT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** L'id di una consegna come lo dà `worker-list` (`ctx_…`): lettere, cifre, `_` e `-`, mai un `-` in testa. Solo così entra in un comando. */
@@ -76,8 +83,17 @@ export type Posto = {
   eseguibile?: string
   /** Lo script con cui il worker è partito: dentro un'Orca installata sta in `…/app.asar.unpacked/…`. */
   script?: string
+  /** La cartella in cui gira il worker: su Windows un comando lanciato col nome solo si cerca prima lì, poi nel PATH. */
+  cartella?: string
 }
-export const postoVero = (): Posto => ({ sistema: process.platform, ambiente: process.env, risorse: (process as { resourcesPath?: string }).resourcesPath, eseguibile: process.execPath, script: process.argv[1] })
+const cartellaVera = (): string | undefined => {
+  try {
+    return process.cwd()
+  } catch {
+    return undefined
+  }
+}
+export const postoVero = (): Posto => ({ sistema: process.platform, ambiente: process.env, risorse: (process as { resourcesPath?: string }).resourcesPath, eseguibile: process.execPath, script: process.argv[1], cartella: cartellaVera() })
 /** Le case dei bot di Orca: in ognuna un bot.json e, se il bot ha caricato un'immagine, il suo avatar.png. Si leggono e basta. */
 export const CASE_BOT = '~/.orca/bots'
 /**
@@ -222,7 +238,11 @@ export type LinguaCondivisa = {
 /**
  * L'ambiente per la CLI. Orca avvia il worker con un ambiente ridotto, e su Windows in quell'ambiente
  * non ci sono APPDATA né LOCALAPPDATA: la CLI senza APPDATA non trova il runtime di Orca, e risponde
- * `runtime_unavailable` a ogni comando. Qui si rimmettono, se mancano; tutto il resto resta com'è.
+ * `runtime_unavailable` a ogni comando. Qui si rimmettono, se mancano.
+ *
+ * Si tolgono le variabili che manderebbero la CLI a un server (`VERSO_UN_SERVER`): se Orca è stato avviato con una
+ * di quelle, ogni comando che non nomina un server andrebbe lì, e i giri leggerebbero il server credendo di leggere
+ * questo computer. Un comando per un server lo dice da sé, con `--environment` (`aServer`). Tutto il resto resta com'è.
  */
 export function envPerLaCli(
   ambiente: Record<string, string | undefined> = process.env,
@@ -230,6 +250,8 @@ export function envPerLaCli(
   sistema = process.platform
 ): Record<string, string | undefined> {
   const env = { ...ambiente }
+  // Su Windows i nomi delle variabili non distinguono le maiuscole.
+  for (const nome of Object.keys(env)) if ((VERSO_UN_SERVER as readonly string[]).includes(sistema === 'win32' ? nome.toUpperCase() : nome)) delete env[nome]
   if (sistema === 'win32') {
     env.APPDATA ??= win32.join(casa, 'AppData', 'Roaming')
     env.LOCALAPPDATA ??= win32.join(casa, 'AppData', 'Local')
@@ -436,7 +458,21 @@ export function eseguibiliCli(percorsoOrca: string, casa: string, posto: Posto =
   const { sistema, ambiente, risorse, eseguibile, script } = posto
   const dellApp =
     sistema === 'linux' ? cliDiLinux(casa, sistema, ambiente, risorse ?? '', script ?? '') : sistema === 'win32' ? cliDiWindows(sistema, risorse ?? '', eseguibile ?? '', casa) : sistema === 'darwin' ? [ORCA_APP] : []
-  return [...new Set([percorsoOrca.trim() && espandi(percorsoOrca.trim(), casa), ...dellApp, sistema === 'linux' ? 'orca-ide' : 'orca'].filter(Boolean))] as string[]
+  const nelPath = sistema === 'linux' ? 'orca-ide' : nomeSoloEIlWorker(posto) ? '' : 'orca'
+  return [...new Set([percorsoOrca.trim() && espandi(percorsoOrca.trim(), casa), ...dellApp, nelPath].filter(Boolean))] as string[]
+}
+
+/**
+ * Su Windows il nome solo `orca` sarebbe l'eseguibile che fa girare il worker? Lì un comando senza cartella si cerca prima
+ * nella cartella in cui si è, poi nel PATH, provando `.com` e `.exe`: se il worker gira nella cartella dell'app ed è
+ * `Orca.exe` a farlo girare, `orca` è `Orca.exe`, cioè l'app e non la CLI. Non ha mai risposto a un comando (issue pubblica
+ * #2: `MODULE_NOT_FOUND`), e un secondo avvio dell'app è l'unica strada con cui Orca porta la sua finestra davanti da sola
+ * (issue pubblica #34): quel nome lì non si prova. In ogni altro caso resta l'ultimo dell'elenco, come prima.
+ */
+export function nomeSoloEIlWorker(posto: Posto): boolean {
+  if (posto.sistema !== 'win32' || !posto.eseguibile || !posto.cartella) return false
+  const cartella = (p: string) => win32.normalize(p).replace(/[\\/]+$/, '').toLowerCase()
+  return /^orca(\.exe|\.com)?$/i.test(win32.basename(posto.eseguibile)) && cartella(win32.dirname(posto.eseguibile)) === cartella(posto.cartella)
 }
 
 /** L'eseguibile della CLI per un comando fuori dai giri: quello che ha appena risposto ai giri in lettura, o il primo dell'elenco. */

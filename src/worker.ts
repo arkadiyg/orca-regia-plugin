@@ -27,20 +27,35 @@ const COMANDO = EDIZIONE.comando ?? 'show'
 const CHIAVI: readonly string[] = EDIZIONE.chiavi ?? ['queueBot', 'titleFormat', 'laneOrder', 'animations', 'refreshSeconds', 'notifications', 'expectedBots', 'stateFile', 'orcaCli']
 const PRIMO_GIRO_MS = 1500
 /**
- * La pausa dalla fine di un giro sulla CLI al successivo. In ogni giro ci sono sempre la coda dell'orchestratore, gli stati
+ * La pausa più corta dalla fine di un giro sulla CLI al successivo, con un pannello aperto (quella vera: `pausaCli`). In ogni giro ci sono sempre la coda dell'orchestratore, gli stati
  * degli agenti e la posta; il resto (item, lavori e chat degli altri bot, automazioni) va a rotazione, e
  * l'impostazione «refreshSeconds» dice in quanto tempo la rotazione fa il giro completo.
  */
 export const GIRO_CLI_MS = 4000
-/** Quanto «refresh» aspetta il giro intero prima di rispondere col quadro che c'è: meno dei 30 secondi che un pannello aspetta di suo. */
+/**
+ * Quanto «refresh» aspetta il giro intero prima di rispondere col quadro che c'è: meno dei 30 secondi che Orca aspetta di suo.
+ * Dalla 0.9.8 il pannello ne aspetta davvero 120, ma il tasto non deve restare fermo due minuti.
+ */
 export const ATTESA_TUTTO_MS = 25_000
 /**
- * Senza un pannello aperto il worker va a riposo: il giro sulla CLI parte una volta al minuto, e gli eventi di
+ * Senza un pannello aperto il worker va a riposo: il giro sulla CLI parte una volta al minuto (di più se la CLI è lenta: `pausaCli`), e gli eventi di
  * Orca non ne fanno partire altri. La barra di stato e gli avvisi restano vivi, solo più lenti. Il pannello si
  * sente da quello che chiede: a ogni giro il worker lo avvisa (`regia.cambiato`) e lui rilegge il quadro.
  */
 export const GIRO_A_RIPOSO_MS = 60_000
-/** Se dall'inizio del giro prima, e ancora da così, nessun pannello ha chiesto niente, non ce n'è uno aperto. */
+/** Mai più di così tra due giri sulla CLI, per quanto sia lenta: la barra di stato e gli avvisi restano vivi. */
+export const PAUSA_MASSIMA_MS = 300_000
+/**
+ * Quanto si aspetta dalla fine di un giro sulla CLI al successivo, sapendo quanto è durato l'ultimo (`durataMs`): la CLI
+ * di Orca serve anche agli agenti e a chi la usa a mano, e Regia non la deve tenere occupata. Con un pannello aperto la
+ * pausa è almeno lunga quanto il giro (al massimo metà del tempo sulla CLI); a riposo nove volte il giro (circa un decimo).
+ * Con una CLI svelta non cambia niente: 4 secondi con un pannello aperto, un minuto a riposo.
+ */
+export function pausaCli(riposo: boolean, durataMs: number): number {
+  const durata = Number.isFinite(durataMs) && durataMs > 0 ? durataMs : 0
+  return Math.min(PAUSA_MASSIMA_MS, riposo ? Math.max(GIRO_A_RIPOSO_MS, 9 * durata) : Math.max(GIRO_CLI_MS, durata))
+}
+/** Se da così tanto prima della fine del giro precedente (o dell'inizio di questo, per il primo) nessun pannello ha chiesto niente, non ce n'è uno aperto. */
 const PANNELLO_VIVO_MS = 15_000
 /** Dopo un evento di Orca o un file che cambia si aspetta un attimo, per prenderne più d'uno insieme. */
 const DOPO_EVENTO_MS = 400
@@ -94,6 +109,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   let scadenza = Infinity
   let ultimoGiro = -Infinity
   let ultimoCli = -Infinity
+  // Quando è finito l'ultimo giro: è da lì che un pannello aperto viene avvisato e richiede il quadro.
+  let fineGiro = Infinity
   // L'ultima richiesta di un pannello, e se il worker è a riposo perché nessun pannello è aperto.
   let ultimoPannello = -Infinity
   let riposo = false
@@ -967,11 +984,14 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     if (!inCorso) {
       timer?.annulla()
       scadenza = Infinity
+      const finePrima = fineGiro
       inCorso = giro().finally(() => {
         inCorso = null
-        // Un pannello aperto chiede il quadro a ogni giro: se nessuno ha chiesto niente da prima che questo
-        // cominciasse, si va a riposo (un giro lento non conta come pannello chiuso).
-        riposo = ultimoPannello < ultimoGiro - PANNELLO_VIVO_MS
+        fineGiro = dip.adesso()
+        // Un pannello aperto chiede il quadro a ogni giro, appena il giro prima glielo dice: se nessuno ha chiesto niente
+        // da prima che quello finisse, si va a riposo (un giro lento non conta come pannello chiuso, e nemmeno una pausa
+        // lunga tra due giri: con una CLI lenta il pannello ha chiesto per l'ultima volta una pausa intera fa).
+        riposo = ultimoPannello < Math.min(ultimoGiro, finePrima) - PANNELLO_VIVO_MS
         // Qualcuno ha chiesto un giro mentre questo girava: parte appena si può. Altrimenti il prossimo
         // è quello a tempo sulla CLI.
         if (daFare.cli || daFare.ancora) programma(DOPO_EVENTO_MS)
@@ -998,8 +1018,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     })
   }
 
-  /** Quanto si aspetta dalla fine di un giro sulla CLI: 4 secondi con un pannello aperto, un minuto a riposo. */
-  const traGiriCli = (): number => (riposo ? GIRO_A_RIPOSO_MS : GIRO_CLI_MS)
+  /** Quanto si aspetta dalla fine di un giro sulla CLI: 4 secondi con un pannello aperto, un minuto a riposo, di più se la CLI è lenta (`pausaCli`). */
+  const traGiriCli = (): number => pausaCli(riposo, durataCli)
 
   /**
    * Un pannello ha chiesto qualcosa: è aperto. Se il worker era a riposo, un giro subito. Un giro normale, non uno
@@ -1023,12 +1043,12 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   }
 
   /**
-   * Un evento di Orca. Il giro a tempo parte comunque entro GIRO_CLI_MS dalla fine del precedente (un minuto a
-   * riposo): un evento non ne aggiunge, o con tanti agenti al lavoro i giri tornerebbero uno dietro l'altro.
+   * Un evento di Orca. Il giro a tempo parte comunque entro la pausa (`traGiriCli`) dalla fine del precedente:
+   * un evento non ne aggiunge, o con tanti agenti al lavoro i giri tornerebbero uno dietro l'altro.
    * Mentre un giro gira non si chiede niente, nemmeno prima che abbia cominciato a leggere.
    */
   function daEvento(): void {
-    if (inCorso || dip.adesso() - ultimoCli < GIRO_CLI_MS) return
+    if (inCorso || dip.adesso() - ultimoCli < traGiriCli()) return
     chiedi(true)
   }
 
