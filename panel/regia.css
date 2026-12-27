@@ -614,6 +614,14 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .fascia h3 i { width: 9px; height: 9px; flex: none; background: var(--p); }
 .fascia.f3 h3 i { background: none; border: 1.5px solid var(--tenue); }
 .fascia h3 small { font: inherit; font-weight: 400; color: var(--tenue); }
+/* Le righe mandate, in fondo a «Waiting on you»: un gruppo chiuso che dice quante sono; aperto, cosa è partito e a chi. */
+.fascia.inviate { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--riga); }
+.fascia.inviate h3 { padding: 0; }
+.fi-apre { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 0 6px; color: var(--testo2); font-weight: 700; }
+.fi-apre .apre { width: 1ch; color: var(--tenue); }
+.fi-apre:hover { color: var(--testo); }
+.fr-ok { flex-basis: 100%; color: var(--verde); overflow-wrap: anywhere; }
+.scelta .invio-ora { margin-left: auto; flex: none; color: var(--blu); font-weight: 700; white-space: nowrap; }
 /* Una riga: posizione, foto, titolo e sotto chi e perché; a destra la priorità e l'età. */
 .fr { border-top: 1px solid var(--riga2); min-width: 0; }
 .fr-su { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: start; }

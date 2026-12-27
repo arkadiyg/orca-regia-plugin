@@ -38,8 +38,8 @@ let vista = 'panoramica'
 // Della fila unica (la Queue di default): `modo` («fila», o «corsie» per le corsie di prima; resta nello storage del
 // pannello), `scheda` (aspettano te, in corso, in attesa, previsti), `botFila` (il bot a cui è ristretta), `richiuse`
 // (le righe chiuse a mano: le prime due partono aperte), `menuP` (la riga col menu della priorità aperto) e `chiedi`
-// (l'anteprima e gli esiti di «Ask the bots to set it»).
-const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, modo: 'fila', scheda: 'tu', botFila: '', richiuse: [], menuP: '', chiedi: {} }
+// (l'anteprima e gli esiti di «Ask the bots to set it»), `inviateAperte` (il gruppo «Sent, waiting for the bot» aperto).
+const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, modo: 'fila', scheda: 'tu', botFila: '', richiuse: [], menuP: '', chiedi: {}, inviateAperte: false }
 const CHIAVE_CHIUSE = 'coda.corsieChiuse'
 const CHIAVE_MODO = 'coda.modo'
 // Fuori da Orca (la pagina dal vivo) qualche richiesta non c'è: lì la priorità si legge e basta.
@@ -481,7 +481,12 @@ async function scegli(d) {
     return
   }
   const chiave = V.chiaveScelta(voce.uid, voce.domanda.evento, q, quesito.multi ? o : undefined)
-  if (!V.botScelte(quadro, voce)) return copiaEApri(d, voce, q, o, chiave)
+  const bot = V.botScelte(quadro, voce)
+  if (!bot) return copiaEApri(d, voce, q, o, chiave)
+  // La riga dopo questa, com'è adesso: se questa esce (tutte le sue scelte partite), il fuoco va lì.
+  const righe = [...document.querySelectorAll('[data-fila-riga]')]
+  const qui = righe.findIndex((x) => x.dataset.filaRiga === voce.uid)
+  const dopo = qui >= 0 && righe[qui + 1] ? righe[qui + 1].dataset.k : ''
   const spento = await mandaScelta(voce, q, o, chiave)
   if (spento) return copiaEApri(d, voce, q, o, chiave)
   // La stessa domanda su altri item dello stesso bot (una riga sola nella fila): la stessa scelta va a ognuno, uno
@@ -492,6 +497,25 @@ async function scegli(d) {
     if (!gemella || gemella.stato !== 'needs_you' || !gemella.domanda?.evento || sua?.opzioni?.[o]?.etichetta !== quesito.opzioni[o].etichetta) continue
     await mandaScelta(gemella, q, o, V.chiaveScelta(gemella.uid, gemella.domanda.evento, q, sua.multi ? o : undefined))
   }
+  await dopoLInvio(voce.uid, quesito.opzioni[o].etichetta, bot, dopo)
+}
+
+/**
+ * Dopo un invio: il quadro del worker dice già se la voce è tutta mandata. Se lo è, la riga è uscita da quelle che
+ * aspettano: lo si dice (anche a chi usa un lettore di schermo: l'avviso è una regione viva) e il fuoco va sulla riga
+ * dopo, o sul gruppo delle mandate se non ce n'è un'altra. Se resta (un'altra domanda da scegliere, un invio non
+ * riuscito, un item della riga rimasto indietro) non si muove niente: l'esito è scritto sotto la domanda.
+ */
+async function dopoLInvio(uid, etichetta, bot, dopo) {
+  await carica()
+  if (!quadro) return
+  const voce = V.vociPerUid(quadro.coda).get(uid)
+  const nellaFila = vista === 'coda' && scelte.modo !== 'corsie'
+  const riga = nellaFila ? V.righeFila(quadro).find((r) => r.uid === uid || r.gemelle.some((g) => g.uid === uid)) : null
+  const uscita = nellaFila ? Boolean(riga && riga.mandata) : Boolean(voce && voce.inviata && !voce.inviata.fermo)
+  if (!uscita) return
+  avviso(T.fila.sentAnnounce(etichetta, bot))
+  if (nellaFila) (conChiave(dopo) || conChiave('fila-inviate'))?.focus({ preventScroll: true })
 }
 
 /**
@@ -790,6 +814,9 @@ document.addEventListener('click', async (evento) => {
     const aperta = el.getAttribute('aria-expanded') === 'true'
     scelte.aperte = aperta ? scelte.aperte.filter((u) => u !== d.filaRiga) : [...scelte.aperte.filter((u) => u !== d.filaRiga), d.filaRiga]
     scelte.richiuse = aperta ? [...scelte.richiuse.filter((u) => u !== d.filaRiga), d.filaRiga] : scelte.richiuse.filter((u) => u !== d.filaRiga)
+    disegna()
+  } else if ('filaInviate' in d) {
+    scelte.inviateAperte = !scelte.inviateAperte
     disegna()
   } else if ('filaPSet' in d) {
     await cambiaPriorita(d.filaPSet, d.p === '' ? null : Number(d.p), String(d.anche || '').split(' ').filter(Boolean))

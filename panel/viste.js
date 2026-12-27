@@ -457,7 +457,7 @@ function elencoTabellone(q, v, filtrato) {
 export function piede(q, modo = 'corsie') {
   // Con la fila unica (`modo` «fila») il numero è quello della fila: le righe che aspettano, di tutti i bot. Con le corsie, come prima.
   const unica = modo === 'fila'
-  const c = contiTabellone(q), n = unica ? righeFila(q).filter((r) => r.scheda === 'tu').length : q.coda.decidi.length, oggi = unica ? 0 : q.coda.oggi
+  const c = contiTabellone(q), n = unica ? daDecidereFila(q).length : q.coda.decidi.length, oggi = unica ? 0 : q.coda.oggi
   const coda = n || oggi ? [n ? T.piede.toDecide(n) : '', oggi ? T.piede.today(oggi) : ''].filter(Boolean).join(' · ') : T.piede.nothing
   return `<button type="button" class="vai-coda"${azVai('coda')} title="${T.piede.goTo(unica ? T.coda.theQueue : laCoda(q.coda))}">${coda}</button> · ${plurale(c.agenti, ...T.n.agent)} · ${T.piede.working(c.lavoro)}${q.fonti.motore.spento ? '' : ` · ${plurale(q.incroci.length, ...T.n.overlap)}`}`
 }
@@ -466,7 +466,7 @@ export function piede(q, modo = 'corsie') {
 export function schede(q, modo = 'corsie') {
   // Il numero della Queue è quello che la vista mostra: con la fila unica (`modo` «fila», lo dice regia.js), le righe che
   // aspettano una risposta; con le corsie «Decide now», come prima.
-  const daDecidere = modo === 'fila' ? righeFila(q).filter((r) => r.scheda === 'tu').length : q.coda.decidi.length
+  const daDecidere = modo === 'fila' ? daDecidereFila(q).length : q.coda.decidi.length
   return [
     ['panoramica', T.schede.overview, q.bot.length, ''],
     ['coda', T.schede.queue, daDecidere, daDecidere ? 'aspetta' : ''],
@@ -1490,7 +1490,7 @@ export function esitiDi(q, locali = {}) {
  */
 export const botScelte = (q, v) =>
   // Dove le scelte vanno a chi tiene la coda, quella su un item di un altro bot (sta nella fila unica) va a quel bot.
-  EDIZIONE.scelteAllaCoda ? (v && (q.coda.altre || []).some((x) => x.uid === v.uid) ? v.bot : q.coda.bot) : q.invioScelte && q.invioScelte.suo ? (v ? v.bot || q.coda.bot || T.coda.theBotThatAsked : T.coda.theBotThatAsked) : q.invioScelte && q.invioScelte.bot ? q.invioScelte.bot : null
+  EDIZIONE.scelteAllaCoda ? (v && (q.coda.altre || []).some((x) => x.uid === v.uid) ? v.bot : q.coda.bot || (v && v.bot) || '') : q.invioScelte && q.invioScelte.suo ? (v ? v.bot || q.coda.bot || T.coda.theBotThatAsked : T.coda.theBotThatAsked) : q.invioScelte && q.invioScelte.bot ? q.invioScelte.bot : null
 
 /**
  * Il testo della risposta copiato quando niente parte: come lo scriverebbe la risposta rapida di Orca
@@ -1572,7 +1572,7 @@ function domanda(v, dove, esiti, bot, verso, gemelle = []) {
         const premuta = suo && suo.stato !== 'cambiata'
         const fa = suo && suo.stato === 'inviata' ? T.coda.sentTo(bot) : bot ? T.coda.sendsTo(bot) : T.coda.copiesAndOpens(chi)
         const dice = `${LETTERE[i] || '·'}: ${o.etichetta}${si ? ` (${T.coda.recommended})` : ''}. ${fa}`
-        return `<button type="button" class="scelta${si ? ' si' : ''}${premuta ? ` premuta ${suo.stato}` : ''}" data-scelta="${e(v.uid)}" data-evento="${e(d.evento)}" data-q="${q}" data-o="${i}"${gemelle.length ? ` data-anche="${e(gemelle.map((g) => g.uid).join(' '))}"` : ''}${bot ? '' : verso.azione} data-k="scelta:${dove}:${e(v.uid)}:${q}:${i}" title="${e(dice)}"${spento ? ' disabled' : ''}${premuta ? ' aria-current="true"' : ''}><b class="lettera" aria-hidden="true">${LETTERE[i] || '·'}</b><span class="op-testo">${e(o.etichetta)}${o.dettaglio ? `<span class="spiega">${e(o.dettaglio)}</span>` : ''}</span>${suo && suo.stato === 'inviata' ? '<span class="spunta" aria-hidden="true">✓</span>' : si ? `<span class="consigliata">${T.coda.recommended}</span>` : ''}</button>`
+        return `<button type="button" class="scelta${si ? ' si' : ''}${premuta ? ` premuta ${suo.stato}` : ''}" data-scelta="${e(v.uid)}" data-evento="${e(d.evento)}" data-q="${q}" data-o="${i}"${gemelle.length ? ` data-anche="${e(gemelle.map((g) => g.uid).join(' '))}"` : ''}${bot ? '' : verso.azione} data-k="scelta:${dove}:${e(v.uid)}:${q}:${i}" title="${e(dice)}"${spento ? ' disabled' : ''}${premuta ? ' aria-current="true"' : ''}><b class="lettera" aria-hidden="true">${LETTERE[i] || '·'}</b><span class="op-testo">${e(o.etichetta)}${o.dettaglio ? `<span class="spiega">${e(o.dettaglio)}</span>` : ''}</span>${suo && suo.stato === 'inviata' ? '<span class="spunta" aria-hidden="true">✓</span>' : suo && suo.stato === 'invio' ? `<span class="invio-ora">${T.fila.sendingShort}</span>` : si ? `<span class="consigliata">${T.coda.recommended}</span>` : ''}</button>`
       })
       const nota = x.multi ? `<p class="muto nota-multi">${bot ? T.coda.pickManyEach(e(bot)) : T.coda.pickMany}</p>` : ''
       return `<div class="quesito" role="group" aria-label="${e(x.chiede)}"><p class="chiede">${molti ? `<b class="num">${q + 1}.</b> ` : ''}${e(x.chiede)}</p>${tasti.length ? `<div class="scelte">${tasti.join('')}</div>${nota}` : ''}${fatti.map((es) => esitoScelta(es, x.opzioni[es.o], bot || '', chi)).join('')}${delleGemelle.flatMap(({ g, fatti: f }) => f.map((es) => esitoGemella(g, es))).join('')}</div>`
@@ -1620,13 +1620,16 @@ function decisione(v, ora, verso, esiti, bot, lavora = '') {
 
 /** Una voce in corsia: pallino, testo senza il progetto, stato breve, età, scadenza. Un clic apre la domanda. */
 function voceCorsia(v, ora, aperta, verso, esiti, bot, lavora = '') {
-  const [k, testo] = STATO_BREVE[v.stato] || [chiave((STATO_ITEM[v.stato] || ['fermo'])[0]), (STATO_ITEM[v.stato] || [0, v.stato])[1]]
+  // Una voce mandata dice che è partita e a che ora, non più che aspetta; dopo dieci minuti senza che il bot la tocchi, lo dice.
+  const [k, testo] = v.inviata ? (v.inviata.fermo ? ['aspetta', T.fila.sentStale(durata((ora - v.inviata.quando) / 1000), bot || v.bot || T.coda.theBot)] : ['finito', T.fila.sentShort(bot || v.bot || T.coda.theBot, oraDi(v.inviata.quando))]) : STATO_BREVE[v.stato] || [chiave((STATO_ITEM[v.stato] || ['fermo'])[0]), (STATO_ITEM[v.stato] || [0, v.stato])[1]]
   const da = eta(v, ora), id = `task-${v.numero}`
   return `<li class="voce p${v.priorita}${v.conPallino || v.priorita < 3 ? '' : ' grigia'}${aperta ? ' aperta' : ''}"><button type="button" class="voce-testa" data-voce="${e(v.uid)}" data-k="voce:${e(v.uid)}" aria-expanded="${aperta ? 'true' : 'false'}" aria-controls="${id}">${pallino(v)}<span class="cosa">${e(v.testo)}</span><span class="sotto"><span class="st c-${k}">${e(testo)}</span>${da ? `<span class="num">${T.coda.open(da)}</span>` : ''}${scadenza(v, ora)}${vecchioSu(v)}${lavora}</span></button>
     <div class="dettaglio" id="${id}"${aperta ? '' : ' hidden'}>${domanda(v, 'voce', esiti, bot, verso)}${v.chi ? `<div class="muto">${e(v.chi)}</div>` : ''}<button type="button" class="collega"${verso.azione}>${e(verso.dice)} ›</button></div></li>`
 }
 
-const FILTRI = { oggi: (v) => v.oggi, decidere: (v) => v.stato === 'needs_you', corso: (v) => v.stato === 'in_progress' }
+/** Una voce con tutte le scelte mandate, che il bot ha ancora tempo di raccogliere: non è più da decidere. */
+const voceMandata = (v) => Boolean(v.inviata && !v.inviata.fermo)
+const FILTRI = { oggi: (v) => v.oggi && !voceMandata(v), decidere: (v) => v.stato === 'needs_you' && !voceMandata(v), corso: (v) => v.stato === 'in_progress' }
 const NIENTE = T.coda.nothing
 
 /**
@@ -1734,6 +1737,9 @@ function stessaDomanda(a, b) {
  * stessa domanda: stanno in questa riga, e una scelta va a ognuno) e i `rimandi` (gli altri doppioni, che restano
  * righe a sé).
  */
+/** Le righe che aspettano una risposta e sono ancora da decidere: quelle già mandate, per chi usa il pannello, sono fatte. */
+export const daDecidereFila = (q) => righeFila(q).filter((r) => r.scheda === 'tu' && !r.mandata)
+
 export function righeFila(q) {
   const c = q.coda
   const voci = vociPerUid(c)
@@ -1745,7 +1751,7 @@ export function righeFila(q) {
     if (prese.has(f.uid)) continue
     if (f.tipo === 'agente') {
       const attesa = attese.get(f.uid)
-      if (attesa) righe.push({ f, uid: f.uid, scheda: 'tu', attesa, bot: f.botId ? bot.get(f.botId) : undefined, gemelle: [], rimandi: [] })
+      if (attesa) righe.push({ f, uid: f.uid, scheda: 'tu', attesa, bot: f.botId ? bot.get(f.botId) : undefined, gemelle: [], rimandi: [], mandata: false, ferma: false })
       continue
     }
     const v = voci.get(f.uid)
@@ -1754,7 +1760,13 @@ export function righeFila(q) {
     const doppi = scheda === 'tu' ? (f.doppioni || []).map((uid) => ({ f: inFila.get(uid), v: voci.get(uid) })).filter((d) => d.f && d.v && d.v.stato === 'needs_you') : []
     const gemelle = doppi.filter((d) => !prese.has(d.f.uid) && d.f.botId && d.f.botId === f.botId && stessaDomanda(v, d.v))
     for (const g of gemelle) prese.add(g.f.uid)
-    righe.push({ f, uid: f.uid, scheda, v, bot: f.botId ? bot.get(f.botId) : undefined, gemelle: gemelle.map((g) => g.v), rimandi: doppi.filter((d) => !gemelle.includes(d)).map((d) => d.v) })
+    // Mandata: ogni item della riga ha tutte le sue scelte partite, e il bot ha ancora tempo per raccoglierle. Per chi
+    // usa il pannello è fatta: non conta tra le righe che aspettano, e sta nel gruppo «sent, waiting for the bot».
+    // Ferma: tutte partite, ma da più di dieci minuti il bot non ha toccato un item: torna tra quelle che aspettano.
+    const membri = [v, ...gemelle.map((g) => g.v)]
+    const partite = scheda === 'tu' && membri.every((m) => m.inviata)
+    const ferma = partite && membri.some((m) => m.inviata.fermo)
+    righe.push({ f, uid: f.uid, scheda, v, bot: f.botId ? bot.get(f.botId) : undefined, gemelle: gemelle.map((g) => g.v), rimandi: doppi.filter((d) => !gemelle.includes(d)).map((d) => d.v), mandata: partite && !ferma, ferma })
   }
   return righe
 }
@@ -1777,8 +1789,10 @@ function siglaFila(b) {
 const fotoAgente = () => `<span class="fpfp"><span class="pfp segno-t" aria-hidden="true"><b>${T.fila.agentSign}</b></span></span>`
 
 /** Perché una riga è dov'è, in parole: solo quello che il worker ha calcolato. */
-function motiviFila(r, ora) {
+function motiviFila(r, ora, q) {
   const detti = []
+  // Mandata da più di dieci minuti e il bot non l'ha raccolta: è il primo motivo, perché è per questo che la riga è tornata.
+  if (r.ferma) detti.push(T.fila.sentStale(durata((ora - Math.max(...[r.v, ...r.gemelle].map((m) => m.inviata.quando))) / 1000), botScelte(q, r.v) || r.f.bot))
   if (r.attesa && r.attesa.da) detti.push(T.fila.stoppedFor(durata((ora - r.attesa.da) / 1000)))
   for (const m of r.f.precedenza.motivi) {
     if (m.chiave === 'scaduta' || m.chiave === 'scadenza') {
@@ -1825,7 +1839,7 @@ function doveVaScelta(q, v) {
 /** Una riga di «Waiting on you»: un item (si apre, con le sue domande) o un agente fermo in un terminale (si apre in Orca). */
 function rigaFila(r, n, k, ora, q, vista, esiti) {
   const f = r.f
-  const motivi = motiviFila(r, ora).map((m) => `<span class="mot">${e(m)}</span>`).join('')
+  const motivi = motiviFila(r, ora, q).map((m) => `<span class="mot">${e(m)}</span>`).join('')
   const menu = vista.menuP === r.uid && vista.puoPriorita !== false
   if (r.attesa) {
     const a = r.attesa
@@ -1854,6 +1868,18 @@ function rigaFila(r, n, k, ora, q, vista, esiti) {
 function rigaPiana(r, ora, q) {
   const v = r.v
   return `<li class="fr piana" data-riga="${e(r.uid)}"><div class="fr-su"><span class="fr-apre">${r.bot ? fotoFila(r.bot) : fotoAgente()}<span class="fr-c"><span class="fr-t">${e(titoloFila(q, v))}</span><span class="fr-m"><span class="chi">${e(r.bot ? nomeBreve(r.bot) : r.f.bot)}</span>${vecchioSu(v)}${v.lavora ? suCosa(v.lavora, q) : ''}${v.attende ? `<span class="fr-w">${e(v.attende)}</span>` : ''}</span></span></span><span class="fr-d">${v.da ? `<span class="fr-eta num" title="${T.fila.lastActivity}">${e(fa(v.da, ora))}</span>` : ''}</span></div></li>`
+}
+
+/**
+ * Una riga del gruppo «Sent, waiting for the bot»: foto, titolo, e per ogni scelta partita cosa è stato mandato, a chi e
+ * a che ora; a destra il tasto che apre la chat. Regia non scrive sull'item: dice «sent», mai che è stato registrato.
+ */
+function rigaInviata(r, ora, q, esiti) {
+  const verso = versoChat(q, r.v)
+  const bot = botScelte(q, r.v) || r.f.bot
+  const membri = [r.v, ...r.gemelle]
+  const partite = membri.flatMap((v) => quesitiDi(v).flatMap((x, i) => esitiDomanda(v, i, x, esiti).filter((es) => es.stato === 'inviata').map((es) => `<span class="fr-ok">${e(T.fila.sentLine(x.opzioni[es.o].etichetta, bot, es.quando ? oraDi(es.quando) : oraDi(v.inviata.quando)))}${membri.length > 1 ? ` <span class="muto">${T.fila.forItem(e(v.numero))}</span>` : ''}</span>`)))
+  return `<li class="fr piana inviata" data-riga="${e(r.uid)}"><div class="fr-su"><span class="fr-apre">${r.bot ? fotoFila(r.bot) : fotoAgente()}<span class="fr-c"><span class="fr-t">${e(titoloFila(q, r.v))}</span><span class="fr-m"><span class="chi">${e(r.bot ? nomeBreve(r.bot) : r.f.bot)}</span>${vecchioSu(r.v)}${partite.join('')}</span></span></span><span class="fr-d"><button type="button" class="collega"${verso.azione} data-k="fri-chat:${e(r.uid)}">${T.fila.openChat}</button></span></div></li>`
 }
 
 /** Quanti item in fila non hanno una priorità nel titolo: sono quelli per cui si può chiedere ai bot di scriverla. */
@@ -1906,10 +1932,15 @@ export function fila(q, ora, vista = {}) {
   if (!righe.length && !c.rinviate && !q.bot.some((b) => !b.soloMotore)) return `<p class="niente">${!q.fonti.cli.ok ? T.coda.noCli(T.coda.theQueue) : T.coda.noBots}</p>`
   const scheda = SCHEDE_FILA.includes(vista.scheda) ? vista.scheda : 'tu'
   const scelto = vista.botFila && q.bot.some((b) => b.id === vista.botFila) ? vista.botFila : ''
-  const conti = Object.fromEntries(SCHEDE_FILA.map((s) => [s, righe.filter((r) => r.scheda === s).length]))
-  const dellaScheda = righe.filter((r) => r.scheda === scheda)
-  const inVista = dellaScheda.filter((r) => !scelto || r.f.botId === scelto)
   const esiti = esitiDi(q, vista.esiti || {})
+  // Le righe mandate non contano: né nella scheda, né nella striscia. Stanno in fondo a «Waiting on you», in un gruppo chiuso.
+  const conti = Object.fromEntries(SCHEDE_FILA.map((s) => [s, righe.filter((r) => r.scheda === s && !r.mandata).length]))
+  const dellaScheda = righe.filter((r) => r.scheda === scheda && !r.mandata)
+  const mandate = scheda === 'tu' ? righe.filter((r) => r.mandata && (!scelto || r.f.botId === scelto)) : []
+  const gruppo = mandate.length
+    ? `<section class="fascia inviate"><h3><button type="button" class="fi-apre" data-fila-inviate data-k="fila-inviate" aria-expanded="${Boolean(vista.inviateAperte)}" aria-controls="fila-inviate"><span class="apre" aria-hidden="true">${vista.inviateAperte ? '▾' : '▸'}</span>${T.fila.sentGroup(mandate.length)}</button></h3><ol class="fila-piana" id="fila-inviate"${vista.inviateAperte ? '' : ' hidden'}>${mandate.map((r) => rigaInviata(r, ora, q, esiti)).join('')}</ol></section>`
+    : ''
+  const inVista = dellaScheda.filter((r) => !scelto || r.f.botId === scelto)
   // Questo computer, più i server abbinati su cui vive almeno un bot.
   const computer = 1 + new Set(q.bot.map((b) => nomeServer(b)).filter(Boolean)).size
 
@@ -1947,7 +1978,7 @@ export function fila(q, ora, vista = {}) {
     <div class="fila-testa"><h2>${T.fila.heading}</h2><p class="muto">${T.fila.everyone(computer)}</p></div>
     <div class="fila-schede" role="group" aria-label="${T.fila.tabsLabel}">${tasti}</div>
     ${striscia}
-    <div class="fila-corpo" role="region" aria-label="${T.fila.tabs[scheda]}">${corpo}</div>
+    <div class="fila-corpo" role="region" aria-label="${T.fila.tabs[scheda]}">${corpo}${gruppo}</div>
     ${rinviate}
     ${menuScelte(q)}
     ${chiediPriorita(q, vista)}

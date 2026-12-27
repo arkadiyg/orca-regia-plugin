@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.10.1 — 2026-12-27
+
+It asks for the same capabilities and settings as 0.10.0, so updating needs no new approval. It runs no new command of the Orca CLI.
+
+### Fixed
+
+- **A choice you sent no longer looks as if nothing happened.** In 0.10.0 the answer reached the bot in a couple of seconds, but the row stayed in "Waiting on you", unchanged at a glance, until the bot updated the item. Now:
+  - the button you press says "Sending…" at once;
+  - as soon as the choice is sent, and every question of the item has one, the row leaves "Waiting on you" and goes to a group at the bottom of the same tab, "Sent, waiting for the bot · N", closed at first. Open, each row says what was sent, to which bot and when, with "open chat ›". An item with two questions and one choice sent stays where it is, with that question marked as sent and the other still active. A row that holds several items leaves when each item got its choice;
+  - the counts (the tab, the strip of bot pictures, the number next to "Queue", the line at the bottom of the panel, the status bar item) no longer count sent rows, and no notification repeats;
+  - the keyboard focus moves to the next row, and what was sent, and to whom, is announced for screen readers;
+  - when the bot updates the item, the row follows the item: closed or in progress, it leaves the group; a new question brings it back to "Waiting on you";
+  - if after 10 minutes the bot has not touched the item, the row comes back to "Waiting on you" saying "sent 12 min ago, <bot> has not picked it up", with its buttons still off: nothing is sent a second time, by itself or by mistake. The time counts from when the choice was sent, also across a restart;
+  - a choice that could not be sent leaves the row where it is, with the reason and the buttons active again, as before.
+
+  The same holds for the lanes ("by project", "by bot") and for "Decide now": a sent item gives its place to the next one, and its lane row says "sent to <bot> at 15:30". With "Send choices to: nobody" nothing changes, because nothing is sent. Regia still writes nothing on the item: the word is "sent", because only the bot can record the answer in Orca.
+
+### Limits
+
+- **Answers to bots: tried once for real, not yet with other people's bots.** With 0.10.0 on macOS, a choice sent to the bot that holds the queue reached it and woke it up. A choice sent to another bot, to a bot on a paired server or into a group chat, and "Ask the bots to set it", have only been tested against a stand-in for the Orca CLI. Everything is sent only when you click, and the page says what was sent and to whom; if a bot does not react, the message is still in its chat, and after 10 minutes the row comes back and says so.
+- **Windows.** Not tried there.
+
 ## 0.10.0 — 2026-12-27
 
 It asks for the same capabilities and settings as 0.9.8, so updating needs no new approval. Nothing new is sent without a click.

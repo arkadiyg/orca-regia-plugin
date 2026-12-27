@@ -1594,11 +1594,37 @@ export type AgenteInFila = {
 /** Quello che serve alla fila unica oltre ai bot: gli agenti fermi, le prime volte che si è vista ogni domanda, le priorità scelte nel pannello. */
 export type PerLaFila = {
   agenti?: AgenteInFila[]
+  /** Le scelte già mandate con un clic, per `chiaveScelta`: una voce con tutte le domande mandate non è più da decidere. */
+  inviate?: Record<string, { o: number; quando: number }>
   /** Per `chiaveVista`: da quando quella domanda aspetta (ms). */
   viste?: Record<string, number>
   /** Per `chiavePriorita` (o la chiave dell'attesa di un agente): la priorità scelta nel pannello. */
   tue?: Record<string, { p: 0 | 1 | 2 | 3 }>
 }
+
+/** Quanto si aspetta che il bot tocchi l'item dopo una scelta mandata, prima di rimettere la riga tra quelle che aspettano. */
+export const ATTESA_BOT_MS = 10 * 60_000
+
+/**
+ * Le scelte di una voce sono partite tutte? Sì quando la voce aspetta una risposta e ogni sua domanda ha una scelta
+ * mandata (per una domanda a più scelte, almeno una) per l'evento di adesso: una domanda nuova è un evento nuovo, e le
+ * scelte di prima non contano. Una domanda senza opzioni non si può mandare con un clic: la voce resta da decidere.
+ * `quando`: l'ora dell'ultimo invio. `fermo`: da allora sono passati `ATTESA_BOT_MS` e l'item è ancora com'era; non si
+ * dice di un item letto da un server che adesso non risponde (`vecchio`), di cui non si sa niente di nuovo.
+ */
+export function inviataDi(uid: string, stato: string, domanda: Domanda | null, inviate: Record<string, { o: number; quando: number }> | undefined, adesso: number, vecchio = false): { quando: number; fermo?: true } | null {
+  if (stato !== 'needs_you' || !domanda?.evento || !domanda.domande.length || !inviate) return null
+  let ultimo = 0
+  for (const [q, x] of domanda.domande.entries()) {
+    if (!x.opzioni.length) return null
+    const sue = (x.multi ? x.opzioni.map((_, o) => inviate[chiaveScelta(uid, domanda.evento, q, o)]) : [inviate[chiaveScelta(uid, domanda.evento, q)]]).filter((s) => s && Number.isInteger(s.o) && typeof s.quando === 'number' && Number.isFinite(s.quando))
+    if (!sue.length) return null
+    ultimo = Math.max(ultimo, ...sue.map((s) => s.quando))
+  }
+  return { quando: ultimo, ...(!vecchio && adesso - ultimo >= ATTESA_BOT_MS ? { fermo: true as const } : {}) }
+}
+/** Una voce mandata che il bot non ha ancora fatto passare troppo tempo a toccare: per chi usa il pannello è fatta. */
+export const mandata = (v: Pick<VoceCoda, 'inviata'>): boolean => Boolean(v.inviata && !v.inviata.fermo)
 
 /** Dove si ricorda la priorità scelta per un item: il suo bot e il suo uid, qualunque sia la coda. */
 export const chiavePriorita = (botId: string, uid: string): string => `${botId}:${uid}`
@@ -1651,6 +1677,7 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
       numero: i.numero
     })
     diChi.set(uid, { b, i })
+    const inviata = inviataDi(uid, i.stato, i.domanda, x.inviate, adesso, Boolean(b.server?.vecchio))
     return {
       uid,
       numero: i.numero,
@@ -1674,6 +1701,7 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
       oggi,
       bot: b.nome,
       ...(i.attende ? { attende: i.attende } : {}),
+      ...(inviata ? { inviata } : {}),
       ...(b.server ? { server: b.server } : {})
     }
   }
@@ -1690,7 +1718,9 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
     .sort((x, y) => x.priorita - y.priorita || (PESO_CODA[x.stato] ?? 3) - (PESO_CODA[y.stato] ?? 3) || senzaFine(x.scadenza) - senzaFine(y.scadenza) || x.numero - y.numero)
   // Gli item degli altri bot: non stanno nelle corsie, stanno nella fila.
   const altre = tutti.filter((b) => !inCoda.has(b.id)).flatMap((b) => vivi(b, true).map((i) => voceDi(b, i, true, false)))
-  const daDecidere = voci.filter((v) => v.stato === 'needs_you')
+  // Una voce con tutte le scelte mandate non è più da decidere: esce da «Decide now» (e lascia entrare la successiva),
+  // dai conteggi e dalla barra di stato. Se il bot non la tocca per dieci minuti, torna.
+  const daDecidere = voci.filter((v) => v.stato === 'needs_you' && !mandata(v))
   const decidi = [...daDecidere]
     .sort((x, y) => x.priorita - y.priorita || senzaFine(x.scadenza) - senzaFine(y.scadenza) || senzaFine(x.nato) - senzaFine(y.nato) || x.numero - y.numero)
     .slice(0, MASSIMO_DECIDI)
@@ -1701,10 +1731,10 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
   const aspettano = tutte.filter((v) => v.stato === 'needs_you')
   const doppi = doppioni(aspettano.map((v) => ({ uid: v.uid, testo: v.testo, domanda: v.domanda?.chiede ?? '', pr: diChi.get(v.uid)?.i.pr ?? [] })))
   const nomeDi = new Map(bot.map((b) => [b.id, b.nome]))
-  const righe: (VoceFila & { ordine: DaOrdinare; stato: string; da: number | null })[] = [
+  const righe: (VoceFila & { ordine: DaOrdinare; stato: string; da: number | null; fatta: boolean })[] = [
     ...tutte.map((v) => {
       const ordine = daOrdinare.get(v.uid) as DaOrdinare
-      return { uid: v.uid, tipo: 'item' as const, bot: v.bot, botId: diChi.get(v.uid)?.b.id ?? null, precedenza: precedenza(ordine, adesso), doppioni: doppi[v.uid] ?? [], ordine, stato: v.stato, da: v.da }
+      return { uid: v.uid, tipo: 'item' as const, bot: v.bot, botId: diChi.get(v.uid)?.b.id ?? null, precedenza: precedenza(ordine, adesso), doppioni: doppi[v.uid] ?? [], ordine, stato: v.stato, da: v.da, fatta: mandata(v) }
     }),
     ...(x.agenti ?? []).map((a) => {
       // Il worker di una consegna collegata a un item è «un worker collegato fermo su una domanda»: entro tre giorni.
@@ -1712,19 +1742,21 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
       // Il rimando porta l'uid che la voce ha nella fila; di un item rinviato, che nella fila non c'è, solo il numero.
       const voce = a.item ? tutte.find((v) => diChi.get(v.uid)?.b.id === a.item?.bot && diChi.get(v.uid)?.i.uid === a.item?.uid) : undefined
       const diItem = a.item ? { diItem: { numero: a.item.numero, ...(voce ? { uid: voce.uid } : {}), ...(a.item.rinviato ? { rinviato: true as const } : {}) } } : {}
-      return { uid: a.chiave, tipo: 'agente' as const, bot: a.item ? a.chi : (a.botId && nomeDi.get(a.botId)) || a.chi, botId: a.botId, precedenza: precedenza(ordine, adesso), doppioni: [], ...diItem, ordine, stato: 'needs_you', da: a.da }
+      return { uid: a.chiave, tipo: 'agente' as const, bot: a.item ? a.chi : (a.botId && nomeDi.get(a.botId)) || a.chi, botId: a.botId, precedenza: precedenza(ordine, adesso), doppioni: [], ...diItem, ordine, stato: 'needs_you', da: a.da, fatta: false }
     })
   ]
   const fila: VoceFila[] = righe
     .sort(
       (a, b) =>
         (PESO_FILA[a.stato] ?? 4) - (PESO_FILA[b.stato] ?? 4) ||
+        // Tra chi aspetta, prima chi è ancora da decidere, poi le mandate (che aspettano il bot).
+        Number(a.fatta) - Number(b.fatta) ||
         // Chi aspetta una risposta va per urgenza; il resto dal più recente.
         (a.stato === 'needs_you' ? confronta(a.ordine, b.ordine, adesso) : recente(a.da, b.da)) ||
         a.bot.localeCompare(b.bot, 'en', { sensitivity: 'base' }) ||
         (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0)
     )
-    .map(({ ordine: _o, stato: _s, da: _d, ...f }) => f)
+    .map(({ ordine: _o, stato: _s, da: _d, fatta: _f, ...f }) => f)
 
   return {
     // Se il bot scelto non c'è (o la CLI tace) resta il nome scritto nelle impostazioni; un id non è un nome da mostrare.
@@ -1739,7 +1771,7 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
     titoli: o.leggiTitoli,
     aspettano: daDecidere.length,
     decidi,
-    oggi: voci.filter((v) => v.oggi).length,
+    oggi: voci.filter((v) => v.oggi && !mandata(v)).length,
     inCorso: voci.filter((v) => v.stato === 'in_progress').length,
     // Le corsie per bot restano nell'ordine in cui Orca elenca i bot.
     progetti: diTutti ? [...new Set(voci.map((v) => v.progetto))].sort((x, y) => di.findIndex((b) => b.nome === x) - di.findIndex((b) => b.nome === y)) : ordinaProgetti(voci.map((v) => v.progetto), o.corsie)
@@ -1944,6 +1976,8 @@ export type Ingressi = {
   viste?: Record<string, number>
   /** Le priorità scelte nel pannello (`chiavePriorita`, o la chiave dell'attesa di un agente), dallo storage del plugin. */
   priorita?: Record<string, { p: 0 | 1 | 2 | 3 }>
+  /** Le scelte già mandate con un clic (`chiaveScelta`), da qui o da un altro processo: le voci mandate non sono più da decidere. */
+  inviate?: Record<string, { o: number; quando: number }>
 }
 
 export function componi(x: Ingressi): Quadro {
@@ -2077,7 +2111,7 @@ export function componi(x: Ingressi): Quadro {
     }
   }
 
-  const coda = componiCoda(bot, progetti, x.opzioni ?? opzioniPredefinite(), x.adesso, { agenti: agentiInFila, viste: x.viste, tue: x.priorita })
+  const coda = componiCoda(bot, progetti, x.opzioni ?? opzioniPredefinite(), x.adesso, { agenti: agentiInFila, viste: x.viste, tue: x.priorita, inviate: x.inviate })
 
   const zone = new Map<string, { agente: string; progetto: string; stato: string }[]>()
   if (ufficioDa === 'motore') {

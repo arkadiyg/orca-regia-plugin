@@ -355,7 +355,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
     // La CLI ha appena risposto: solo allora quello che non c'è più si può dimenticare.
     const cliLetta = conCli && !cli.errore
-    const ingressi: Ingressi = { ...inPiu, adesso, cli, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale), viste: await aggiornaViste(cliLetta, adesso), priorita: (await caricaPriorita()) ?? {} }
+    const ingressi: Ingressi = { ...inPiu, adesso, cli, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale), viste: await aggiornaViste(cliLetta, adesso), priorita: (await caricaPriorita()) ?? {}, inviate: await tutteLeInviate() }
     const nuovo = componi(ingressi)
     ultimiIngressi = ingressi
     if (cliLetta) await pulisciPriorita(nuovo)
@@ -369,8 +369,11 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     if (conCli) durataCli = Math.max(0, dip.adesso() - adesso)
     if (durataCli > 0) nuovo.durataGiro = durataCli
     // Una priorità scelta nel pannello mentre questo giro finiva: il quadro che esce la porta già, senza aspettare il giro dopo.
-    if (priorita && priorita !== ingressi.priorita && JSON.stringify(priorita) !== JSON.stringify(ingressi.priorita)) {
-      ultimiIngressi = { ...ingressi, priorita }
+    // Lo stesso per una scelta mandata intanto: la sua voce non è più da decidere.
+    const inviateOra = await tutteLeInviate()
+    const cambiate = JSON.stringify(inviateOra) !== JSON.stringify(ingressi.inviate)
+    if ((priorita && priorita !== ingressi.priorita && JSON.stringify(priorita) !== JSON.stringify(ingressi.priorita)) || cambiate) {
+      ultimiIngressi = { ...ingressi, priorita: priorita ?? ingressi.priorita, inviate: inviateOra }
       nuovo.coda = componi(ultimiIngressi).coda
     }
     quadro = nuovo
@@ -378,19 +381,28 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
 
     // La barra di stato si tocca solo quando cambia; il pannello viene avvisato a ogni giro, così sa
     // sempre quanto sono freschi i dati.
-    const voce = voceBarra(nuovo)
-    if (JSON.stringify(voce) !== barra) {
-      try {
-        await orca.host.call('statusBar.update', { id: VOCE, ...voce })
-        barra = JSON.stringify(voce)
-      } catch (e) {
-        orca.log('barra di stato: ' + messaggio(e))
-      }
-    }
+    await aggiornaBarra(nuovo)
     await avvisa(nuovo, imp.avvisi)
     await avvisaViolazioni(nuovo, imp.avvisi)
     orca.panels.post('regia.cambiato', { quando: nuovo.quando })
     return nuovo
+  }
+
+  /** La voce nella barra di stato: si tocca solo quando cambia. */
+  async function aggiornaBarra(q: Quadro): Promise<void> {
+    const voce = voceBarra(q)
+    if (JSON.stringify(voce) === barra) return
+    try {
+      await orca.host.call('statusBar.update', { id: VOCE, ...voce })
+      barra = JSON.stringify(voce)
+    } catch (e) {
+      orca.log('barra di stato: ' + messaggio(e))
+    }
+  }
+
+  /** Tutte le scelte che risultano mandate: quelle di qui e quelle del registro condiviso, se c'è. */
+  async function tutteLeInviate(): Promise<Record<string, SceltaInviata>> {
+    return { ...(await condivise()), ...(await caricaInviate()) }
   }
 
   /** I server abbinati ascoltati nell'ultimo giro sulla CLI. */
@@ -902,7 +914,17 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       await salvaInviate(inviate)
     } else daSalvare = { ...daSalvare, [chiave]: fatta }
     orca.log(`choice sent to ${destino.nome}: item ${voce.numero}, question ${qi + 1}, option ${oi + 1}`)
-    if (quadro) quadro.scelte = { ...(quadro.scelte ?? {}), [chiave]: fatta }
+    if (quadro) {
+      quadro.scelte = { ...(quadro.scelte ?? {}), [chiave]: fatta }
+      // La voce mandata esce subito dalle cose da decidere, per ogni pannello aperto e nella barra di stato: senza un
+      // giro, con gli stessi dati dell'ultimo. Se la scelta è partita mentre un giro finiva, quel giro la porta comunque.
+      if (ultimiIngressi) {
+        ultimiIngressi = { ...ultimiIngressi, inviate: { ...(ultimiIngressi.inviate ?? {}), [chiave]: fatta } }
+        quadro.coda = componi(ultimiIngressi).coda
+        await aggiornaBarra(quadro)
+        orca.panels.post('regia.cambiato', { quando: quadro.quando })
+      }
+    }
     // Il bot aggiornerà l'item: la coda si rilegge presto, e la carta esce quando l'ha fatto.
     chiedi(true)
     return { stato: 'inviata', o: oi, quando }

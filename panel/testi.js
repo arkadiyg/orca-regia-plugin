@@ -408,6 +408,15 @@ const TESTI = {
     goesToHome: (bot) => `A choice goes to ${bot}, in its Home chat.`,
     goesNowhere: (chi) => `Nothing is sent from here: a choice copies your answer and opens ${chi}’s chat.`,
     rowOpen: (n, titolo) => `${n}. ${titolo}`,
+    // A choice that was sent: the row leaves Waiting on you and waits here for the bot. Regia writes nothing on the item:
+    // the word is «sent», never «answered» or «done».
+    sendingShort: 'Sending…',
+    sentGroup: (n) => `Sent, waiting for the bot · ${n}`,
+    sentLine: (scelta, bot, ora) => `✓ “${scelta}” sent to ${bot} at ${ora}`,
+    sentShort: (bot, ora) => `sent to ${bot} at ${ora}`,
+    sentStale: (d, bot) => `sent ${d} ago, ${bot} has not picked it up`,
+    sentAnnounce: (scelta, bot) => `Sent “${scelta}” to ${bot}. The row moved to “Sent, waiting for the bot”.`,
+    openChat: 'open chat ›',
     // Snoozed in Orca, and the empty states.
     snoozed: (n) => `${n} snoozed in Orca`,
     snoozedHint: 'Snoozed items come back here when their snooze ends.',

@@ -344,6 +344,13 @@ export type VoceCoda = {
   server?: ServerDiBot
   /** Cosa aspetta l'item, come lo scrive il bot, in una riga. Assente: non lo dice. */
   attende?: string
+  /**
+   * Ogni domanda della voce ha una scelta mandata con un clic, e l'item non è ancora cambiato: `quando` è l'ora
+   * dell'ultimo invio. Per chi usa il pannello è fatta: non conta tra le cose da decidere e sta tra le «sent, waiting
+   * for the bot». `fermo`: da allora sono passati dieci minuti e il bot non ha toccato l'item: torna tra quelle che
+   * aspettano, col motivo, e coi tasti spenti. Regia non scrive sull'item: «mandata», non «risposta».
+   */
+  inviata?: { quando: number; fermo?: true }
 }
 
 /** La priorità che si mostra (null: nessuna, né scelta né scritta nel titolo), la fascia d'urgenza e i motivi, solo calcolati. */
