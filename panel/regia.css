@@ -165,6 +165,10 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: i
 .su-server svg, svg.su-server { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; stroke-linejoin: miter; overflow: visible; }
 .su-server svg { display: block; width: 100%; height: 100%; }
 svg.su-server { color: var(--c, var(--menta2)); }
+/* Il server di un bot scritto accanto al nome: quando il posto manca si accorcia lui, fino a lasciare solo il segno, e poi il nome. */
+.con-srv { display: flex; align-items: baseline; gap: 0.6em; min-width: 0; }
+.con-srv > .taglia { flex: none; max-width: calc(100% - 1.7em); }
+.srv { display: inline-flex; align-items: baseline; flex: 0 1 auto; min-width: 1em; font-size: 0.82em; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--tenue); }
 .avatar .srv-m > rect { fill: var(--sup); stroke: var(--c, var(--menta2)); stroke-width: 1; }
 .stat .non-agg { justify-self: start; border: 1px dashed var(--rosso); padding: 0 6px; margin-bottom: 2px; }
 .stat.vecchia .v, .stat.vecchia .barra-v, .stat.vecchia .seg { opacity: 0.55; }
@@ -595,6 +599,7 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .fb[aria-pressed="true"] { background: var(--pan2); color: var(--testo); outline: 1px solid var(--menta); outline-offset: -1px; }
 /* Un nome lungo va a capo dove può, anche a metà se non ha spazi, e non esce dal suo riquadro: al massimo tre righe. */
 .fb .fb-n { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; width: 100%; font-size: 10px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.fb .srv-nome { max-width: 100%; font-size: 9.5px; line-height: 1.2; color: var(--tenue); }
 .fb em { position: absolute; top: 0; right: 3px; min-width: 17px; padding: 0 4px; font-style: normal; font-weight: 700; font-size: 10px; line-height: 16px; text-align: center; background: var(--testo2); color: var(--inchiostro); }
 .fb em.amb { background: var(--ambra); }
 .fb.zero em { background: var(--spento); }
@@ -863,6 +868,7 @@ button.fp:hover, button.fp[aria-expanded="true"] { outline: 1px solid var(--ment
 .avatar .subs text { font: 600 7.5px var(--mono); fill: var(--blu); }
 .avatar .chi { font: 400 8px var(--mono); fill: var(--tenue); }
 .avatar.viva .chi { fill: var(--testo); }
+.avatar.viva .srv-nome { fill: var(--tenue); }
 .avatar .presa { fill: transparent; stroke: none; }
 .avatar:hover { opacity: 1; }
 .avatar:hover .anello, .avatar.scelto .anello { stroke: var(--testo); stroke-width: 2; }

@@ -1404,7 +1404,7 @@ function dueComputer(nomi: { bot?: string; server?: { name: string; on: string }
   // tempo, `bot list` risponde senza i suoi bot e lo nomina in `unreachable`. `evento`: la domanda di Quill è un'altra.
   const stato = { muto: false, assente: false, chiusa: false, evento: '', senzaBot: false, aspetta: false }
   const casa = '/home/demo-server/.orca/bots/' + nome.toLowerCase()
-  const scheda = { workspaceKind: 'folder', repo: 'Bots', displayName: nome, bot: nome, path: casa, status: 'working', agents: [{ agentType: 'claude', state: 'working', address: 'term_on_server' }] }
+  const scheda = { workspaceKind: 'folder-workspace', repo: 'Bots', displayName: nome, bot: nome, path: casa, status: 'working', agents: [{ agentType: 'claude', state: 'working', address: 'term_on_server' }] }
   f.dip.lancia = async (eseguibile, argomenti) => {
     const i = argomenti.indexOf('--environment')
     const dove = i >= 0 ? argomenti[i + 1] : ''
@@ -1761,6 +1761,80 @@ test('the mark of a paired server sits next to every bot and agent that lives on
   for (const html of [V.panoramica(senza, NOW, {}), V.tabelle(senza, NOW, {})]) assert.equal(segni(html), 0)
 })
 
+test('every tile of a bot on a paired server has the server\'s name in writing, once for a screen reader, and no local bot does', async () => {
+  const V = await import('../panel/viste.js'), G = await import('../panel/gerarchia.js')
+  // Atlas on a server that Orca calls `nome` and asks for as `env-7`: an avatar carries only the second.
+  const sul = (nome: string, o: Partial<Opzioni> = {}): any => {
+    const q = quadro(o) as any, server = { nome, via: 'env-7' }
+    q.bot.find((b: any) => b.nome === 'Atlas').server = server
+    for (const v of q.coda.voci) if (v.bot === 'Atlas') v.server = server
+    for (const p of q.progetti) for (const a of p.agenti) if (a.bot && a.nome === 'Atlas') Object.assign(a, { server: 'env-7', stato: 'al lavoro' })
+    // The agent stopped in a terminal is a worker of its, and one of its questions has a choice already sent: two more kinds of row.
+    q.coda.fila.find((f: any) => f.tipo === 'agente').botId = q.bot.find((b: any) => b.nome === 'Atlas').id
+    q.coda.voci.find((v: any) => v.bot === 'Atlas' && v.stato === 'needs_you').inviata = { quando: NOW }
+    return q
+  }
+  const avatar = (q: any) => q.progetti.flatMap((p: any) => p.agenti.map((a: any) => V.chiaveAgente(a, p.nome))).find((k: string) => k.startsWith('bot:') && k.endsWith('/Atlas'))
+  const livelli = (q: any) => ({ ...q, gerarchia: G.presetTreLivelli(q) })
+  const viste = (q: any): Record<string, string> => ({
+    diagram: V.panoramica(q, NOW, {}), tree: V.panoramica(livelli(q), NOW, {}), cards: V.tabelle(q, NOW, {}),
+    map: V.ufficio(q, NOW, {}), 'map, card open': V.ufficio(q, NOW, { scelto: avatar(q) }).split('id="scheda-agente"')[1], list: V.ufficio(q, NOW, { lista: true }),
+    ...Object.fromEntries(['tu', 'corso', 'previsti'].map((scheda) => ['queue ' + scheda, V.fila(q, NOW, { scheda })])), lanes: V.coda(q, NOW, {}), scoreboard: V.tabellone(q, { aperto: 'lavoro' }),
+    hierarchy: G.gerarchia(livelli(q), NOW, {}), 'hierarchy, groups of Orca': G.gerarchia({ ...livelli(q), barra: { righe: q.bot.map((b: any) => ({ bot: b.id })) } }, NOW, {})
+  })
+  const scritte = (h: string): string[] => [...h.matchAll(/<(?:span|text) class="[^"]*srv-nome[^"]*"[^>]*>([^<]*)</g)].map((m) => m[1])
+  const suoi = viste(sul('studio-mini'))
+  for (const [dove, h] of Object.entries(suoi)) {
+    assert.ok(scritte(h).length >= 1 && scritte(h).every((t) => t === 'studio-m…' || t === 'studio-mini'), `${dove}: ${scritte(h)}`)
+    // The mark or the tile says it: the written name is hidden from a screen reader.
+    for (const [tag] of h.matchAll(/<(?:span|text) class="[^"]*srv-nome[^"]*"[^>]*>/g)) assert.ok(tag.includes('aria-hidden="true"'), dove)
+    assert.match(h, /aria-label="[^"]*On the paired server studio-mini/, dove)
+    assert.ok(!h.includes('On the paired server env-7'), dove)
+  }
+  // Each tile by itself: a view has more than one kind. The diagram and the map in the wide drawing and in the narrow one.
+  const quante = (h: string, pezzo: string) => h.split(pezzo).length - 1
+  for (const dove of ['diagram', 'tree']) assert.equal(quante(suoi[dove], '<text class="ruolo srv-nome"'), 2, dove)
+  assert.equal(quante(suoi.map, '<text class="chi srv-nome"'), 2)
+  // In its team (or among the bots in no group), and in its level.
+  for (const dove of ['hierarchy', 'hierarchy, groups of Orca']) assert.equal(scritte(suoi[dove]).length, 2, dove)
+  for (const pezzo of ['class="nome con-srv"', 'class="prog con-srv"']) assert.ok(suoi.lanes.includes(pezzo), pezzo)
+  for (const scheda of ['tu', 'corso', 'previsti']) {
+    const [striscia, ...pezzi] = suoi['queue ' + scheda].split('<li class="fr'), righe = pezzi.filter((r) => r.includes('class="su-server"'))
+    assert.equal(scritte(striscia).length, 1, scheda)
+    assert.ok(righe.length >= 1 && righe.every((r) => scritte(r).length === 1), scheda)
+    // A sent row and the row of a stopped agent are drawn apart.
+    if (scheda === 'tu') assert.ok(righe.some((r) => r.startsWith(' piana inviata')) && righe.some((r) => / agente"/.test(r)))
+  }
+  // A long name: escaped, and whole on hover.
+  for (const [dove, h] of Object.entries(viste(sul('a-very-long-server-name <b>')))) assert.ok(!h.includes('server-name <b>') && h.includes('a-very-long-server-name &lt;b&gt;'), dove)
+  for (const [dove, h] of Object.entries(viste(quadro()))) assert.deepEqual(scritte(h), [], dove)
+  // Any other agent on a server is as before: the mark, and nothing in writing.
+  const altri = quadro() as any
+  for (const p of altri.progetti) for (const a of p.agenti) if (!a.bot) a.server = 'env-7'
+  const mappa = V.ufficio(altri, NOW, {})
+  assert.ok(mappa.includes('class="srv-m"') && scritte(mappa).length === 0 && !/aria-label="[^"]*On the paired server/.test(mappa))
+  // The bot of that name lives on another server: its server's name is not lent to this avatar.
+  const altrove = sul('studio-mini')
+  altrove.bot.find((b: any) => b.nome === 'Atlas').server.via = 'env-8'
+  assert.ok(!V.ufficio(altrove, NOW, {}).includes('studio-m'))
+  // With one bot's queue a lane is a project, also one called like the bot: no server there.
+  const suaCoda = sul('studio-mini', { codaBot: 'Atlas' })
+  for (const v of suaCoda.coda.voci) v.progetto = 'Atlas'
+  suaCoda.coda.progetti = ['Atlas']
+  assert.ok(suaCoda.coda.decidi.length > 0)
+  assert.deepEqual(scritte(V.coda(suaCoda, NOW, {})), [])
+  // The bot that holds the queue, at the centre of the diagram.
+  assert.equal(quante(V.panoramica(sul('studio-mini', { codaBot: 'Atlas' }), NOW, {}), '<text class="ruolo srv-nome"'), 2)
+  // «Atlas (hub)» is read as «Atlas», on the server hub.
+  const doppio = sul('hub')
+  doppio.bot.find((b: any) => b.nome === 'Atlas').nome = 'Atlas (hub)'
+  for (const p of doppio.progetti) for (const a of p.agenti) if (a.nome === 'Atlas') a.nome = 'Atlas (hub)'
+  assert.match(V.panoramica(doppio, NOW, {}), /aria-label="Atlas, On the paired server hub,/)
+  assert.ok(!/aria-label="[^"]*\(hub\)[^"]*On the paired server hub/.test(V.ufficio(doppio, NOW, {})))
+  // «Nova (hub)», as two bots with one name are told apart: the server is not written twice.
+  assert.ok(V.nomeConServer({ nome: 'Nova (hub)', server: { nome: 'hub' } }, 'nome').startsWith('<span class="nome con-srv"><span class="taglia">Nova</span>'))
+})
+
 test('a bot whose uploaded picture cannot be read shows its initials, not a random drawing', async () => {
   const V = await import('../panel/viste.js')
   assert.deepEqual(['Quill', 'Night Owl', 'atlas (hub)', 'Élan vital extra', '🦊', ''].map(V.inizialiDi), ['QU', 'NO', 'AT', 'ÉV', '', ''])
@@ -1801,7 +1875,8 @@ async function montaApri(apri: (id: string) => unknown, f: ReturnType<typeof due
 const CASA_QUILL = 'folder:demo-quill-home'
 const aperta = () => ({ opened: true })
 const nonLaTrova = (id: string) => {
-  if (id.includes('::')) throw Object.assign(new Error('No workspace matches that selector'), { code: 'selector_not_found' })
+  // What Orca gives a plugin for `workspace.open`: never the runtime's own `selector_not_found`.
+  if (id.includes('::')) throw Object.assign(new Error('no workspace has this id'), { code: 'action_failed' })
   return { opened: true }
 }
 
@@ -1884,7 +1959,7 @@ test('a git worktree of a server that Orca does not open opens its bot\'s home, 
   const git = (nome: string, bot: string | null, padre: string) => ({ workspaceKind: 'git', worktreeId: `demo-repo::${radice}${nome}`, repo: 'orbit-api', displayName: nome, path: radice + nome, bot, status: 'working', workspaceLineage: { parentWorkspaceKey: padre }, agents: [] })
   conRighe(f, (casa) => [
     { ...casa, worktreeId: CASA_QUILL },
-    { workspaceKind: 'folder', worktreeId: 'folder:demo-notes', repo: 'field-notes', displayName: 'notes', path: '/home/demo-server/notes', bot: null, status: 'idle', agents: [] },
+    { workspaceKind: 'folder-workspace', worktreeId: 'folder:demo-notes', repo: 'field-notes', displayName: 'notes', path: '/home/demo-server/notes', bot: null, status: 'idle', agents: [] },
     git('retry-budget', 'Quill', 'folder:demo-notes'),
     git('lone', null, 'folder:demo-notes'),
     git('stray', null, 'folder:demo-local-only')
@@ -1907,7 +1982,119 @@ test('a git worktree of a server that Orca does not open opens its bot\'s home, 
   assert.deepEqual(aperti.splice(0), [`demo-repo::${radice}stray`])
 })
 
-test('only `selector_not_found` gets the paired-server explanation: any other error of Orca is said as it is', async () => {
+test('a git worktree of a server started from a folder of this computer opens that folder, only when it is this Orca\'s and still there', async () => {
+  const wt = '/home/demo-server/orca/workspaces/nightly-sync'
+  const MIA = 'demo-install-here', CASA_QUI = 'folder:demo-home-here'
+  const prova = async (genitore: any, installationId: string | undefined, righeQui: any[], freddo = false) => {
+    const f = dueComputer()
+    conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'nightly-sync', path: wt, bot: null, status: 'active', workspaceLineage: null, crossStoreParent: { parent: genitore }, agents: [] }])
+    const base = f.dip.lancia
+    f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+      const out = await base(eseguibile, argomenti, scadenzaMs)
+      if (argomenti.includes('--environment') || !argomenti.includes('ps')) return out
+      const d = JSON.parse(out)
+      d.result.installationId = installationId
+      d.result.worktrees.push(...righeQui)
+      return JSON.stringify(d)
+    }
+    const { worker, aperti } = await montaApri(nonLaTrova, f)
+    if (!freddo) assert.ok(!JSON.stringify(await worker.request('regia.aggiorna')).includes(MIA))
+    const r = await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' })
+    await worker.deactivate()
+    return { r, aperti }
+  }
+  const qui = { workspaceKind: 'folder-workspace', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] }
+  const mio = { installationId: MIA, workspaceKey: CASA_QUI }
+  // After a round, and right after the worker started, before any.
+  for (const freddo of [false, true]) {
+    const si = await prova(mio, MIA, [qui], freddo)
+    assert.equal(si.r.aperto, true)
+    assert.match(si.r.motivo, /^Opened Night Owl on this computer in Orca/)
+    assert.deepEqual(si.aperti, ['demo-repo::' + wt, CASA_QUI])
+  }
+  // A row that does not say its kind is what its id says.
+  assert.equal((await prova(mio, MIA, [{ ...qui, workspaceKind: undefined }])).r.aperto, true)
+  // Another Orca's folder with the same id, an Orca that does not say its name, a folder that is gone, a parent that is a git
+  // worktree listed here, and a row with a folder's id that says it is a git worktree.
+  const gitQui = { ...qui, workspaceKind: 'git', worktreeId: 'demo-repo::/x', path: '/x' }
+  for (const [genitore, installazione, righe] of [[{ ...mio, installationId: 'demo-install-other' }, MIA, [qui]], [mio, undefined, [qui]], [mio, MIA, []], [{ ...mio, workspaceKey: 'demo-repo::/x' }, MIA, [qui, gitQui]], [mio, MIA, [{ ...qui, workspaceKind: 'git' }]]] as const) {
+    const no = await prova(genitore, installazione, [...righe])
+    assert.equal(no.r.aperto, false)
+    assert.match(no.r.motivo, /git worktree of the paired server “hub”/)
+    assert.deepEqual(no.aperti, ['demo-repo::' + wt])
+  }
+})
+
+test('this computer\'s folders read by a click are kept for the next one, when the round could not read them', async () => {
+  const f = dueComputer()
+  const wt = '/home/demo-server/orca/workspaces/nightly-sync', CASA_QUI = 'folder:demo-home-here'
+  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'nightly-sync', path: wt, bot: null, status: 'active', crossStoreParent: { parent: { installationId: 'demo-install-here', workspaceKey: CASA_QUI } }, agents: [] }])
+  const base = f.dip.lancia
+  let guasto = true, letture = 0
+  f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+    if (argomenti.includes('--environment') || !argomenti.includes('ps')) return base(eseguibile, argomenti, scadenzaMs)
+    letture++
+    if (guasto) return JSON.stringify({ ok: false, error: { code: 'runtime_unavailable', message: 'not now' } })
+    const d = JSON.parse(await base(eseguibile, argomenti, scadenzaMs))
+    d.result.installationId = 'demo-install-here'
+    d.result.worktrees.push({ workspaceKind: 'folder-workspace', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] })
+    return JSON.stringify(d)
+  }
+  const { worker, aperti } = await montaApri(nonLaTrova, f)
+  await worker.request('regia.aggiorna')
+  assert.ok(letture > 0)
+  guasto = false
+  const prima = letture
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' })).aperto, true)
+    assert.deepEqual(aperti.splice(0), ['demo-repo::' + wt, CASA_QUI])
+  }
+  // One read for the two clicks.
+  assert.equal(letture, prima + 1)
+})
+
+test('a click during a round never looks for a folder of this computer in the rows of the round before', async () => {
+  const f = dueComputer()
+  const wt = '/home/demo-server/orca/workspaces/nightly-sync', CASA_QUI = 'folder:demo-home-here'
+  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'nightly-sync', path: wt, bot: null, status: 'active', crossStoreParent: { parent: { installationId: 'demo-install-here', workspaceKey: CASA_QUI } }, agents: [] }])
+  const base = f.dip.lancia
+  // The first round: another installation, with the folder. The second: this one, without it, held up at the server.
+  let secondo = false, libera = () => {}, arrivato = () => {}
+  const fermo = new Promise<void>((r) => (libera = r)), alServer = new Promise<void>((r) => (arrivato = r))
+  f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+    if (!argomenti.includes('ps')) return base(eseguibile, argomenti, scadenzaMs)
+    if (argomenti.includes('--environment')) {
+      if (secondo) await (arrivato(), fermo)
+      return base(eseguibile, argomenti, scadenzaMs)
+    }
+    const d = JSON.parse(await base(eseguibile, argomenti, scadenzaMs))
+    d.result.installationId = secondo ? 'demo-install-here' : 'demo-install-old'
+    if (!secondo) d.result.worktrees.push({ workspaceKind: 'folder-workspace', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] })
+    return JSON.stringify(d)
+  }
+  const { worker, aperti } = await montaApri(nonLaTrova, f)
+  await worker.request('regia.aggiorna')
+  secondo = true
+  const giro = worker.request('regia.aggiorna')
+  try {
+    await alServer
+    assert.equal((await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' })).aperto, false)
+    assert.deepEqual(aperti, ['demo-repo::' + wt])
+  } finally {
+    libera()
+    await giro
+  }
+})
+
+test('a row of `worktree ps` whose kind contradicts its id is left out; one with no kind is what its id says', async () => {
+  const { schedeApribili } = await import('./norma')
+  const id = { cartella: 'folder:demo-notes', git: 'demo-repo::/x' }
+  const passa = (worktreeId: string, workspaceKind?: string) => schedeApribili([{ worktreeId, path: '/x', workspaceKind }]).map((r) => r.cartella)
+  assert.deepEqual([passa(id.cartella, 'folder-workspace'), passa(id.cartella), passa(id.git, 'git'), passa(id.git)], [[true], [true], [false], [false]])
+  assert.deepEqual([passa(id.cartella, 'git'), passa(id.git, 'folder-workspace')], [[], []])
+})
+
+test('only an id that Orca does not find gets the paired-server explanation: any other error of Orca is said as it is', async () => {
   const f = dueComputer()
   const wt = '/home/demo-server/orca/workspaces/retry-budget'
   conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'retry-budget', path: wt, bot: 'Quill', status: 'working', agents: [] }])
@@ -1917,11 +2104,14 @@ test('only `selector_not_found` gets the paired-server explanation: any other er
   await worker.request('regia.aggiorna')
   assert.deepEqual(await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' }), { aperto: false, motivo: 'Orca has no window open' })
   assert.deepEqual(aperti, ['demo-repo::' + wt])
+  const { idIgnoto } = await import('./norma')
+  // The same code with another message is another failure.
+  assert.deepEqual([{ code: 'action_failed', message: 'no workspace has this id' }, { code: 'selector_not_found', message: 'x' }, { code: 'action_failed', message: 'Orca could not complete this action' }, null].map(idIgnoto), [true, true, false, false])
 })
 
 test('a path of a server that is gone never opens a folder of the server at this computer\'s home', async () => {
   const f = dueComputer()
-  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'folder', worktreeId: 'folder:demo-at-home', repo: 'home', displayName: 'home', path: HOME, bot: null, status: 'idle', agents: [] }])
+  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'folder-workspace', worktreeId: 'folder:demo-at-home', repo: 'home', displayName: 'home', path: HOME, bot: null, status: 'idle', agents: [] }])
   const { worker, aperti } = await montaApri(aperta, f)
   await worker.request('regia.aggiorna')
   assert.deepEqual(await worker.request('regia.apri', { percorso: HOME + '/gone/away', terminale: null, server: 'hub' }), { aperto: false, motivo: 'Cannot find this tab in Orca.' })
@@ -2556,7 +2746,7 @@ function conItem(items: any[], altri: any[] = []) {
     {
       bots: [{ id: 'bot-atlas', name: 'Atlas', agent: 'claude', server }, ...altri],
       perBot: { 'bot-atlas': { item: { items }, lavori: { workspaces: [] }, chat: { chats: [] } } },
-      schede: [{ workspaceKind: 'folder', repo: 'Bots', displayName: 'Atlas', bot: 'Atlas', path: '/home/demo-server/.orca/bots/atlas', _server: 'hub', agents: [{ agentType: 'claude', state: 'waiting', address: 'term_demo_atlas' }] }],
+      schede: [{ workspaceKind: 'folder-workspace', repo: 'Bots', displayName: 'Atlas', bot: 'Atlas', path: '/home/demo-server/.orca/bots/atlas', _server: 'hub', agents: [{ agentType: 'claude', state: 'waiting', address: 'term_demo_atlas' }] }],
       automazioni: [],
       posta: []
     },

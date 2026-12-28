@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.11.1 — 2026-12-28
+
+It asks for the same capabilities and settings as 0.11.0, so updating needs no new approval. It runs no new kind of command of the Orca CLI and sends nothing new.
+
+Thank you to **arkadiyg**, who wrote both changes (#37, #38).
+
+### Fixed
+
+- **A click on an agent in a git worktree of a paired server opens a folder close to it.** It used to end with "no workspace has this id" and open nothing. Orca does not open a git worktree of a paired server yet, and the plugin was meant to open the bot's home on that server instead, or the worktree's parent folder there. But it waited for an error code that Orca never gives to plugins, so that never ran. It now recognises the answer Orca really gives; any other error of Orca is still shown as it is.
+  - **One more folder to fall back on.** When the server has neither the bot's home nor a parent folder, the click opens the folder of this computer that the worktree was started from, and the note says "on this computer". Only when the server's row names this very installation of Orca and that folder is still listed on this computer. With none of these nothing opens, and the panel says why.
+  - To know this computer's folders, such a click runs `orca worktree ps` here if this computer has not answered that command yet, in a round or at an earlier click: the same command the rounds run. It runs again at every such click until this computer has answered.
+  - A row of `worktree ps` whose kind contradicts its id is left out.
+
+### Changed
+
+- **The server's name is written next to each of its bots.** A bot on a paired server had a small server mark, with the server's name on hover. The name, as Orca calls it, is now written next to the bot's own: in the Overview (the diagram, the team tree, the cards and the list under the numbers at the top), the Hierarchy, the Office (map, list and card) and the Queue (the one queue, its strip of bot pictures, and the lanes). This holds while the server is off in the **Paired servers** menu too.
+  - A long name is cut with an ellipsis before the bot's own name is, and is whole on hover.
+  - Unchanged: bots on this computer; any other agent on a server, which keeps the mark with the name on hover; a bot on the Office couch, which has the mark only, like its own name.
+  - Not in the Context view, nor in the short queue list of the Overview.
+  - For a screen reader nothing is said twice: the written name is hidden from it, and the mark or the tile's label says the server, as before.
+
+### Limits
+
+- **The worktree itself still does not open.** That needs Orca: stablyai/orca#51917, with an open pull request, stablyai/orca#51918.
+- **The new fallback trusts the paired server** to say which folder a worktree was started from. It can only open a folder that this computer already lists.
+- **What was tried live, and what was not.** On one Mac (Orca 1.4.324) with one real paired server, the Overview was drawn 1100 and 320 px wide by a build of our own installed in Orca, which has the same panel code as this package: the server's name is under each of that server's bots, also inside the frames of Orca's groups, and the panel reported no error. **This package itself, installed in Orca, was not tried.** The other views were looked at with invented data only, 320 px wide, in English and in Chinese. **The click on a git worktree of a paired server was tried live once**, on that Mac and that server, with that build of our own: a click on an agent in a git worktree of the server opened a folder, and the note appeared. Which of the three fallbacks ran is not known, so they were not each tried live: the tests cover them, answering as Orca 1.4.324 does, and that answer was read in the code of the installed app. Not tried: Windows, Linux, and a real screen reader.
+
 ## 0.11.0 — 2026-12-27
 
 It asks for the same capabilities and settings as 0.10.1, so updating needs no new approval. It runs no new command of the Orca CLI and sends nothing new. One thing it can read is new, and it is **off until you turn it on**: see below.
