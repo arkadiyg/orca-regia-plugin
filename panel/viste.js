@@ -476,23 +476,28 @@ function elencoTabellone(q, v, filtrato) {
 
 /** La riga in fondo, come la barra di stato della prova 2: il riassunto in una frase. Il primo pezzo porta alla coda. */
 export function piede(q, modo = 'corsie') {
-  // Con la fila unica (`modo` «fila») il numero è quello della fila: le righe che aspettano, di tutti i bot. Con le corsie, come prima.
+  // Il numero è quello della scheda «Queue» nel modo scelto; con la fila unica «today» qui non si scrive.
   const unica = modo === 'fila'
-  const c = contiTabellone(q), n = unica ? daDecidereFila(q).length : q.coda.decidi.length, oggi = unica ? 0 : q.coda.oggi
+  const c = contiTabellone(q), n = daDecidere(q, modo), oggi = unica ? 0 : q.coda.oggi
   const coda = n || oggi ? [n ? T.piede.toDecide(n) : '', oggi ? T.piede.today(oggi) : ''].filter(Boolean).join(' · ') : T.piede.nothing
   return `<button type="button" class="vai-coda"${azVai('coda')} title="${T.piede.goTo(unica ? T.coda.theQueue : laCoda(q.coda))}">${coda}</button> · ${plurale(c.agenti, ...T.n.agent)} · ${T.piede.working(c.lavoro)}${q.fonti.motore.spento ? '' : ` · ${plurale(q.incroci.length, ...T.n.overlap)}`}`
 }
 
-/** Il numero sulla scheda «Coda» conta le cose di «Decidi adesso», come la barra di stato: in ambra se ce ne sono. */
+/**
+ * Quante cose aspettano una risposta, nel modo in cui si guarda la Queue: lo conta il worker (`coda.conti`), per la scheda
+ * «Queue», la riga in fondo e la barra di stato. Con la fila unica le sue righe, di tutti i bot più gli agenti fermi; con
+ * le corsie le voci che aspettano, anche oltre le cinque di «Decide now».
+ */
+const daDecidere = (q, modo) => q.coda.conti[modo === 'fila' ? 'fila' : 'corsie'].aspettano
+
+/** Le schede delle viste, ognuna col suo numero: in ambra se c'è qualcosa che aspetta. */
 export function schede(q, modo = 'corsie') {
-  // Il numero della Queue è quello che la vista mostra: con la fila unica (`modo` «fila», lo dice regia.js), le righe che
-  // aspettano una risposta; con le corsie «Decide now», come prima.
-  const daDecidere = modo === 'fila' ? daDecidereFila(q).length : q.coda.decidi.length
+  const n = daDecidere(q, modo)
   return [
     ['panoramica', T.schede.overview, q.bot.length, ''],
     // Il numero è quante chat aspettano una risposta.
     ['chat', T.schede.chats, q.chatInAttesa || 0, q.chatInAttesa ? 'aspetta' : ''],
-    ['coda', T.schede.queue, daDecidere, daDecidere ? 'aspetta' : ''],
+    ['coda', T.schede.queue, n, n ? 'aspetta' : ''],
     ['flussi', T.schede.flows, q.messaggi.length, ''],
     ['ufficio', T.schede.office, contiTabellone(q).agenti, ''],
     ...CTX.schede(q),
@@ -1805,22 +1810,14 @@ export const vociPerUid = (c) => new Map([...(c.voci || []), ...(c.altre || [])]
 const SCHEDE_FILA = ['tu', 'corso', 'attesa', 'previsti']
 // `working` è come Orca chiama dentro di sé quello che la CLI stampa `in_progress`.
 const schedaDi = (stato) => (stato === 'needs_you' ? 'tu' : stato === 'in_progress' || stato === 'working' ? 'corso' : stato === 'waiting' ? 'attesa' : 'previsti')
-const liscia = (t) => String(t ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
-/** Due voci chiedono la stessa cosa, con le stesse risposte allo stesso posto: una scelta vale per tutte e due. */
-function stessaDomanda(a, b) {
-  const x = quesitiDi(a), y = quesitiDi(b)
-  return x.length > 0 && x.length === y.length && x.every((d, i) => liscia(d.chiede) === liscia(y[i].chiede) && d.multi === y[i].multi && d.opzioni.length > 0 && d.opzioni.length === y[i].opzioni.length && d.opzioni.every((o, j) => o.etichetta === y[i].opzioni[j].etichetta))
-}
 
 /**
  * Le righe della fila, nell'ordine del worker. Ogni riga ha la sua voce (`v`) o la sua attesa (`attesa`, per un agente
  * fermo in un terminale), la scheda in cui sta, il bot (per la foto), le `gemelle` (altri item dello stesso bot con la
  * stessa domanda: stanno in questa riga, e una scelta va a ognuno) e i `rimandi` (gli altri doppioni, che restano
- * righe a sé).
+ * righe a sé). Quali voci stanno in una riga sola, e quali righe aspettano ancora, lo dice il worker (`gemelle`, `aspetta`):
+ * è con quelle che conta.
  */
-/** Le righe che aspettano una risposta e sono ancora da decidere: quelle già mandate, per chi usa il pannello, sono fatte. */
-export const daDecidereFila = (q) => righeFila(q).filter((r) => r.scheda === 'tu' && !r.mandata)
-
 export function righeFila(q) {
   const c = q.coda
   const voci = vociPerUid(c)
@@ -1839,15 +1836,14 @@ export function righeFila(q) {
     if (!v) continue
     const scheda = schedaDi(v.stato)
     const doppi = scheda === 'tu' ? (f.doppioni || []).map((uid) => ({ f: inFila.get(uid), v: voci.get(uid) })).filter((d) => d.f && d.v && d.v.stato === 'needs_you') : []
-    const gemelle = doppi.filter((d) => !prese.has(d.f.uid) && d.f.botId && d.f.botId === f.botId && stessaDomanda(v, d.v))
+    const gemelle = doppi.filter((d) => (f.gemelle || []).includes(d.f.uid))
     for (const g of gemelle) prese.add(g.f.uid)
     // Mandata: ogni item della riga ha tutte le sue scelte partite, e il bot ha ancora tempo per raccoglierle. Per chi
     // usa il pannello è fatta: non conta tra le righe che aspettano, e sta nel gruppo «sent, waiting for the bot».
     // Ferma: tutte partite, ma da più di dieci minuti il bot non ha toccato un item: torna tra quelle che aspettano.
     const membri = [v, ...gemelle.map((g) => g.v)]
-    const partite = scheda === 'tu' && membri.every((m) => m.inviata)
-    const ferma = partite && membri.some((m) => m.inviata.fermo)
-    righe.push({ f, uid: f.uid, scheda, v, bot: f.botId ? bot.get(f.botId) : undefined, gemelle: gemelle.map((g) => g.v), rimandi: doppi.filter((d) => !gemelle.includes(d)).map((d) => d.v), mandata: partite && !ferma, ferma })
+    const ferma = scheda === 'tu' && membri.every((m) => m.inviata) && membri.some((m) => m.inviata.fermo)
+    righe.push({ f, uid: f.uid, scheda, v, bot: f.botId ? bot.get(f.botId) : undefined, gemelle: gemelle.map((g) => g.v), rimandi: doppi.filter((d) => !gemelle.includes(d)).map((d) => d.v), mandata: scheda === 'tu' && !f.aspetta, ferma })
   }
   return righe
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0-ag.2 — 2026-12-27
+
+Same capabilities and settings as 0.11.0-ag.1. It runs no new command of the Orca CLI; the worker reads one more key of the plugin's own storage, the Queue view you picked.
+
+- **The status bar says how many things wait on you, not five at most.** "N to decide" counted the "Decide now" shortlist, which stops at five, while the Queue showed all of them. It is now the number on the Queue tab. With the one queue: its rows still waiting on you, of every bot, plus the agents stopped in a terminal. With the lanes: every item of theirs that waits. Switching view changes the bar at once.
+- **With the lanes, the Queue tab and the line at the bottom no longer stop at five either.** They counted the shortlist too, while the "to decide" filter of the same view gave the full number.
+- **"N today" and the tooltip agree with that number.** With the one queue, "today" is how many of the waiting rows are P0 or due by tonight, and a priority you picked wins; it used to include items in progress. With the lanes it stays the "today" counter above them: every open item of today, in progress too, so it can be more than what is to decide. The tooltip lists the top of the view you use, and the listed rows plus "+N more" always make the number, also under the "State file stopped" warning, where the last lines could be cut.
+- **Counted in one place.** The worker decides which items share a row and which rows still wait; the panel draws that, and the status bar writes its count. A priority you pick, or a choice you send, while a refresh is ending is counted on the rows on screen; what the refresh read comes in with it, all at once.
+
+"Decide now" still lists five, and notifications are as they were.
+
 ## 0.11.0-ag.1 — 2026-12-27
 
 Regia 0.11.0 merged into the fork, on top of 0.9.7-ag.6: everything in 0.9.8, 0.10.0, 0.10.1 and 0.11.0 below holds here, except as follows. Same capabilities as 0.9.7-ag.6. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does. What was saved with 0.9.7-ag.6 is kept.

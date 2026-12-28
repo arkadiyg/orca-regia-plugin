@@ -407,8 +407,14 @@ export type Precedenza = import('./precedenza').Precedenza
  * `doppioni`: gli uid delle altre voci che chiedono la stessa cosa (stessa PR, stesso titolo o stessa domanda).
  * `diItem`: solo per un agente che è il worker di una consegna collegata a un item che non aspetta una risposta (in corso,
  * in attesa, previsto) o che è rinviato in Orca: il numero dell'item e, se l'item è nella fila, il suo `uid`.
+ * `gemelle`: gli uid delle voci dello stesso bot con la stessa domanda, che nel pannello stanno in questa riga e non ne
+ * hanno una loro. `aspetta`: è una riga che aspetta una risposta non ancora mandata, cioè una di quelle che si contano;
+ * una voce che sta nella riga di un'altra non lo porta mai.
  */
-export type VoceFila = { uid: string; tipo: 'item' | 'agente'; bot: string; botId: string | null; precedenza: Precedenza; doppioni: string[]; diItem?: { numero: number; uid?: string; rinviato?: true } }
+export type VoceFila = { uid: string; tipo: 'item' | 'agente'; bot: string; botId: string | null; precedenza: Precedenza; doppioni: string[]; gemelle?: string[]; aspetta?: true; diItem?: { numero: number; uid?: string; rinviato?: true } }
+
+/** Come la vista Queue mostra la coda: la fila unica (il default) o le corsie. */
+export type ModoCoda = 'fila' | 'corsie'
 
 export type Coda = {
   /** Il bot che tiene la coda, scelto nelle impostazioni. Vuoto: la coda è di tutti i bot. */
@@ -430,7 +436,14 @@ export type Coda = {
   rinviate: number
   /** I titoli si leggono nel formato col pallino (l'impostazione «Read priority, project and due date from item titles»). Falso: nessun titolo dà una priorità, e non la si chiede ai bot. */
   titoli: boolean
-  /** Quanti aspettano una decisione, in tutto. */
+  /**
+   * I numeri della coda per modo, contati una volta sola qui: li leggono la scheda «Queue», la riga in fondo e la barra
+   * di stato. `aspettano`: con la fila le righe con `aspetta`, di tutti i bot più gli agenti fermi; con le corsie le voci
+   * della coda che aspettano, senza il taglio di «Decidi adesso». `oggi`: con la fila, quante di quelle righe sono di
+   * oggi (P0, o la sveglia entro stasera; la priorità scelta nel pannello vince); con le corsie, `oggi` qui sotto.
+   */
+  conti: Record<ModoCoda, { aspettano: number; oggi: number }>
+  /** Quanti aspettano una decisione nelle corsie, in tutto. */
   aspettano: number
   /** «Decidi adesso»: gli uid di al massimo cinque item che aspettano una risposta, per priorità e poi per scadenza. */
   decidi: string[]
