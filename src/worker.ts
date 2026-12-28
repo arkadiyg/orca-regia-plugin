@@ -223,7 +223,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // non ci si scrive sopra: quello che ricordava resta).
   let viste: Record<string, number> | null = null
   let priorita: Record<string, PrioritaScelta> | null = null
-  // Con cosa è stato composto l'ultimo quadro: una priorità cambiata rifà la fila da qui, senza un giro.
+  // Con cosa è stato composto `quadro`, sempre quello che c'è adesso: una priorità cambiata rifà la fila da qui, senza un giro.
   let ultimiIngressi: Ingressi | null = null
   // La lingua scelta per il pannello: undefined finché non si è letto lo storage, null se nessuno ha scelto.
   let linguaScelta: LinguaScelta | null | undefined
@@ -409,7 +409,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     const cliLetta = conCli && !cli.errore
     const ingressi: Ingressi = { ...inPiu, adesso, cli, trascrizioni: campiAgenti.contesto, contiBot, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale), viste: await aggiornaViste(cliLetta, adesso), priorita: (await caricaPriorita()) ?? {}, inviate: await tutteLeInviate() }
     const nuovo = componi(ingressi)
-    ultimiIngressi = ingressi
+    // Gli ingressi nuovi restano qui finché non esce il loro quadro: chi intanto cambia una priorità o manda una scelta rifà
+    // la fila del quadro che si vede ancora, coi suoi ingressi. Se no la fila conterebbe un agente che `attese` non ha.
+    let usati = ingressi
     if (cliLetta) await pulisciPriorita(nuovo)
     await segnaRegole(nuovo, adesso)
     if (!EDIZIONE.scelteAllaCoda) nuovo.invioScelte = destinoScelte(nuovo.bot, await caricaBotScelte())
@@ -426,10 +428,12 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     const inviateOra = await tutteLeInviate()
     const cambiate = JSON.stringify(inviateOra) !== JSON.stringify(ingressi.inviate)
     if ((priorita && priorita !== ingressi.priorita && JSON.stringify(priorita) !== JSON.stringify(ingressi.priorita)) || cambiate) {
-      ultimiIngressi = { ...ingressi, priorita: priorita ?? ingressi.priorita, inviate: inviateOra }
-      nuovo.coda = componi(ultimiIngressi).coda
+      usati = { ...ingressi, priorita: priorita ?? ingressi.priorita, inviate: inviateOra }
+      nuovo.coda = componi(usati).coda
     }
     contaChat(nuovo)
+    // Insieme, senza attese in mezzo.
+    ultimiIngressi = usati
     quadro = nuovo
     if (!viva) return nuovo
 

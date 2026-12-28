@@ -3721,6 +3721,23 @@ test('one bot, one title, two different questions: two rows, and the bar says tw
   assert.deepEqual([sotto.fila[0].uid.endsWith(':u1'), sotto.conti.fila], [true, { aspettano: 1, oggi: 1 }])
 })
 
+test('the same short question on two items stays two rows, unless a title or a pull request already ties them', () => {
+  const uno = (n: number, chiede: string, altro: Record<string, unknown> = {}) => ({ uid: `u${n}`, numero: n, titolo: `Project ${n}`, stato: 'needs_you', domanda: { evento: `e${n}`, chiede, domande: [{ chiede, dettaglio: '', multi: false, consigliata: null, opzioni: [{ etichetta: 'Yes' }, { etichetta: 'No' }] }] }, consegne: [], ultimaAttivita: NOW - MIN, ...altro })
+  const base = parte().bot.find((b) => b.nome === 'Sage')!
+  const righe = (...item: any[]) => {
+    const { fila, conti } = componiCoda([{ ...base, item }] as any, [], con({}), NOW)
+    assert.equal(conti.fila.aspettano, fila.length - fila.flatMap((r) => r.gemelle ?? []).length)
+    return conti.fila.aspettano
+  }
+  // Letters and digits only: “Ship?” has four, “Merge?” five, “Deploy?” six, where a question starts to tie two items.
+  assert.deepEqual(['Ship?', 'Merge?', 'Deploy?'].map((d) => righe(uno(1, d), uno(2, d))), [2, 2, 1])
+  // The short question, on items tied by something else: one row. Tied, but asking something else: two.
+  assert.equal(righe(uno(1, 'Ship?', { titolo: 'Same title' }), uno(2, 'Ship?', { titolo: 'Same title' })), 1)
+  const pr = ['https://example.com/pull/1']
+  assert.equal(righe(uno(1, 'Ship?', { pr }), uno(2, 'Ship?', { pr })), 1)
+  assert.equal(righe(uno(1, 'Ship?', { pr }), uno(2, 'Merge?', { pr })), 2)
+})
+
 test('the tooltip marks each row with its band, most urgent first', () => {
   const q = quadro()
   const segni = voceBarra(q).tooltip.split('\n').slice(1).filter((r) => /^(🔴|🟠|🟡|⚪) /u.test(r)).map((r) => [...r][0])
@@ -3762,6 +3779,73 @@ test('a slow status bar ends on the last view picked, and an Orca that does not 
   await worker.request('regia.aggiorna')
   tornaIlConto(barraDi(host), corsie.aspettano)
 })
+
+/** Stops the next refresh right after it has put its picture together, before it is published, until `sblocca`. */
+function fermaIlGiro(host: any): { composto: Promise<void>; sblocca: () => void } {
+  const vera = host.worker.call.bind(host.worker)
+  let sblocca = () => {}, arrivato = () => {}, fermato = false
+  const attesa = new Promise<void>((r) => (sblocca = r)), composto = new Promise<void>((r) => (arrivato = r))
+  // The first thing a refresh writes once the picture is made: the priorities, without the one of an item now closed.
+  host.worker.call = (async (m: string, p: any) => {
+    if (m === 'storage.set' && p?.key === 'coda.priorita' && !fermato) {
+      fermato = true
+      arrivato()
+      await attesa
+    }
+    return vera(m, p)
+  }) as any
+  return { composto, sblocca }
+}
+
+for (const gesto of ['a priority change', 'a sent choice'] as const) {
+  test(`${gesto} while a refresh is ending counts only rows the panel can draw, and an agent that just stopped comes in with the refresh`, async () => {
+    const f = finte(), V = await import('../panel/viste.js')
+    const { host, worker } = await monta(f, {}, scelto(BOTS.atlas))
+    /** The waiting rows the panel draws, each with its line in the tooltip of the bar, and one number everywhere. */
+    const righe = async (dove: string): Promise<string[]> => {
+      await poi()
+      const q = await worker.request('regia.quadro')
+      const titoli = V.righeFila(q).filter((r: any) => r.scheda === 'tu' && !r.mandata).map((r: any) => `${r.f.bot} · ${r.attesa ? r.attesa.titolo : r.v.testo}`)
+      assert.equal(await nelPannello(q, 'fila'), titoli.length, dove)
+      tornaIlConto(barraDi(host), titoli.length)
+      const scritte = barraDi(host).tooltip.split('\n').filter((r) => /^(🔴|🟠|🟡|⚪) /u.test(r))
+      assert.equal(scritte.length, titoli.length, dove)
+      titoli.forEach((t: string, i: number) => assert.ok(scritte[i].includes(t.slice(0, 28).trim()), `${dove}: “${t}” in “${scritte[i]}”`))
+      return titoli
+    }
+    const q = await worker.request('regia.aggiorna')
+    const voce = (n: number) => q.coda.voci.find((v: any) => v.bot === 'Atlas' && v.numero === n)
+    await worker.request('regia.priorita', { uid: voce(15).uid, p: 2 })
+    const prima = await righe('before')
+    assert.equal(prima.length, 5)
+
+    // In Orca an item closes and an agent stops; the refresh that reads both is held before it is published.
+    const atlas = f.cli[`bot item list --bot ${ATLAS}`] as { items: any[] }
+    atlas.items = atlas.items.filter((i) => i.number !== 15)
+    const agente = (f.cli['worktree ps --limit 300'] as any).worktrees.flatMap((w: any) => w.agents ?? []).find((a: any) => a.address === 'term_demo_rate')
+    agente.state = 'waiting'
+    const { composto, sblocca } = fermaIlGiro(host)
+    const giro = worker.request('regia.aggiorna')
+    await composto
+
+    if (gesto === 'a priority change') assert.deepEqual(await worker.request('regia.priorita', { uid: voce(14).uid, p: 3 }), { p: 3 })
+    else assert.equal((await worker.request('regia.scelta', { item: voce(12).uid, evento: 'ev-12', q: 0, o: 0 })).stato, 'inviata')
+    // Still the picture of before, with what was just done: no row of the refresh, and none counted.
+    const mandata = gesto === 'a sent choice' ? ['Atlas · ' + voce(12).testo] : []
+    const durante = await righe('refresh held')
+    assert.deepEqual([...durante].sort(), prima.filter((t) => !mandata.includes(t)).sort())
+
+    sblocca()
+    await giro
+    // The refresh is out, all together: the item is gone, the agent is in, and what was done meanwhile is kept.
+    const dopo = await righe('refresh released')
+    const nuovi = dopo.filter((t) => !prima.includes(t))
+    assert.equal(nuovi.length, 1)
+    assert.match(nuovi[0], /^Rate limits/)
+    assert.deepEqual([...dopo].sort(), [...durante.filter((t) => t !== 'Atlas · ' + voce(15).testo), ...nuovi].sort())
+    if (gesto === 'a priority change') assert.equal((await worker.request('regia.quadro')).coda.fila.find((r: any) => r.uid === voce(14).uid).precedenza.fascia, 3)
+  })
+}
 
 test('nothing waits: no number, no “+N more”, in both modes', async () => {
   const f = finte()

@@ -231,7 +231,7 @@ A weaker signal brings a lone bot into a team but never merges two teams. The bo
 
 "N to decide" is the number on the Queue tab and in the line at the bottom of the panel, counted once by the worker. It follows the way you left the Queue, and changes as soon as you switch:
 
-- **The one queue** (also when you never chose): every row of "Waiting on you", of all your bots, plus the agents stopped in a terminal, also when one bot holds the queue. The same question on two items of a bot is one row, so it counts once.
+- **The one queue** (also when you never chose): every row of "Waiting on you", of all your bots, plus the agents stopped in a terminal, also when one bot holds the queue. Two items of a bot are one row, and count once, when both of these hold: Regia sees them as duplicates (they share a pull request, or their title or their question is the same and has at least six letters or digits), and they ask the same questions with the same answers. So "Ship?" on two items with different titles and no shared pull request stays two rows, and counts twice.
 - **The lanes** ("by project" or "by bot"): every item of the lanes that waits on you, also those past the five of "Decide now". An agent stopped in a terminal has no lane, so it is not in this number.
 
 In both, what you answered with a click is left out until its bot updates the item or ten minutes pass, and so are items snoozed in Orca. "N today" is, with the one queue, how many of those rows are P0, or due today or overdue by the alarm clock in the title (a priority you picked wins); with the lanes, all their open items of today, as in the counter above the lanes. The tooltip lists the first five at most, and "+N more" is the rest.
