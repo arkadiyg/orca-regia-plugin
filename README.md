@@ -227,8 +227,6 @@ A weaker signal brings a lone bot into a team but never merges two teams. The bo
 
 **Apply to bots.** Defining the hierarchy sends nothing. The button shows the message each bot would get; "Send" then sends them, one per bot, once. Change the hierarchy and only the bots whose rule changed are sent a new one, after a new preview. The command is in "What it sends, and only when you ask". A bot on a paired server gets its rule only while that server is turned on in **Paired servers**.
 
-### Titles
-
 ### The number in the status bar
 
 "N to decide" is the number on the Queue tab and in the line at the bottom of the panel, counted once by the worker. It follows the way you left the Queue, and changes as soon as you switch:
@@ -237,6 +235,8 @@ A weaker signal brings a lone bot into a team but never merges two teams. The bo
 - **The lanes** ("by project" or "by bot"): every item of the lanes that waits on you, also those past the five of "Decide now". An agent stopped in a terminal has no lane, so it is not in this number.
 
 In both, what you answered with a click is left out until its bot updates the item or ten minutes pass, and so are items snoozed in Orca. "N today" is, with the one queue, how many of those rows are P0, or due today or overdue by the alarm clock in the title (a priority you picked wins); with the lanes, all their open items of today, as in the counter above the lanes. The tooltip lists the first five at most, and "+N more" is the rest.
+
+### Titles
 
 ### Priority
 

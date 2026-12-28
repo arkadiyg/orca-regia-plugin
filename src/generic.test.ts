@@ -3609,6 +3609,8 @@ function tornaIlConto(v: { text: string; tooltip: string }, n: number): void {
   assert.ok(righe <= 5)
   assert.equal(righe + numeroIn(v.tooltip, righe ? 'more in' : 'in (?:the queue|lanes)'), n, v.tooltip)
 }
+/** The bar is written on its own, after the answer to the panel. */
+const poi = () => new Promise((r) => setTimeout(r, 10))
 const barraDi = (host: any) => host.callsOf('statusBar.update').at(-1) as { text: string; tooltip: string; tone: string }
 
 test('the status bar counts everything that waits, not the five of the shortlist, in both modes and with one bot holding the queue', async () => {
@@ -3628,11 +3630,11 @@ test('the status bar counts everything that waits, not the five of the shortlist
     // The panel saves the lanes: the bar follows at once, with no round and no command of the CLI.
     const lanci = f.lanci.length
     await host.bridge.call('storage.set', { key: 'coda.modo', value: 'corsie' })
-    await new Promise((r) => setTimeout(r, 10))
+    await poi()
     tornaIlConto(barraDi(host), lane)
     assert.equal(barraDi(host).tooltip.startsWith(settings.queueBot ? 'Decide now · Atlas\n' : 'Decide now\n'), true)
     await host.bridge.call('storage.set', { key: 'coda.modo', value: 'fila' })
-    await new Promise((r) => setTimeout(r, 10))
+    await poi()
     tornaIlConto(barraDi(host), fila)
     assert.equal(f.lanci.length, lanci)
     await worker.deactivate()
@@ -3685,9 +3687,11 @@ test('a sent choice, a snoozed item, a question asked twice and a priority picke
   assert.equal(numeroIn(barraDi(host).text, 'today'), 1)
   const altra = q.coda.voci.find((v: any) => v.numero === 14).uid
   await worker.request('regia.priorita', { uid: altra, p: 3 })
+  await poi()
   assert.equal(barraDi(host).text, `${NOME} · 13 to decide`)
   assert.ok(!barraDi(host).tooltip.includes('due today'))
   await worker.request('regia.priorita', { uid: altra, p: null })
+  await poi()
   assert.equal(barraDi(host).text, `${NOME} · 13 to decide · 1 today`)
 })
 
@@ -3701,6 +3705,62 @@ test('half of two twin items sent still waits; both sent does not, and after ten
   assert.equal(conta({ [a]: scelta }), 1)
   assert.equal(conta({ [a]: scelta, [b]: scelta }), 0)
   assert.equal(conta({ [a]: scelta, [b]: scelta }, NOW + 11 * MIN), 1)
+})
+
+test('one bot, one title, two different questions: two rows, and the bar says two', () => {
+  const uno = (n: number, chiede: string, titolo = 'Same title here') => ({ uid: `u${n}`, numero: n, titolo, stato: 'needs_you', domanda: { evento: `e${n}`, chiede, domande: [{ chiede, dettaglio: '', multi: false, consigliata: null, opzioni: [{ etichetta: 'Yes' }, { etichetta: 'No' }] }] }, consegne: [], ultimaAttivita: NOW - MIN })
+  const base = parte().bot.find((b) => b.nome === 'Sage')!
+  const coda = (...item: any[]) => componiCoda([{ ...base, item }] as any, [], con({}), NOW)
+  assert.deepEqual(coda(uno(1, 'Ship it today?'), uno(2, 'Who writes the notes?')).conti.fila, { aspettano: 2, oggi: 0 })
+  // A row that holds two items is of today when either is, and counts once.
+  const due = coda(uno(1, 'Ship it today?', '🔴 Web · One'), uno(2, 'Ship it today?', '🟡 Web · Two'))
+  assert.deepEqual(due.conti.fila, { aspettano: 1, oggi: 1 })
+  // Also when the one of today is not the one on top: a deadline of tomorrow goes before a P0 with none.
+  const domani = new Date(NOW + 24 * 60 * MIN)
+  const sotto = coda(uno(1, 'Ship it today?', `🟠 Web · One · ⏰ ${domani.getDate()}/${domani.getMonth() + 1} 10:00`), uno(2, 'Ship it today?', '🔴 Web · Two'))
+  assert.deepEqual([sotto.fila[0].uid.endsWith(':u1'), sotto.conti.fila], [true, { aspettano: 1, oggi: 1 }])
+})
+
+test('the tooltip marks each row with its band, most urgent first', () => {
+  const q = quadro()
+  const segni = voceBarra(q).tooltip.split('\n').slice(1).filter((r) => /^(🔴|🟠|🟡|⚪) /u.test(r)).map((r) => [...r][0])
+  const fasce = q.coda.fila.filter((f) => f.aspetta).slice(0, 5).map((f) => ['🔴', '🟠', '🟡', '⚪'][f.precedenza.fascia])
+  assert.ok(new Set(fasce).size > 1)
+  assert.deepEqual(segni, fasce)
+})
+
+test('a slow status bar ends on the last view picked, and an Orca that does not say the storage changed is read again on Refresh', async () => {
+  const f = finte()
+  aggiungi(f, BOTS.pixel, 6)
+  const { host, worker } = await monta(f, { queueBot: 'Atlas' })
+  const q = await worker.request('regia.aggiorna')
+  const { fila, corsie } = q.coda.conti
+  const vera = host.worker.call.bind(host.worker)
+  let sblocca = () => {}, modo: string | undefined
+  let attesa = new Promise<void>((r) => (sblocca = r))
+  host.worker.call = (async (m: string, p: any) => {
+    if (m === 'storage.get' && p?.key === 'coda.modo' && modo) return { value: modo }
+    if (m === 'statusBar.update') await attesa
+    return vera(m as any, p)
+  }) as any
+  // To the lanes and back while the bar is still busy with the first.
+  await host.bridge.call('storage.set', { key: 'coda.modo', value: 'corsie' })
+  await poi()
+  await host.bridge.call('storage.set', { key: 'coda.modo', value: 'fila' })
+  await poi()
+  sblocca()
+  await poi()
+  tornaIlConto(barraDi(host), fila.aspettano)
+  // Busy again: a priority is saved and answered all the same.
+  attesa = new Promise<void>((r) => (sblocca = r))
+  const risposta = await Promise.race([worker.request('regia.priorita', { uid: q.coda.fila[0].uid, p: 1 }), new Promise((r) => setTimeout(r, 500, 'no answer'))])
+  sblocca()
+  assert.deepEqual(risposta, { p: 1 })
+  await poi()
+  // The view changes and no event says so: a round by time keeps the old one, Refresh reads it.
+  modo = 'corsie'
+  await worker.request('regia.aggiorna')
+  tornaIlConto(barraDi(host), corsie.aspettano)
 })
 
 test('nothing waits: no number, no “+N more”, in both modes', async () => {

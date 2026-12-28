@@ -758,7 +758,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       ultimiIngressi = { ...ultimiIngressi, priorita: nuove }
       quadro.coda = componi(ultimiIngressi).coda
       contaChat(quadro)
-      await aggiornaBarra()
+      // La priorità è già salvata: la risposta al pannello non aspetta la barra.
+      void aggiornaBarra()
     }
     orca.log(p === null ? 'priority back to the bot\'s' : `priority set to P${p} in the panel`)
     orca.panels.post('regia.cambiato', { quando: (quadro ?? q).quando })
