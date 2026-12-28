@@ -87,6 +87,10 @@ export type Edizione = {
   corpoScelta?: (x: { numero: number; titolo: string; chiede: string; indice: number; quante: number; lettera: string; etichetta: string; multi: boolean; ora: string }) => string
   scelteAllaCoda?: boolean
   tuttiIServer?: boolean
+  /** Orca's sidebar groups, pins and bot order are always read: no “Follow Orca's groups” switch in [ prefs ]. Without it the switch is there, and off until someone turns it on. */
+  gruppiOrca?: boolean
+  /** A hierarchy saved before the “a bot may ask you directly” rule existed takes it as on. Without: as off, so nothing changes until someone picks it. */
+  domandeDirette?: boolean
   mascotteNelPannello?: boolean
   firme?: readonly { inizio: string; nome: string }[]
   testi?: { ferma: string; fermaBreve: string; nonAggiornati: string; riavvia: string; nessuna: string }

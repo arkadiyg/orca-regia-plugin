@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "regia",
   "name": "Regia",
-  "version": "0.9.7-ag.6",
-  "description": "A control room for your Orca bots: what waits on you, the queue, teams, who reports to whom and how work flows to pull requests. Context use is optional. Read-only, unless you pick a bot for the answers you click, confirm sending bots their hierarchy rule or confirm closing an agent's terminal. Paired servers start off.",
+  "version": "0.11.0-ag.1",
+  "description": "A control room for your Orca bots: one queue of what waits on you, teams, who reports to whom and how work flows to pull requests. Context use is optional. Read-only, unless you pick a bot for the answers you click, confirm a message to your bots or confirm closing an agent's terminal. Paired servers start off.",
   "author": {
     "name": "cryptosecco"
   },
@@ -23,8 +23,8 @@
     },
     {
       "path": "assets/queue-dark.webp",
-      "alt": "The Queue: three decisions to take now with their options, and every open item in lanes by project",
-      "caption": "Queue: what to decide now, then everything by priority",
+      "alt": "The Queue: one list for every bot, most urgent first, with the bot pictures as a filter, priorities and the options of each question",
+      "caption": "Queue: one list for every bot, most urgent first",
       "theme": "dark"
     },
     {
@@ -42,7 +42,7 @@
     {
       "path": "assets/queue-light.webp",
       "alt": "The Queue in the light theme",
-      "caption": "Queue: what to decide now, then everything by priority",
+      "caption": "Queue: one list for every bot, most urgent first",
       "theme": "light"
     },
     {

@@ -7,12 +7,12 @@ import { T } from './testi.js'
 import { avviaColori, sezioneColori } from './colors.js'
 import { conDatiScelti, sezioneAgenti } from './contesto.js'
 import { sezioneModelli, PREF_MODELLI } from './models.js'
-import { montaPrefs } from './prefs.js'
+import { montaPrefs, sezioneGruppi } from './prefs.js'
 import { avviaLingua, interruttore } from './lingua.js'
 
 const api = globalThis.orca
 const $ = (id) => document.getElementById(id)
-const VISTE = { panoramica: V.panoramica, chat: CHAT.chat, coda: V.coda, flussi: V.flussi, ufficio: V.ufficio, gerarchia: GER.gerarchia, contesto: V.contesto, incroci: V.incroci }
+const VISTE = { panoramica: V.panoramica, chat: CHAT.chat, coda: V.codaVista, flussi: V.flussi, ufficio: V.ufficio, gerarchia: GER.gerarchia, contesto: V.contesto, incroci: V.incroci }
 
 // Fermo: lo chiede il sistema («riduci movimento») oppure l'impostazione «Animations: off» del plugin, che
 // arriva col quadro e mette la classe `fermo` sulla pagina (il CSS ferma tutto anche lì).
@@ -37,7 +37,11 @@ let vista = 'panoramica'
 // o la voce esce dalla coda.
 // Della vista Hierarchy: `ger`, cioè l'anteprima di «Apply to bots» (le regole come le manderebbe il worker), gli
 // esiti dell'ultimo invio, e se una richiesta è in corso.
-const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, chatStati: [], chatPiegate: [], chatChiuse: [], chatDaChiudere: '', chatGettone: '', chatLavora: false, chatInChiusura: false }
+// Della fila unica (la Queue di default): `modo` («fila», o «corsie» per le corsie di prima; resta nello storage del
+// pannello), `scheda` (aspettano te, in corso, in attesa, previsti), `botFila` (il bot a cui è ristretta), `richiuse`
+// (le righe chiuse a mano: le prime due partono aperte), `menuP` (la riga col menu della priorità aperto) e `chiedi`
+// (l'anteprima e gli esiti di «Ask the bots to set it»), `inviateAperte` (il gruppo «Sent, waiting for the bot» aperto).
+const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, modo: 'fila', scheda: 'tu', botFila: '', richiuse: [], menuP: '', chiedi: {}, inviateAperte: false, chatStati: [], chatPiegate: [], chatChiuse: [], chatDaChiudere: '', chatGettone: '', chatLavora: false, chatInChiusura: false }
 // Le righe della vista «Chats» (`regia.chat`): si chiedono solo mentre la si guarda, e a ogni quadro nuovo.
 const chatTenute = CHAT.tieniRighe({ chiedi: () => api.plugin.request('regia.chat'), vedi: campiVisti })
 // Le due sezioni di «[ prefs ]» che accendono dati di chi guarda: finché non sono lette, quei dati non si mostrano.
@@ -47,6 +51,9 @@ function campiVisti() {
   return { ...sezChat?.visti(), ...sezAgenti?.visti() }
 }
 const CHIAVE_CHIUSE = 'coda.corsieChiuse'
+const CHIAVE_MODO = 'coda.modo'
+// Fuori da Orca (la pagina dal vivo) qualche richiesta non c'è: lì la priorità si legge e basta.
+const puo = (nome) => !(Array.isArray(api.plugin.senza) && api.plugin.senza.includes(nome))
 // Piattaforma e modello sulle schede: mostrarli o no, in breve o per intero (models.js; nello storage del pannello).
 let prefModelli = { ...PREF_MODELLI }
 // L'elenco aperto sotto il tabellone: `fisso` l'ha aperto un clic (o un tocco), `sopra` il passaggio del mouse.
@@ -202,7 +209,7 @@ function disegna() {
 function disegnaQuadro(quadro, ora) {
   // Se il file di stato è stato tolto, una vista che non ha più la sua scheda torna alla Overview. Se per un giro non si
   // legge, o non porta più il dato di nessuno, no: la vista resta e dice perché, e torna com'era quando torna lui.
-  const schede = V.schede(quadro)
+  const schede = V.schede(quadro, scelte.modo)
   if (quadro.fonti.motore.spento && !schede.some(([id]) => id === vista)) vista = 'panoramica'
   // Intanto la sua scheda resta, al suo posto: se no nessuna è selezionata, e Overlaps scivola dove stava Context.
   if (vista === 'contesto' && !schede.some(([id]) => id === vista)) schede.splice(5, 0, ['contesto', T.contesto.tab, 0, ''])
@@ -214,7 +221,7 @@ function disegnaQuadro(quadro, ora) {
       .join('<span class="p" aria-hidden="true">·</span>'),
     'schede'
   )
-  metti($('scr'), V.piede(quadro), 'piede')
+  metti($('scr'), V.piede(quadro, scelte.modo), 'piede')
   const q = { ...senzaGuaste(quadro), prefModelli }
   metti($('tabellone'), V.tabellone(q, { vista, stato: scelte.stato, fornitore: scelte.fornitore, aperto: tab.sopra || tab.fisso, prova: scelte.prova }), 'tabellone')
   for (const el of $('tabellone').querySelectorAll('[data-conta]')) {
@@ -227,7 +234,7 @@ function disegnaQuadro(quadro, ora) {
     void el.offsetWidth
     el.classList.add(Number(el.textContent) > Number(prima) ? 'sale' : 'scende')
   }
-  metti($('vista'), VISTE[vista](q, ora, { ...scelte, elenco: chatTenute.righe(), nati: [...mosse.nati.keys()], spenti: [...mosse.spenti.keys()], usciti: mosse.usciti, entrati: [...mosse.entrati.keys()], partiti: mosse.partiti, passati: [...mosse.passati.keys()] }), 'vista')
+  metti($('vista'), VISTE[vista](q, ora, { ...scelte, elenco: chatTenute.righe(), puoPriorita: puo('regia.priorita'), nati: [...mosse.nati.keys()], spenti: [...mosse.spenti.keys()], usciti: mosse.usciti, entrati: [...mosse.entrati.keys()], partiti: mosse.partiti, passati: [...mosse.passati.keys()] }), 'vista')
   // La scheda della prova scelta sta sotto ogni vista: dal vivo finché gira, col registro quando è finita.
   const prova = scelte.prova ? (quadro.sandbox?.prove ?? []).find((p) => p.id === scelte.prova) : null
   if (prova) copiaProva = prova
@@ -445,6 +452,9 @@ function vai(dove) {
     vista = 'coda'
     scelte.filtro = ''
     scelte.progetto = undefined
+    scelte.scheda = 'tu'
+    scelte.botFila = ''
+    scelte.menuP = ''
     disegna()
     scrollTo({ top: 0, behavior: fermo ? 'auto' : 'smooth' })
     const cima = $('decidi')
@@ -491,7 +501,7 @@ async function apriInOrca(d) {
  * invio» resta finché la richiesta non torna.
  */
 function esitiVivi(esiti, q) {
-  const vive = (q?.coda?.voci ?? []).filter((v) => v.stato === 'needs_you' && v.domanda?.evento).map((v) => `${v.uid}:${v.domanda.evento}:`)
+  const vive = [...(q?.coda?.voci ?? []), ...(q?.coda?.altre ?? [])].filter((v) => v.stato === 'needs_you' && v.domanda?.evento).map((v) => `${v.uid}:${v.domanda.evento}:`)
   return Object.fromEntries(Object.entries(esiti).filter(([k, es]) => vive.some((t) => k.startsWith(t)) && (es.stato === 'invio' || !q?.scelte?.[k])))
 }
 
@@ -529,7 +539,8 @@ async function copiaEApri(d, voce, q, o, chiave) {
  * perché e si può riprovare. Senza un bot non parte niente: copia e apre la chat.
  */
 async function scegli(d) {
-  const voce = (quadro?.coda?.voci ?? []).find((v) => v.uid === d.scelta)
+  const voci = quadro ? V.vociPerUid(quadro.coda) : new Map()
+  const voce = voci.get(d.scelta)
   const q = Number(d.q), o = Number(d.o)
   const quesito = voce && voce.domanda?.evento === d.evento ? voce.domanda.domande?.[q] : undefined
   if (!quesito || !quesito.opzioni?.[o]) {
@@ -539,10 +550,51 @@ async function scegli(d) {
     return
   }
   const chiave = V.chiaveScelta(voce.uid, voce.domanda.evento, q, quesito.multi ? o : undefined)
-  if (!V.botScelte(quadro)) return copiaEApri(d, voce, q, o, chiave)
+  const bot = V.botScelte(quadro, voce)
+  if (!bot) return copiaEApri(d, voce, q, o, chiave)
+  // La riga dopo questa, com'è adesso: se questa esce (tutte le sue scelte partite), il fuoco va lì.
+  const righe = [...document.querySelectorAll('[data-fila-riga]')]
+  const qui = righe.findIndex((x) => x.dataset.filaRiga === voce.uid)
+  const dopo = qui >= 0 && righe[qui + 1] ? righe[qui + 1].dataset.k : ''
+  const spento = await mandaScelta(voce, q, o, chiave)
+  if (spento) return copiaEApri(d, voce, q, o, chiave)
+  // La stessa domanda su altri item dello stesso bot (una riga sola nella fila): la stessa scelta va a ognuno, uno
+  // dopo l'altro, e ognuno ha il suo esito. Una che nel frattempo è cambiata non riceve niente.
+  for (const uid of String(d.anche || '').split(' ').filter(Boolean)) {
+    const gemella = voci.get(uid)
+    const sua = gemella?.domanda?.domande?.[q]
+    if (!gemella || gemella.stato !== 'needs_you' || !gemella.domanda?.evento || sua?.opzioni?.[o]?.etichetta !== quesito.opzioni[o].etichetta) continue
+    await mandaScelta(gemella, q, o, V.chiaveScelta(gemella.uid, gemella.domanda.evento, q, sua.multi ? o : undefined))
+  }
+  await dopoLInvio(voce.uid, quesito.opzioni[o].etichetta, bot, dopo)
+}
+
+/**
+ * Dopo un invio: il quadro del worker dice già se la voce è tutta mandata. Se lo è, la riga è uscita da quelle che
+ * aspettano: lo si dice (anche a chi usa un lettore di schermo: l'avviso è una regione viva) e il fuoco va sulla riga
+ * dopo, o sul gruppo delle mandate se non ce n'è un'altra. Se resta (un'altra domanda da scegliere, un invio non
+ * riuscito, un item della riga rimasto indietro) non si muove niente: l'esito è scritto sotto la domanda.
+ */
+async function dopoLInvio(uid, etichetta, bot, dopo) {
+  await carica()
+  if (!quadro) return
+  const voce = V.vociPerUid(quadro.coda).get(uid)
+  const nellaFila = vista === 'coda' && scelte.modo !== 'corsie'
+  const riga = nellaFila ? V.righeFila(quadro).find((r) => r.uid === uid || r.gemelle.some((g) => g.uid === uid)) : null
+  const uscita = nellaFila ? Boolean(riga && riga.mandata) : Boolean(voce && voce.inviata && !voce.inviata.fermo)
+  if (!uscita) return
+  avviso(T.fila.sentAnnounce(etichetta, bot))
+  if (nellaFila) (conChiave(dopo) || conChiave('fila-inviate'))?.focus({ preventScroll: true })
+}
+
+/**
+ * Manda una scelta su una voce e ne segna l'esito. Vero se il worker dice che non c'è un bot a cui mandarla (l'impostazione
+ * è stata svuotata intanto): niente è partito, e chi chiama fa come senza.
+ */
+async function mandaScelta(voce, q, o, chiave) {
   const prima = V.esitiDi(quadro, scelte.esiti)[chiave]
   // Un secondo clic (o un doppio clic) mentre parte, o dopo che è partita, non fa niente.
-  if (prima && (prima.stato === 'invio' || prima.stato === 'inviata')) return
+  if (prima && (prima.stato === 'invio' || prima.stato === 'inviata')) return false
   scelte.esiti = { ...scelte.esiti, [chiave]: { o, stato: 'invio' } }
   disegna()
   let esito
@@ -551,17 +603,99 @@ async function scegli(d) {
   } catch (errore) {
     esito = { stato: 'errore', motivo: errore?.code === 'timeout' ? T.pannello.workerSlow : T.pannello.workerNoAnswer(errore?.code || errore?.message || T.pannello.errorWord) }
   }
-  // L'impostazione è stata svuotata intanto: niente è partito, si fa come senza.
   if (esito?.stato === 'spento') {
     const { [chiave]: _, ...resto } = scelte.esiti
     scelte.esiti = resto
-    return copiaEApri(d, voce, q, o, chiave)
+    return true
   }
   const stato = ['inviata', 'cambiata', 'errore'].includes(esito?.stato) ? esito.stato : 'errore'
   scelte.esiti = { ...scelte.esiti, [chiave]: { o: stato === 'inviata' && Number.isInteger(esito.o) ? esito.o : o, stato, quando: esito?.quando, motivo: typeof esito?.motivo === 'string' ? esito.motivo : undefined } }
   disegna()
   // Una domanda cambiata: si rilegge subito la coda, così la carta mostra quella nuova.
   if (stato === 'cambiata') void carica('regia.aggiorna')
+  return false
+}
+
+// ---------- la fila unica: la priorità scelta nel pannello, e «Ask the bots to set it» ----------
+const conChiave = (k) => [...document.querySelectorAll('[data-k]')].find((x) => x.dataset.k === k)
+/**
+ * Il segno P di una riga: la priorità scelta (0-3), o `null` per tornare a quella del bot. La salva il worker nello
+ * storage del plugin e rifà la fila: non tocca Orca e non manda niente. Il fuoco torna sul segno P della riga, dov'è finita.
+ */
+async function cambiaPriorita(uid, p, anche = []) {
+  scelte.menuP = ''
+  disegna()
+  let r
+  try {
+    // Con `anche`: gli altri item della stessa riga (la stessa domanda): la scelta vale per tutti, in una richiesta sola.
+    r = await api.plugin.request('regia.priorita', anche.length ? { uid, p, anche } : { uid, p })
+  } catch (errore) {
+    r = { errore: errore?.code || errore?.message || T.pannello.errorWord }
+  }
+  if (!r || 'errore' in r) avviso(T.fila.pFailed(r?.errore || T.pannello.errorWord))
+  await carica()
+  conChiave('fp:' + uid)?.focus({ preventScroll: true })
+}
+
+/** «Ask the bots to set it…»: prima l'anteprima (non parte niente), poi la conferma con l'impronta dell'anteprima vista. */
+async function gestoChiedi(d) {
+  if (d.filaChiedi === 'chiudi') {
+    scelte.chiedi = {}
+    disegna()
+    return fuocoChiedi()
+  }
+  if (d.filaChiedi === 'anteprima') {
+    scelte.chiedi = { attesa: true }
+    disegna()
+    let r
+    try {
+      r = await api.plugin.request('regia.priorita.chiedi', {})
+    } catch (errore) {
+      r = { errore: errore?.code || errore?.message || T.pannello.errorWord }
+    }
+    scelte.chiedi = r && Array.isArray(r.regole) && typeof r.impronta === 'string' ? { anteprima: r } : { errore: T.fila.askFailed(r?.errore || T.pannello.errorWord) }
+    disegna()
+    $('fila-chiedi')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    // Il tasto premuto non c'è più: il fuoco va sull'anteprima (o sull'errore), non sulla pagina.
+    fuocoChiedi()
+    return
+  }
+  if (d.filaChiedi === 'conferma') {
+    // Un secondo clic mentre parte non fa niente.
+    if (scelte.chiedi.invio || !scelte.chiedi.anteprima || scelte.chiedi.anteprima.impronta !== d.id) return
+    scelte.chiedi = { ...scelte.chiedi, invio: true }
+    disegna()
+    let r
+    try {
+      r = await api.plugin.request('regia.priorita.chiedi', { conferma: d.id }, { timeoutMs: ATTESA_APPLICA_MS })
+    } catch (errore) {
+      r = { errore: errore?.code === 'timeout' ? T.pannello.workerSlow : errore?.code || errore?.message || T.pannello.errorWord }
+    }
+    scelte.chiedi = r && Array.isArray(r.esiti) ? { esiti: r.esiti } : { errore: T.fila.askFailed(r?.errore || T.pannello.errorWord) }
+    disegna()
+    fuocoChiedi()
+  }
+}
+/** Il fuoco nel riquadro di «Ask the bots»: sul riquadro aperto, o sul tasto che lo riapre se è stato chiuso. */
+const fuocoChiedi = () => (conChiave('fq:dentro') || conChiave('fq:chiedi'))?.focus({ preventScroll: true })
+
+/** Da un rimando («also: item 12 (Atlas)») alla sua riga: tutti i bot, la scheda di chi aspetta, la riga aperta e in vista. */
+function vaiARiga(uid) {
+  // La voce può stare in un'altra scheda (l'item in corso di un worker fermo): ci si va.
+  const sua = quadro ? V.righeFila(quadro).find((r) => r.uid === uid || r.gemelle.some((g) => g.uid === uid)) : null
+  scelte.scheda = sua?.scheda || 'tu'
+  // Una voce che sta dentro una riga unita (la stessa domanda su più item) si trova nella riga del suo capo.
+  uid = sua?.uid || uid
+  scelte.botFila = ''
+  scelte.menuP = ''
+  scelte.richiuse = scelte.richiuse.filter((u) => u !== uid)
+  if (!scelte.aperte.includes(uid)) scelte.aperte = [...scelte.aperte, uid]
+  disegna()
+  const riga = [...document.querySelectorAll('[data-riga]')].find((x) => x.dataset.riga === uid)
+  if (!riga) return
+  riga.scrollIntoView({ block: 'center', behavior: fermo ? 'auto' : 'smooth' })
+  lampo(riga)
+  riga.querySelector('.fr-apre')?.focus({ preventScroll: true })
 }
 
 // ---------- la vista Hierarchy: team, livelli, regole e «Apply to bots» ----------
@@ -648,6 +782,8 @@ document.addEventListener('change', (evento) => {
   const d = el.dataset
   if (d.gerCampo === 'team-nome') void salvaTeam(GER.teamRinominato(quadro, d.id, el.value))
   else if (d.gerCampo === 'team-bot') void salvaTeam(GER.botSpostato(quadro, d.id, el.value))
+  // Il lead di un gruppo di Orca: uno dei suoi bot, o (vuoto) il primo nell'ordine di Orca. Si salva nel plugin, non in Orca.
+  else if (d.gerCampo === 'gruppo-lead') void chiedeGerarchia('regia.gruppo.lead', { team: d.id, bot: el.value || null }, T.gerarchia.leadFailed)
   else if (d.gerCampo === 'livello-nome') void salvaGerarchia(oNiente(GER.livelloRinominato(quadro, Number(d.i), el.value)))
   else if (d.gerCampo === 'livello-di') void salvaGerarchia(oNiente(GER.botNelLivello(quadro, d.id, Number(el.value))))
   else if (d.gerCampo === 'regola') void salvaGerarchia(oNiente(GER.regolaCambiata(quadro, d.id, el.type === 'checkbox' ? el.checked : el.value)))
@@ -729,6 +865,39 @@ document.addEventListener('click', async (evento) => {
   nascondiFumetto()
   if ('scelta' in d) {
     await scegli(d)
+  } else if ('codaModo' in d) {
+    // La fila unica o le corsie di prima: la scelta si ricorda. Se lo storage non risponde, vale finché il pannello resta aperto.
+    scelte.modo = d.codaModo === 'corsie' ? 'corsie' : 'fila'
+    scelte.menuP = ''
+    disegna()
+    void api.storage?.set(CHIAVE_MODO, scelte.modo).catch(() => {})
+  } else if ('filaScheda' in d) {
+    scelte.scheda = d.filaScheda
+    scelte.menuP = ''
+    disegna()
+  } else if ('filaBot' in d) {
+    // Un clic su una foto restringe la fila a quel bot; un altro sulla stessa, o su «everyone», la riapre.
+    scelte.botFila = scelte.botFila === d.filaBot ? '' : d.filaBot
+    scelte.menuP = ''
+    disegna()
+  } else if ('filaRiga' in d) {
+    // Le prime due righe partono aperte: aprire e chiudere a mano si ricorda per riga, finché il pannello resta aperto.
+    const aperta = el.getAttribute('aria-expanded') === 'true'
+    scelte.aperte = aperta ? scelte.aperte.filter((u) => u !== d.filaRiga) : [...scelte.aperte.filter((u) => u !== d.filaRiga), d.filaRiga]
+    scelte.richiuse = aperta ? [...scelte.richiuse.filter((u) => u !== d.filaRiga), d.filaRiga] : scelte.richiuse.filter((u) => u !== d.filaRiga)
+    disegna()
+  } else if ('filaInviate' in d) {
+    scelte.inviateAperte = !scelte.inviateAperte
+    disegna()
+  } else if ('filaPSet' in d) {
+    await cambiaPriorita(d.filaPSet, d.p === '' ? null : Number(d.p), String(d.anche || '').split(' ').filter(Boolean))
+  } else if ('filaP' in d) {
+    scelte.menuP = scelte.menuP === d.filaP ? '' : d.filaP
+    disegna()
+  } else if ('filaVai' in d) {
+    vaiARiga(d.filaVai)
+  } else if ('filaChiedi' in d) {
+    await gestoChiedi(d)
   } else if ('ger' in d) {
     await gestoGerarchia(d)
   } else if ('scavalco' in d) {
@@ -914,6 +1083,13 @@ document.addEventListener('keydown', (evento) => {
     else if (vista === 'chat' && scelte.chatDaChiudere && !scelte.chatInChiusura && $('pref-riquadro').hidden) { const k = scelte.chatDaChiudere; domandaPer(''); disegna(); fuocoSu(`chiudi:${k}`) }
     // Un Esc che chiude il riquadro «[ prefs ]» (lo fa prefs.js) non toglie anche i filtri.
     else if (vista === 'chat' && scelte.chatStati.length && $('pref-riquadro').hidden) { scelte.chatStati = []; disegna() }
+    else if (scelte.menuP) {
+      // Il menu della priorità si richiude, e il fuoco torna sul segno P che l'ha aperto.
+      const uid = scelte.menuP
+      scelte.menuP = ''
+      disegna()
+      conChiave('fp:' + uid)?.focus({ preventScroll: true })
+    }
     return nascondiFumetto()
   }
   if (evento.key !== 'Enter' && evento.key !== ' ') return
@@ -1106,6 +1282,13 @@ try {
   // Lo storage non risponde: le corsie partono tutte aperte.
 }
 
+// La Queue come la si è lasciata: la fila unica (il default) o le corsie.
+try {
+  if ((await api.storage?.get(CHIAVE_MODO)) === 'corsie') scelte.modo = 'corsie'
+} catch {
+  // Lo storage non risponde: la fila unica.
+}
+
 // Il tasto «[ prefs ]» della barra: una sezione per argomento (prefs.js), ognuna con le sue preferenze salvate.
 const sezModelli = await sezioneModelli({ storage: api.storage, cambiate: (p, daFuori) => { prefModelli = p; disegna(); if (daFuori) prefs?.ridisegna() } })
 prefModelli = sezModelli.pref
@@ -1140,7 +1323,30 @@ const coloriPref = {
     return true
   }
 }
-prefs = montaPrefs({ tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [sezModelli.sezione, coloriPref, sezAgenti.sezione, sezChat.sezione] })
+// La sezione «Orca groups»: l'interruttore che fa leggere i gruppi, i pin e l'ordine della barra di Orca. Lo salva il
+// worker nello storage del plugin; il giro che fa subito dopo porta i gruppi (o toglie quelli di prima).
+const gruppiPref = {
+  id: 'gruppi',
+  disegna: () => sezioneGruppi(quadro?.seguiOrca),
+  cambia: (el) => {
+    if (el.dataset.pref !== 'gruppi') return false
+    const segui = el.checked
+    void (async () => {
+      let r
+      try {
+        r = await api.plugin.request('regia.gruppi', { segui })
+      } catch (errore) {
+        r = { errore: errore?.code || errore?.message || T.pannello.errorWord }
+      }
+      if (r && typeof r.seguiOrca === 'boolean') {
+        if (quadro) quadro = { ...quadro, seguiOrca: r.seguiOrca }
+      } else avviso(T.prefs.groupsFailed(r?.errore || T.pannello.errorWord))
+      prefs?.ridisegna()
+    })()
+    return false
+  }
+}
+prefs = montaPrefs({ tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [sezModelli.sezione, coloriPref, gruppiPref, sezAgenti.sezione, sezChat.sezione] })
 
 // Il pannello si apre sempre sulla Panoramica: il diagramma dei flussi è la prima cosa che si vede.
 await carica()

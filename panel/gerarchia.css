@@ -101,3 +101,19 @@
   .squadre { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pedine { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* I gruppi di Orca (0.11.0): il colore del gruppo è un quadretto in SVG (o una riga in cima al riquadro dell'albero),
+   l'icona un'emoji o due lettere. Il colore viene da Orca, scritto come attributo: niente stili nella pagina. */
+.segno-colore { width: 9px; height: 9px; flex: none; align-self: center; }
+.segno-icona { flex: none; font-weight: 400; letter-spacing: 0; }
+.titolo-team .segno-colore { margin-right: -4px; }
+.sq-titolo { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--testo); }
+.sq-bot li small { font-size: 10.5px; }
+.sq-lead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px dashed var(--riga2); color: var(--tenue); font-size: 11px; }
+.sq-lead .scegli select { font-size: 11px; max-width: 26ch; }
+.squadra.sciolti { border-style: dashed; }
+.bots.sciolti { margin-top: 22px; }
+.gruppo-team + .bots.sciolti, .bots.sciolti + .gruppo-team { margin-top: 22px; }
+.albero .banda-colore { fill: none; stroke-width: 3; }
+/* La riga che dice dove si cambiano i gruppi sta staccata dalle carte: il cartellino di una carta sporge sopra il suo bordo. */
+.ger-dice + .squadre, .ger-errore + .squadre { margin-top: 16px; }

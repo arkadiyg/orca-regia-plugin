@@ -32,7 +32,7 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
-import { avatarDi, botUnici, ID_CHAT, idChatNudo, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
+import { avatarDi, botUnici, ID_CHAT, idChatNudo, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_PRIORITA, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
 import { agenteDaChiudere, daLegare, inUnTerminale, leggiLegame, type LegameWorker } from './chat'
 import type { SceltaInviata } from './protocol'
 
@@ -70,15 +70,27 @@ export const COMANDI = {
   chatApri: ['bot', 'chats', 'open', '{chat}', '--bot', '{bot}', '--focus'],
   // I soli comandi che scrivono: una scelta della coda, al bot scelto nel menu «Send choices to»
   // (`{bot}`), come messaggio di stato. `scelta` va nella chat dell'item `{item}`, quando l'item è di quel
-  // bot; `sceltaChat` nella sua chat Home, quando l'item è di un altro bot (con la coda di tutti i bot).
+  // bot; `sceltaChat` nella sua chat Home, quando l'item è di un altro bot (con la coda di tutti i bot) o quando la
+  // chat dell'item è di un gruppo di bot, che accetta posta solo dai suoi membri.
   // Il corpo arriva sullo standard input (`--body-file -`), mai sulla riga di comando.
   scelta: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--item', '{item}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-'],
   // La regola di un bot della gerarchia, nella sua chat Home, come messaggio di stato: solo da «Apply to bots», dopo
   // l'anteprima e la conferma. L'oggetto è fisso (`OGGETTO_REGOLA`), il corpo arriva sullo standard input.
   regola: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', OGGETTO_REGOLA, '--body-file', '-'],
-  ...(EDIZIONE.scelteAllaCoda ? {} : { sceltaChat: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-'] })
+  // La richiesta di scrivere la priorità nel titolo degli item, nella chat Home di un bot, come messaggio di stato: solo
+  // dal tasto «Ask the bots to set it» della Queue, dopo l'anteprima e la conferma. Oggetto fisso (`OGGETTO_PRIORITA`),
+  // corpo dallo standard input.
+  priorita: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', OGGETTO_PRIORITA, '--body-file', '-'],
+  sceltaChat: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-']
 } as const
 export type NomeComando = keyof typeof COMANDI
+
+/**
+ * Le variabili d'ambiente con cui la CLI di Orca va a un altro computer senza che il comando lo dica: un server
+ * abbinato per nome, o un codice di abbinamento (in Orca: `REMOTE_RUNTIME_SELECTOR_ENV_KEYS`).
+ * Sta qui in alto perché `envPerLaCli` serve già mentre il modulo si carica (`MASCOTTE_ORCA`).
+ */
+export const VERSO_UN_SERVER = ['ORCA_ENVIRONMENT', 'ORCA_PAIRING_CODE', 'ORCA_REMOTE_PAIRING'] as const
 
 /** L'id di un bot è un UUID: solo così entra in un comando. */
 export const ID_BOT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -98,8 +110,17 @@ export type Posto = {
   eseguibile?: string
   /** Lo script con cui il worker è partito: dentro un'Orca installata sta in `…/app.asar.unpacked/…`. */
   script?: string
+  /** La cartella in cui gira il worker: su Windows un comando lanciato col nome solo si cerca prima lì, poi nel PATH. */
+  cartella?: string
 }
-export const postoVero = (): Posto => ({ sistema: process.platform, ambiente: process.env, risorse: (process as { resourcesPath?: string }).resourcesPath, eseguibile: process.execPath, script: process.argv[1] })
+const cartellaVera = (): string | undefined => {
+  try {
+    return process.cwd()
+  } catch {
+    return undefined
+  }
+}
+export const postoVero = (): Posto => ({ sistema: process.platform, ambiente: process.env, risorse: (process as { resourcesPath?: string }).resourcesPath, eseguibile: process.execPath, script: process.argv[1], cartella: cartellaVera() })
 /** Le case dei bot di Orca: in ognuna un bot.json e, se il bot ha caricato un'immagine, il suo avatar.png. Si leggono e basta. */
 export const CASE_BOT = '~/.orca/bots'
 /**
@@ -249,17 +270,20 @@ export type LinguaCondivisa = {
  *
  * Orca avvia il worker con un ambiente ridotto, e su Windows in quell'ambiente
  * non ci sono APPDATA né LOCALAPPDATA: la CLI senza APPDATA non trova il runtime di Orca, e risponde
- * `runtime_unavailable` a ogni comando. Qui si rimmettono, se mancano; tutto il resto resta com'è.
+ * `runtime_unavailable` a ogni comando. Qui si rimmettono, se mancano.
+ *
+ * Si tolgono le variabili che manderebbero la CLI a un server (`VERSO_UN_SERVER`): se Orca è stato avviato con una
+ * di quelle, ogni comando che non nomina un server andrebbe lì, e i giri leggerebbero il server credendo di leggere
+ * questo computer. Un comando per un server lo dice da sé, con `--environment` (`aServer`). Tutto il resto resta com'è.
  */
 export function envPerLaCli(
   ambiente: Record<string, string | undefined> = process.env,
   casa = homedir(),
   sistema = process.platform
 ): Record<string, string | undefined> {
-  // Con una di queste la CLI va su un altro computer quando il comando non dice quale: Orca avviato da un terminale che le ha le
-  // passerebbe a ogni comando del plugin, e «chiudi questo terminale» finirebbe su un server. Su Windows i nomi valgono
-  // comunque siano scritti.
-  const env = Object.fromEntries(Object.entries(ambiente).filter(([nome]) => !/^ORCA_(ENVIRONMENT|PAIRING_CODE|REMOTE_PAIRING)$/i.test(nome)))
+  const env = { ...ambiente }
+  // Su Windows i nomi delle variabili non distinguono le maiuscole.
+  for (const nome of Object.keys(env)) if ((VERSO_UN_SERVER as readonly string[]).includes(sistema === 'win32' ? nome.toUpperCase() : nome)) delete env[nome]
   if (sistema === 'win32') {
     env.APPDATA ??= win32.join(casa, 'AppData', 'Roaming')
     env.LOCALAPPDATA ??= win32.join(casa, 'AppData', 'Local')
@@ -434,7 +458,7 @@ export function argomentiDi(comando: NomeComando, bot?: string, server?: string)
   const modello: readonly string[] = COMANDI[comando]
   // `item1`, `scelta` e `sceltaChat` hanno i loro controlli: passano solo da `argomentiCon`; `sforzo` da `argomentiSforzo`; `regola` da `argomentiRegola`.
   if (modello.includes('{item}') || modello.includes('{oggetto}')) throw new Error(`${comando} needs argomentiCon`)
-  if (comando === 'regola') throw new Error('regola needs argomentiRegola')
+  if (comando === 'regola' || comando === 'priorita') throw new Error(`${comando} needs argomentiRegola`)
   if (modello.includes('{compito}')) throw new Error(`${comando} needs argomentiLegame`)
   if (modello.includes('{scheda}')) throw new Error(`${comando} needs argomentiTerminali`)
   if (modello.includes('{terminale}')) throw new Error(`${comando} needs argomentiChiudi`)
@@ -556,7 +580,21 @@ export function eseguibiliCli(percorsoOrca: string, casa: string, posto: Posto =
   const { sistema, ambiente, risorse, eseguibile, script } = posto
   const dellApp =
     sistema === 'linux' ? cliDiLinux(casa, sistema, ambiente, risorse ?? '', script ?? '') : sistema === 'win32' ? cliDiWindows(sistema, risorse ?? '', eseguibile ?? '', casa) : sistema === 'darwin' ? [ORCA_APP] : []
-  return [...new Set([percorsoOrca.trim() && espandi(percorsoOrca.trim(), casa), ...dellApp, sistema === 'linux' ? 'orca-ide' : 'orca'].filter(Boolean))] as string[]
+  const nelPath = sistema === 'linux' ? 'orca-ide' : nomeSoloEIlWorker(posto) ? '' : 'orca'
+  return [...new Set([percorsoOrca.trim() && espandi(percorsoOrca.trim(), casa), ...dellApp, nelPath].filter(Boolean))] as string[]
+}
+
+/**
+ * Su Windows il nome solo `orca` sarebbe l'eseguibile che fa girare il worker? Lì un comando senza cartella si cerca prima
+ * nella cartella in cui si è, poi nel PATH, provando `.com` e `.exe`: se il worker gira nella cartella dell'app ed è
+ * `Orca.exe` a farlo girare, `orca` è `Orca.exe`, cioè l'app e non la CLI. Non ha mai risposto a un comando (issue pubblica
+ * #2: `MODULE_NOT_FOUND`), e un secondo avvio dell'app è l'unica strada con cui Orca porta la sua finestra davanti da sola
+ * (issue pubblica #34): quel nome lì non si prova. In ogni altro caso resta l'ultimo dell'elenco, come prima.
+ */
+export function nomeSoloEIlWorker(posto: Posto): boolean {
+  if (posto.sistema !== 'win32' || !posto.eseguibile || !posto.cartella) return false
+  const cartella = (p: string) => win32.normalize(p).replace(/[\\/]+$/, '').toLowerCase()
+  return /^orca(\.exe|\.com)?$/i.test(win32.basename(posto.eseguibile)) && cartella(win32.dirname(posto.eseguibile)) === cartella(posto.cartella)
 }
 
 /** L'eseguibile della CLI per un comando fuori dai giri: quello che ha appena risposto ai giri in lettura, o il primo dell'elenco. */
@@ -607,10 +645,13 @@ async function manda(dip: Dipendenze, eseguibile: string, argomenti: () => strin
   }
 }
 
-/** Gli argomenti di `regola`: il bot è un UUID, e nient'altro entra (l'oggetto è fisso, il corpo va sullo standard input). */
-export function argomentiRegola(bot: string, server?: string): string[] {
-  if (!ID_BOT.test(bot)) throw new Error('invalid bot id for regola')
-  return [...COMANDI.regola.map((a) => (a === 'bot:{bot}' ? `bot:${bot}` : a)), ...aServer('regola', server), '--json']
+/**
+ * Gli argomenti di `regola` (e di `priorita`, che ha la stessa forma): il bot è un UUID, e nient'altro entra (l'oggetto
+ * è fisso, il corpo va sullo standard input).
+ */
+export function argomentiRegola(bot: string, server?: string, comando: 'regola' | 'priorita' = 'regola'): string[] {
+  if (!ID_BOT.test(bot)) throw new Error(`invalid bot id for ${comando}`)
+  return [...COMANDI[comando].map((a) => (a === 'bot:{bot}' ? `bot:${bot}` : a)), ...aServer(comando, server), '--json']
 }
 
 /** Come finisce il motivo di una regola che forse è arrivata lo stesso. */
@@ -622,6 +663,17 @@ export const FORSE_REGOLA = 'Check the bot\'s chat before trying again: the rule
  */
 export async function mandaRegola(dip: Dipendenze, eseguibile: string, x: { bot: string; corpo: string; server?: string }): Promise<string | null> {
   return manda(dip, eseguibile, () => argomentiRegola(x.bot, x.server), x.corpo, FORSE_REGOLA)
+}
+
+/** Come finisce il motivo di una richiesta che forse è arrivata lo stesso. */
+export const FORSE_RICHIESTA = 'Check the bot\'s chat before trying again: the request may have reached it.'
+
+/**
+ * Manda a un bot la richiesta di scrivere la priorità nel titolo dei suoi item, nella sua chat Home: un solo tentativo,
+ * con un solo eseguibile. Null se Orca l'ha presa, altrimenti cosa dire. `server`: il bot vive su quel server abbinato.
+ */
+export async function mandaRichiestaPriorita(dip: Dipendenze, eseguibile: string, x: { bot: string; corpo: string; server?: string }): Promise<string | null> {
+  return manda(dip, eseguibile, () => argomentiRegola(x.bot, x.server, 'priorita'), x.corpo, FORSE_RICHIESTA)
 }
 
 /** `~`, `~/…` e, com'è scritto su Windows, `~\…`: dalla cartella di casa. */

@@ -1,5 +1,131 @@
 # Changelog
 
+## 0.11.0-ag.1 — 2026-12-27
+
+Regia 0.11.0 merged into the fork, on top of 0.9.7-ag.6: everything in 0.9.8, 0.10.0, 0.10.1 and 0.11.0 below holds here, except as follows. Same capabilities as 0.9.7-ag.6. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does. What was saved with 0.9.7-ag.6 is kept.
+
+- **Two fixes of the fork are now the ones of 0.9.8**: the two-minute wait for the picture, and the variables that sent the CLI to a server. One difference: on macOS and Linux a variable with the same name in other letters is left alone, because there it is another variable.
+- **The Chats view counts like the queue.** An item you answered with a click, or snoozed in Orca, no longer makes its chat say "Needs you" and is not in the number next to "Chats". An answered item that its bot has not touched in ten minutes counts again, as in the queue.
+- **With a slow CLI the Chats view keeps to the new pauses.** The pause between two reads can now last minutes with a panel open. The worker took a view it had not heard from in 15 seconds for a closed one: it would have started an extra read after every round, and stopped reading the closed chats, the context use and the accounts. It now measures from the end of the previous round.
+- **The name of a bot's server** is also written in the new places: the rows of the one queue, the strip of bot pictures, "Decide now" and the groups of the Hierarchy view.
+- **Orca's groups and the Chats view.** The Chats view keeps its order of urgency. Between bots equally urgent and equally recent, the sidebar's order comes before the name.
+
+## 0.11.0 — 2026-12-27
+
+It asks for the same capabilities and settings as 0.10.1, so updating needs no new approval. It runs no new command of the Orca CLI and sends nothing new. One thing it can read is new, and it is **off until you turn it on**: see below.
+
+### Added
+
+- **The same groups as the Orca sidebar.** Orca now has groups of bots, pins and a manual order in its sidebar. With **Follow Orca's groups** on, in the **[ prefs ]** box, the teams of the panel are those groups: same name, colour, bots and order, pinned ones first. An emoji or letters icon is shown too. They are read, never changed: to create or rename a group, move a bot or pin something, use the Orca sidebar, and the panel follows within a few seconds.
+  - **One order everywhere.** The Overview (one frame per group, bots in no group outside the frames), the Office, the strip of bot pictures and the "by bot" lanes of the Queue, and the Context view at equal fullness, follow the sidebar. The single queue keeps its order of urgency.
+  - **Levels inside each group.** With a hierarchy, every group has a lead: the bot you pick in the Hierarchy view, or the first bot of the group in Orca's order. The other bots of the group report to it. The pick is saved per group, in the plugin's storage, and forgotten when that bot leaves the group. A hierarchy you saved before is kept: its levels, their names and the rules stay, and each bot is placed inside its group. Nothing is sent to any bot because of this; "Apply to bots" still needs your click, and shows which bots do not have the current rule.
+  - **A bot in no group has no lead.** It answers you directly, and a question from it is never flagged as outside the rules.
+  - **A hierarchy with a single level of bots stays as it was.** If every bot reported to you, the groups are shown without leads and workers, with no new notification and no new rule; leads appear when you add a level.
+  - **Mail from before the groups last changed is not judged** with the groups of now: it never shows in "Outside the rules".
+  - **Never an invented group.** If Orca has no groups, or the switch is off, the teams are the ones the panel proposes, as before. If the groups were read and then cannot be, the last ones read stay, marked "not updated" after two minutes.
+
+- **A rule for direct questions: "a bot may ask you directly".** In the Hierarchy view, next to the other rules. On: a bot that reports to another bot may still put a question to you; it gets no red tag in the diagram, is not listed in "Outside the rules" and raises no notification, and its "Apply to bots" message says that questions for you may go direct while results and blockers go through its lead. Messages between bots that may not write to each other are flagged as before. A new hierarchy starts with it on; a hierarchy you saved before keeps it off until you tick it, so nothing changes by itself.
+
+### What it reads, when the switch is on
+
+Two entries of the Orca app's local storage on this computer (`Local Storage/leveldb` in Orca's data folder): `orca.botSidebarFolders.v1` and `orca.botSidebarPins.v1`. The files are read as bytes, like the list of bots on paired servers since 0.9.2: the storage is never opened the way Orca opens it, never locked, never copied, never written. Nothing else in it is decoded or kept, and only entries written by the Orca window itself count. With the switch off, those files are not opened for this, and the last groups read are removed from the plugin's storage.
+
+### Limits
+
+- **Lucide icons of a group are not drawn.** The panel ships no icon set: such a group shows its colour and its name.
+- **When the sidebar is not sorted by hand** (by activity, recent, or name), the panel still shows the saved manual order: Orca reorders the bots by itself there, and that is not reproduced.
+- **A bot Orca has not placed yet** (in no group and never moved) goes after the leading groups, in the order `bot list` gives, which may differ from where the sidebar shows it until you move it once.
+- **A pinned bot that is in a group** comes first in the picture strip and in the lanes, and stays inside its group's frame in the Overview.
+- **One layout per computer.** Orca keeps these two entries once for the app, not per profile or per window: with several Orca profiles on one computer, they share the groups, in Orca and here.
+- **It is Orca's internal format.** If a later Orca keeps the groups differently, the last ones read stay, marked "not updated", and the switch can be turned off. When `orca bot list --json` gives the groups, the panel will use that instead.
+- **A few seconds late.** Chromium writes its local storage to disk some seconds after a change, and the panel reads it on its next round.
+- **What was tried live, and what was not.** On one Mac (Orca 1.4.324), on the author's own setup, where the groups are always read: a bot dragged into a group in the Orca sidebar, and out again, was followed by the panel within a couple of seconds, and the lead of the group stayed the same. **Pins were tried only with invented data**, not live. Not tried either: Windows and Linux (where the folder is looked for under `%APPDATA%` and `~/.config`), two Orca profiles on one computer, and the "Follow Orca's groups" switch inside Orca, which is covered by tests only.
+
+## 0.10.1 — 2026-12-27
+
+It asks for the same capabilities and settings as 0.10.0, so updating needs no new approval. It runs no new command of the Orca CLI.
+
+### Fixed
+
+- **A choice you sent no longer looks as if nothing happened.** In 0.10.0 the answer reached the bot in a couple of seconds, but the row stayed in "Waiting on you", unchanged at a glance, until the bot updated the item. Now:
+  - the button you press says "Sending…" at once;
+  - as soon as the choice is sent, and every question of the item has one, the row leaves "Waiting on you" and goes to a group at the bottom of the same tab, "Sent, waiting for the bot · N", closed at first. Open, each row says what was sent, to which bot and when, with "open chat ›". An item with two questions and one choice sent stays where it is, with that question marked as sent and the other still active. A row that holds several items leaves when each item got its choice;
+  - the counts (the tab, the strip of bot pictures, the number next to "Queue", the line at the bottom of the panel, the status bar item) no longer count sent rows, and no notification repeats;
+  - the keyboard focus moves to the next row, and what was sent, and to whom, is announced for screen readers;
+  - when the bot updates the item, the row follows the item: closed or in progress, it leaves the group; a new question brings it back to "Waiting on you";
+  - if after 10 minutes the bot has not touched the item, the row comes back to "Waiting on you" saying "sent 12 min ago, <bot> has not picked it up", with its buttons still off: nothing is sent a second time, by itself or by mistake. The time counts from when the choice was sent, also across a restart;
+  - a choice that could not be sent leaves the row where it is, with the reason and the buttons active again, as before.
+
+  The same holds for the lanes ("by project", "by bot") and for "Decide now": a sent item gives its place to the next one, and its lane row says "sent to <bot> at 15:30". With "Send choices to: nobody" nothing changes, because nothing is sent. Regia still writes nothing on the item: the word is "sent", because only the bot can record the answer in Orca.
+
+### Limits
+
+- **Answers to bots: tried once for real, not yet with other people's bots.** With 0.10.0 on macOS, a choice sent to the bot that holds the queue reached it and woke it up. A choice sent to another bot, to a bot on a paired server or into a group chat, and "Ask the bots to set it", have only been tested against a stand-in for the Orca CLI. Everything is sent only when you click, and the page says what was sent and to whom; if a bot does not react, the message is still in its chat, and after 10 minutes the row comes back and says so.
+- **Windows.** Not tried there.
+
+## 0.10.0 — 2026-12-27
+
+It asks for the same capabilities and settings as 0.9.8, so updating needs no new approval. Nothing new is sent without a click.
+
+The Queue view looks different after this update. To get the view of before, press "by project" (or "by bot") at the top right of the Queue: the choice is remembered.
+
+### Added
+
+- **One queue for every bot.** The Queue view now opens as one list: the open items of all your bots, and the agents stopped in a terminal with no item, in one order, most urgent first. Four tabs (Waiting on you, In progress, Waiting, Planned), a strip of bot pictures that filters the list and shows each bot's count for the open tab, and four bands: Today and tomorrow, Within 3 days, This week, When you can. Each row has its place in line, the bot's picture, the title, why it is there, its priority and when it last moved. The first two rows are open, with their questions. The lanes of before are one click away ("by project", or "by bot"), and the choice is remembered. With a bot set in "Bot that holds the queue", the lanes are still that bot's; the one queue is always everybody's.
+
+- **A priority the bot proposes and you can change.** The priority shown is the one in the item title (`🔴 Project · what to do · ⏰ 24/12 17:00`), as before. An item with none shows a grey dash, never a guessed one. The P mark is a button: pick P0 to P3, or go back to the bot's. Your pick stays in the plugin's storage until the item closes; it does not rewrite the title and sends nothing to the bot. It wins over everything else: an item you set to P3 goes to the bottom even if it is due tomorrow, and the row says so.
+
+- **Reasons that are only worked out, never written by hand.** A row moves up for a deadline written with the alarm clock in the title (dates elsewhere in the text do not count), for orchestration workers linked to the item that are stopped on a question, and it says how long it has waited once that is a day or more. "Tomorrow" is the next calendar day, also on the night the clocks change. Inside a band the order is: nearest deadline, more stopped workers, rows with a priority before rows without one, the most recent question first.
+
+- **"Ask the bots to set it".** When items have no priority in their title, the Queue says how many and offers to ask their bots. The click shows the message and who would get it; it is sent only when you confirm, once per bot, as a status message in the bot's Home chat. What is sent is the previewed text, letter for letter. A bot that already got the same text is not sent it twice, and a bot on a server that is off or not answering is skipped, and the page says so. It runs one new command of the Orca CLI, `orchestration send` with a fixed subject, and only from that click.
+
+- **A worker stopped on a question is never lost.** When an orchestration worker linked to an item is stopped on a question and that item is already waiting on you, the item's row says "1 agent stopped". When the item is in progress, waiting, planned or snoozed, the worker gets a row of its own in Waiting on you, under Within 3 days, with its name and a link to its item.
+
+- **Orca's snoozes and waits.** An item snoozed in Orca is out of the queue, of the counts, of the status bar item and of the notifications until its snooze ends; the queue says how many are snoozed. What a waiting item is waiting for, as its bot wrote it, shows under it in Waiting.
+
+- **The same thing asked more than once.** Items of one bot that ask the same question with the same answers are one row ("same question on 3 items"): one click sends your choice to each, and each says how it went; a priority you pick on that row applies to all of its items. Items that share a pull request, a title or a question across bots stay separate rows that point at each other. Regia only points: nothing is merged or closed in Orca.
+
+### Changed
+
+- **A choice you sent stays sent.** A choice already sent was forgotten when its bot was missing from one read of the bot list, and could then be sent a second time. It is now forgotten only when the question is read as closed or changed.
+
+- **Two bots with the same name on one computer.** A choice on an item of the second one was never sent ("this question has changed"). The bot is now found by its id.
+
+- **Where a choice goes is said before the click.** Under the options of an open row: to which bot, and whether in the item's chat or in the bot's Home chat (an item whose chat is a group of bots), or that nothing is sent and the click copies your answer and opens the chat. "Send choices to" stays as it was, with "nobody" as the default.
+
+- **The number next to "Queue"** counts the rows waiting on you in the one queue; with the lanes it counts "Decide now", as before. The status bar item is unchanged.
+
+### Not yet tried with real bots
+
+- **Sending a choice to the bot that asked, and "Ask the bots to set it".** Both were tested against a stand-in for the Orca CLI, not yet with real bots. What is not known is whether a status message always wakes the bot it is sent to. Both happen only when you click, and the page says what was sent and to whom; if a bot does not react, the message is still in its chat.
+- **Windows.** Not tried there.
+
+## 0.9.8 — 2026-12-27
+
+It asks for the same capabilities and settings as 0.9.7, so updating needs no new approval. It runs no new command of the Orca CLI.
+
+Thank you to **arkadiyg**, who found that the panel's two-minute wait never applied and that commands for this computer could end up on a server (#35), and to **wangweijun-ai**, who timed Orca's window jumping to the front on Windows once a minute, to the millisecond, and switched Regia off and on to show the link (#34).
+
+### Fixed
+
+- **The panel really waits two minutes for the picture.** 0.9.7 said it did, but the wait was passed to Orca in the wrong place (as the request's data, not as its options), so Orca's 30 seconds still applied: where the first read takes longer than that, the panel could still say the worker was not answering. "refresh" still answers after 25 seconds at most with the picture it has. Thanks to arkadiyg (#35).
+
+- **Commands for this computer stay on this computer.** When Orca itself was started with `ORCA_ENVIRONMENT`, `ORCA_PAIRING_CODE` or `ORCA_REMOTE_PAIRING` set, its CLI sends every command that names no server to that server, and the plugin passed those variables on: the rounds could read the server and show it as this computer. The three variables are now left out of the environment the CLI is launched with. A command for a paired server says so itself, with `--environment`, as before. Thanks to arkadiyg (#35).
+
+### Changed
+
+- **Windows: the command `orca` by name alone is not run when it would be the app itself.** When no CLI answers, the last thing tried was the bare name `orca`. Windows looks for a bare name in the current folder before PATH, and the worker runs in Orca's own folder, where `orca` is `Orca.exe`: the app, not the CLI. That launch never answered a command (#2). It is now left out when the folder the worker runs in is the folder of the executable that runs it. The CLI is still looked for by its full path, and the "Orca CLI" setting still comes first. Nothing changes on macOS or Linux, or on Windows when the worker runs anywhere else.
+
+- **A slow CLI gets room.** The Orca CLI also serves your agents and you, and Regia read it on a fixed beat: 4 seconds after the previous read with the panel open, a minute with no panel open, however long a read took. Where a round of reads takes 20 seconds, that kept the CLI busy most of the time. The pause now follows the round before it: with the panel open it is at least as long as that round (the CLI is busy with Regia half of the time at most), and with no panel open nine times as long (about a tenth), five minutes at most. With a quick CLI nothing changes. Where the CLI is slow, the status bar item and the notifications can lag by up to five minutes with no panel open; opening the panel still reads at once. An Orca event inside the pause still adds no read. "Not updating" waits for the longer pause too: 30 seconds plus three times the last round, five minutes at most.
+
+### Not fixed: Orca's window jumping to the front on Windows (#34)
+
+Not confirmed as fixed, because we have no Windows machine and the cause is not proven. What was checked:
+
+- **Regia's own calls are ruled out by a test**, shipped in the package: at rest and with a panel open, with no click, the worker only calls `workspace.list`, `settings.get`, its own `storage`, `statusBar.update` and `notifications.show`, and only runs the read commands of its fixed list. Nothing that opens or focuses a window, a chat or a terminal. A once-a-minute round with nothing new calls `settings.get` once per setting and `workspace.list` once, and reads the CLI.
+- **In Orca's code** (1.4.324, read on macOS), the sequence in the report (window raised, always-on-top for 250 ms, focus) is reached only when a second Orca process is started for the same profile. No plugin call leads to it.
+- So the likely link is a command launch that starts `Orca.exe` itself instead of the CLI. The change above removes the one such launch in Regia's code. Whether that is what happens on the reporter's machine is not known: it needs a test there.
+
 ## 0.9.7-ag.6 — 2026-12-27
 
 One fix. Same capabilities and settings. Updating the development folder you already approved needs no new approval; loading the plugin from another folder does.

@@ -10,7 +10,7 @@ import { agenteVisto, argomentiChat, argomentiChiudi, argomentiDi, argomentiLega
 import { CHIAVE_AGENTI, CHIAVE_CAMPI, dalFondo, finestraDi, FONDO_BYTE, leggiTrascrizione, memoriaTrascrizioni, normaSessioni, sessioneCerta, sessioneDi, type MemoriaTrascrizioni } from './campi'
 import { contiDelle, normaConti, titolareDalFondo } from './conti'
 import { componi, normaCli, normaMotore, oggettoScelta } from './norma'
-import { componiChat, FINITA_DA_POCO_MS, inUnTerminale, leggiLegame, oraDelDatabase } from './chat'
+import { chatCheAspettano, componiChat, FINITA_DA_POCO_MS, inUnTerminale, leggiLegame, oraDelDatabase } from './chat'
 import { ATTESA_TUTTO_MS, avvia, deactivate } from './worker'
 
 const NOW = Date.UTC(2026, 5, 10, 12, 0, 0)
@@ -62,11 +62,11 @@ afterEach(async () => {
   await attivo?.deactivate()
   attivo = undefined
 })
-async function monta(f: Finte, storage: Record<string, any> = {}, risultati: Record<string, unknown> = {}) {
+async function monta(f: Finte, storage: Record<string, any> = {}, risultati: Record<string, unknown> = {}, settings: Record<string, unknown> = {}) {
   const casa = (f.cli['worktree ps --limit 300'].worktrees as any[]).map((w) => ({ id: w.worktreeId, kind: w.repo === 'Bots' ? 'folder' : 'worktree', name: w.displayName, path: w.path, branch: null, hostId: 'local' }))
   const host = mockHost({
     results: { 'workspace.list': { workspaces: casa, truncated: false }, 'terminal.focus': { focused: true }, 'workspace.open': { opened: true }, 'commands.run': { ran: true }, 'notifications.show': { delivered: true }, 'statusBar.update': { ok: true }, ...risultati },
-    settings: {},
+    settings,
     storage
   })
   const worker = await mountWorker({ default: (orca) => avvia(orca, f.dip), deactivate }, { host, events: ['agent.status.changed', 'workspace.changed', 'workspace.created', 'workspace.removed'], commands: ['show'] })
@@ -243,6 +243,9 @@ test('a chat has one status: the first rule that holds', () => {
   assert.deepEqual(casi({ stato: 'working', operai: [live('w')], altri: [suo('blocked')], item: [item] }), ['aspetta te', 'worker', 1])
   // An item waiting on you counts for the chat it names; for the Home when it names none, or one that is not there.
   assert.deepEqual(casi({ stato: 'working', item: [item, { ...item, chat: { id: 'gone' } }, { number: 4, status: 'in_progress' }] }), ['aspetta te', 'item', 2])
+  // One snoozed in Orca does not wait until its snooze ends, as in the queue.
+  assert.deepEqual(casi({ stato: 'working', item: [{ ...item, snoozedUntil: new Date(NOW + 60_000).toISOString() }] }), ['al lavoro', 'risponde', 0])
+  assert.deepEqual(casi({ stato: 'working', item: [{ ...item, snoozedUntil: new Date(NOW - 60_000).toISOString() }] }), ['aspetta te', 'item', 1])
   assert.deepEqual(casi({ stato: 'working', outcome: 'failure' }), ['al lavoro', 'risponde', 0])
   assert.deepEqual(casi({ operai: [live()], outcome: 'failure' }), ['al lavoro', 'workerAlLavoro', 1])
   // A live worker whose turn is over waits on who started it: it is neither running nor asking.
@@ -377,9 +380,98 @@ test('with slow rounds the open view adds no round of its own; closing it still 
     await worker.request('regia.chat')
     const pause: number[] = []
     for (let i = 0; i < 6; i++) pause.push(await giro(true))
-    assert.deepEqual(pause, [400, 4000, 4000, 4000, 4000, 4000], `open, ${lento}`)
+    // However long the pause, the view still counts as open: the closed chats go on being read, round after round.
+    f.lanci.length = 0
+    for (let i = 0; i < 6; i++) pause.push(await giro(true))
+    // The pause follows the round before it (`pausaCli`): never shorter than that round.
+    const pausa = Math.max(4000, lento)
+    assert.deepEqual(pause, [400, ...Array(11).fill(pausa)], `open, ${lento}`)
     assert.ok(f.lanci.some((c) => c.includes('--all')))
   }
+})
+
+test('with a slow CLI and the panel open the context use goes on being read, whatever the pause between two rounds', async () => {
+  const f = finte(), lancia = f.dip.lancia
+  f.dip.lancia = async (...a) => {
+    if (a[1].includes('ps')) f.ora.adesso += 40_000
+    return lancia(...a)
+  }
+  const { host, worker } = await monta(f, { [CHIAVE_AGENTI]: { contesto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
+  await worker.request('regia.aggiorna')
+  for (let i = 0; i < 4; i++) {
+    const prima = host.callsOf('agent.listSessions').length, t = f.timer.at(-1)!
+    await worker.request('regia.quadro')
+    assert.equal(t.ms, 40_000)
+    f.ora.adesso += t.ms
+    t.fn()
+    for (let k = 0; k < 40; k++) await new Promise((r) => setImmediate(r))
+    assert.equal(host.callsOf('agent.listSessions').length, prima + 1, String(i))
+  }
+})
+
+test('an item answered with a click stops asking in the Chats view at once, as in the queue, and asks again if its bot leaves it there', async () => {
+  for (const codaBot of ['', 'Atlas']) {
+    const f = finte()
+    f.dip.lanciaCon = async () => JSON.stringify({ ok: true, result: { messageId: 'msg_demo' } })
+    const elenco = f.cli[`bot item list --bot ${BOTS.atlas.id}`].items as any[]
+    for (const i of elenco) f.cli[`bot item show ${i.number}`] = { item: { ...i, owner: { botId: BOTS.atlas.id, name: 'Atlas' } } }
+    const { worker } = await monta(f, { 'scelte.bot': { id: BOTS.atlas.id, nome: 'Atlas' } }, {}, { queueBot: codaBot })
+    let q = await worker.request('regia.aggiorna')
+    const prezzi = async () => righe(await worker.request('regia.chat'))[CHATS.pricing]
+    const prima = q.chatInAttesa, voce = q.coda.voci.find((v: any) => v.numero === 12)
+    assert.equal(voce.uid, codaBot ? 'demo-12' : `${BOTS.atlas.id}:demo-12`)
+    assert.deepEqual([(await prezzi()).stato, (await prezzi()).perche], ['aspetta te', 'item'])
+    assert.equal((await worker.request('regia.scelta', { item: voce.uid, evento: voce.domanda.evento, q: 0, o: 0 })).stato, 'inviata')
+    // No round in between: the picture on screen already says it, and so does the row.
+    q = await worker.request('regia.quadro')
+    assert.equal(q.coda.voci.find((v: any) => v.numero === 12).inviata.fermo, undefined)
+    assert.equal(q.chatInAttesa, prima - 1)
+    const riga = await prezzi()
+    assert.deepEqual([riga.stato === 'aspetta te', riga.item], [false, 0])
+    assert.equal(chatCheAspettano(await worker.request('regia.chat')), q.chatInAttesa)
+    // Also after a round that reads the item again, still as it was; after ten minutes it asks again.
+    q = await avanti(f, worker)
+    assert.equal(q.chatInAttesa, prima - 1)
+    await avanti(f, worker, 11 * 60_000)
+    q = await worker.request('regia.quadro')
+    assert.equal(q.coda.voci.find((v: any) => v.numero === 12).inviata.fermo, true)
+    assert.deepEqual([(await prezzi()).stato, (await prezzi()).perche], ['aspetta te', 'item'])
+    assert.equal(chatCheAspettano(await worker.request('regia.chat')), q.chatInAttesa)
+    await worker.deactivate()
+    attivo = undefined
+  }
+})
+
+test('with Orca\'s groups the Chats view keeps its order of urgency; the sidebar decides only between equals', () => {
+  const bots = ['Uno', 'Due', 'Tre'].map((name, i) => ({ id: Object.values(BOTS)[i].id, name }))
+  const grezza: any = { bots, perBot: Object.fromEntries(bots.map((b, i) => [b.id, { chat: { chats: [{ id: `h${i}`, title: '', home: true }] }, item: { items: i === 0 ? [{ number: 1, status: 'needs_you' }] : [] } }])), schede: [], operai: [], automazioni: [], posta: [] }
+  const nomi = new Map([bots[2], bots[1], bots[0]].map((b) => [b.id, b.name]))
+  const ordine = (inBarra: boolean) => componiChat(grezza, { adesso: NOW, casa: HOME, nomi, inBarra }).bot.map((b) => b.nome)
+  assert.deepEqual(ordine(false), ['Uno', 'Due', 'Tre'])
+  assert.deepEqual(ordine(true), ['Uno', 'Tre', 'Due'])
+})
+
+test('what 0.9.7-ag.6 saved is read as it was: the boxes of [ prefs ], the bot for the choices, the teams, the hierarchy, a choice sent', async () => {
+  const f = finte(), atlas = BOTS.atlas.id, pixel = BOTS.pixel.id
+  const gerarchia = { livelli: [{ nome: 'You', membri: [] }, { nome: 'Leads', membri: [atlas] }, { nome: 'Workers', membri: [pixel] }], regole: { salti: false, traPari: true, traTeam: 'lead' }, salvata: NOW - 1000 }
+  const salvato = {
+    'chat.campi': { modello: true, token: true, anteprima: true }, 'agenti.campi': { contesto: true, conto: false },
+    'scelte.bot': { id: atlas, nome: 'Atlas' }, 'scelte.inviate': { [`${atlas}:demo-12:ev-12:0`]: { o: 1, quando: NOW - 60_000 } },
+    'lingua': { lingua: 'zh-CN', quando: NOW - 5000 }, 'modelli.preferenze': { vedi: true }, gerarchia,
+    'team.manuali': [{ id: 't1', nome: 'Web', bot: [atlas, pixel], lead: atlas }], 'team.legami': [], 'gerarchia.inviate': {}, avvisate: []
+  }
+  const { host, worker } = await monta(f, structuredClone(salvato), { 'agent.listSessions': demoSessioni(NOW) })
+  const q = await worker.request('regia.aggiorna')
+  assert.deepEqual([q.invioScelte.bot, q.linguaScelta.lingua, q.fonti.trascrizioni], ['Atlas', 'zh-CN', true])
+  assert.deepEqual(q.gerarchia.livelli, gerarchia.livelli)
+  // The rule of 0.11.0 for direct questions stays off in a hierarchy saved before it, and the groups are off.
+  assert.deepEqual(q.gerarchia.regole, { ...gerarchia.regole, dirette: false })
+  assert.deepEqual([q.seguiOrca, q.barra], [false, undefined])
+  assert.equal(q.coda.voci.find((v: any) => v.numero === 12).inviata.quando, NOW - 60_000)
+  const r = righe(await aperta(f, worker))[CHATS.pricing]
+  assert.ok(r.anteprima && r.token)
+  // Nothing saved before is written over.
+  for (const k of ['chat.campi', 'agenti.campi', 'scelte.bot', 'gerarchia', 'team.manuali', 'lingua'] as const) assert.deepEqual(await host.bridge.call('storage.get', { key: k }).then((x: any) => x?.value ?? x), salvato[k], k)
 })
 
 test('a chat Orca shows in a bot\'s home before `bot chats` names it is a new chat of that bot; a terminal there is an agent', async () => {
@@ -1093,14 +1185,18 @@ test('with no panel open nothing is read, and the last numbers stay', async () =
   const f = finte(), file: any = { [S(1)]: { testo: conUso('claude-opus-5-5', 640_000), modificato: 1 } }, letti = trascrizioni(f, file)
   const { host, worker } = await monta(f, { [CHIAVE_AGENTI]: { contesto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
   await worker.request('regia.aggiorna')
-  const storie = host.callsOf('agent.listSessions').length, n = letti.length
-  assert.deepEqual([storie, n], [1, 1])
-  file[S(1)] = { testo: conUso('claude-opus-5-5', 700_000), modificato: 2 }
-  for (let i = 0; i < 3; i++) {
+  assert.deepEqual([host.callsOf('agent.listSessions').length, letti.length], [1, 1])
+  /** A minute later, the timed round. */
+  const minuto = async () => {
     f.ora.adesso += 61_000
     f.timer.at(-1)?.fn()
     for (let k = 0; k < 40; k++) await new Promise((r) => setImmediate(r))
   }
+  // An open panel asks only when a round ends, so the round after its last request still counts it as open.
+  await minuto()
+  const storie = host.callsOf('agent.listSessions').length, n = letti.length
+  file[S(1)] = { testo: conUso('claude-opus-5-5', 700_000), modificato: 2 }
+  for (let i = 0; i < 3; i++) await minuto()
   assert.deepEqual([host.callsOf('agent.listSessions').length, letti.length], [storie, n])
   // The panel comes back: first what was known, then the new number.
   const di = (q: any) => tuttiGliAgenti(q).find((a) => a.bot && a.nome === 'Atlas').contesto
