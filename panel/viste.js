@@ -2022,8 +2022,8 @@ export function fila(q, ora, vista = {}) {
     ? `<section class="fascia inviate"><h3><button type="button" class="fi-apre" data-fila-inviate data-k="fila-inviate" aria-expanded="${Boolean(vista.inviateAperte)}" aria-controls="fila-inviate"><span class="apre" aria-hidden="true">${vista.inviateAperte ? '▾' : '▸'}</span>${T.fila.sentGroup(mandate.length)}</button></h3><ol class="fila-piana" id="fila-inviate"${vista.inviateAperte ? '' : ' hidden'}>${mandate.map((r) => rigaInviata(r, ora, q, esiti)).join('')}</ol></section>`
     : ''
   const inVista = dellaScheda.filter((r) => !scelto || r.f.botId === scelto)
-  // Questo computer, più i server abbinati su cui vive almeno un bot.
-  const computer = 1 + new Set(q.bot.map((b) => nomeServer(b)).filter(Boolean)).size
+  // Questo computer, più i server abbinati accesi nel menu «Paired servers»: di uno spento si vedono i bot, ma non si legge niente.
+  const computer = 1 + new Set((q.fonti.cli.server ?? []).filter((s) => s.letto).map((s) => s.via)).size
 
   const tasti = SCHEDE_FILA.map((s) => `<button type="button" data-fila-scheda="${s}" data-k="fila-scheda:${s}" aria-pressed="${s === scheda}"${s === 'tu' && conti.tu ? ' class="amb"' : ''}>${T.fila.tabs[s]}<b class="num">${conti[s]}</b></button>`).join('')
 

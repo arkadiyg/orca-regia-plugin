@@ -1265,8 +1265,18 @@ test('paired servers are off until picked in the panel: nothing is asked of a se
   const menu = V.panoramica(q, NOW, {})
   assert.ok(menu.includes('data-server-scelto') && menu.includes('<option value="" selected>Paired servers: off</option>') && menu.includes('<option value="hub">Paired servers: hub</option>'), menu.slice(-600))
   assert.ok(menu.includes('Off: only this computer is read'))
+  // Under the heading of the Queue only the computers that are read count: not the server, although its bots are listed.
+  const sottotitolo = (x: any) => /<div class="fila-testa"><h2>[^<]*<\/h2><p class="muto">([^<]*)<\/p>/.exec(V.fila(x, NOW))?.[1]
+  assert.equal(sottotitolo(q), 'every bot and agent')
   // No setting of the manifest turns it on.
   assert.equal(Object.keys(host.data().storage).includes('server.scelto'), false)
+  // Picked in the menu, the server is read and counts; turned off again, it no longer does.
+  await worker.request('regia.server', { server: 'hub' })
+  const acceso = await worker.request('regia.aggiorna')
+  assert.deepEqual(acceso.fonti.cli.server, [{ via: 'hub', nome: 'hub', letto: true, ok: true }])
+  assert.equal(sottotitolo(acceso), 'every bot and agent, 2 computers')
+  await worker.request('regia.server', { server: '' })
+  assert.equal(sottotitolo(await worker.request('regia.aggiorna')), 'every bot and agent')
 })
 
 test('on Orca without paired servers there is no menu and nothing new in the picture', async () => {

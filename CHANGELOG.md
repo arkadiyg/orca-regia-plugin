@@ -9,6 +9,7 @@ Regia 0.11.0 merged into the fork, on top of 0.9.7-ag.6: everything in 0.9.8, 0.
 - **With a slow CLI the Chats view keeps to the new pauses.** The pause between two reads can now last minutes with a panel open. The worker took a view it had not heard from in 15 seconds for a closed one: it would have started an extra read after every round, and stopped reading the closed chats, the context use and the accounts. It now measures from the end of the previous round. So after the panel closes one more round can still read them, and with a slow CLI that round can come up to five minutes later.
 - **A new question of a bot you just answered is in the queue.** In 0.11.0, a bot's chat that stopped on another question after you answered its item had no row in the queue until the bot updated the item, or for ten minutes. Now it has one. The same holds for a worker linked to the item.
 - **The name of a bot's server** is also written in the new places: the rows of the one queue, the strip of bot pictures, "Decide now" and the groups of the Hierarchy view.
+- **The Queue counts only the computers it reads.** The line under its heading also counted a paired server that is off in the "Paired servers" menu, because its bots are listed. Now a server counts only when it is on.
 - **Orca's groups and the Chats view.** The Chats view keeps its order of urgency. Between bots equally urgent and equally recent, the sidebar's order comes before the name.
 
 ## 0.11.0 — 2026-12-27
