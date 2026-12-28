@@ -26,6 +26,7 @@
 // computer dove quel bot vive, o non parte.
 import { normaConti, type ContoNoto } from './conti'
 import { EDIZIONE } from './edizione'
+import { FileScartato, leggiByteDiFile, leggiTestoDiFile } from './letture'
 import { execFile } from 'node:child_process'
 import { constants, watch } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
@@ -229,7 +230,11 @@ export type Dipendenze = {
   lancia: (eseguibile: string, argomenti: string[], scadenzaMs?: number) => Promise<string>
   /** Come `lancia`, ma scrive `ingresso` sullo standard input del comando. Solo per `scelta` e `sceltaChat`. */
   lanciaCon: (eseguibile: string, argomenti: string[], ingresso: string) => Promise<string>
-  leggiFile: (percorso: string) => Promise<string>
+  /**
+   * Il testo di un file normale, al massimo `massimo` byte. Uno più grande, o che non è un file normale (una cartella,
+   * una pipe, un dispositivo), è un errore `FileScartato` e non viene letto. Un collegamento simbolico si segue.
+   */
+  leggiFile: (percorso: string, massimo: number) => Promise<string>
   /** I nomi dentro una cartella. */
   elenca: (cartella: string) => Promise<string[]>
   /** Cos'è un percorso, senza seguire i collegamenti: un collegamento simbolico non è un file. `nodo`: quale file è (un altro messo al suo posto ne ha uno diverso); vuoto se il file system non lo dice. `impronta`: di solito cambia a ogni scrittura, anche se misura e ora di modifica restano uguali; dove l'ora del cambio è grossolana può non cambiare. */
@@ -250,7 +255,39 @@ export type Dipendenze = {
   registro?: (casa: string) => RegistroScelte
   /** La lingua del pannello condivisa con chi lo mostra fuori da Orca, per quella cartella di casa. Assente: non c'è. */
   lingua?: (casa: string) => LinguaCondivisa
+  /** I livelli (la gerarchia e i lead dei gruppi) condivisi con chi mostra il pannello fuori da Orca. Assente: non ci sono. */
+  livelli?: (casa: string) => LivelliCondivisi
+  /** Lo scaffale delle foto dei bot che vivono su un server abbinato, per quella cartella di casa. Assente: non c'è. */
+  scaffale?: (casa: string) => ScaffaleFoto
 }
+
+/**
+ * I livelli tenuti in un file che più processi leggono e scrivono, come la lingua: così chi mostra il pannello fuori
+ * da Orca ha la stessa gerarchia e gli stessi lead. `leggi` dà quello che c'è nel file com'è (null se non c'è): lo
+ * controlla chi lo usa (`livelliSceltiDa`). `cartella` e `nome` dicono dov'è, per tenerlo d'occhio.
+ */
+export type LivelliCondivisi = {
+  cartella: string
+  nome: string
+  leggi: () => Promise<unknown>
+  scrivi: (livelli: import('./norma').LivelliScelti) => Promise<void>
+}
+
+/**
+ * Lo scaffale delle foto: dove, su questo computer, si trova l'immagine che un bot di un server abbinato ha caricato
+ * in Orca (`upload:<id>`), che da lì non arriva. Un file per caricamento, `<id>.png`: l'id cambia a ogni caricamento,
+ * quindi una foto cambiata in Orca non trova più il suo file e non resta mai quella vecchia.
+ * `cartella`: ce li mette chi ha il computer; il plugin la legge e basta. `memoria`: le immagini caricate che il plugin
+ * ha già letto dalle case dei bot di qui, tenute da parte per quando un bot va a vivere su un server.
+ * `mancanti`: un posto in più dove dire di quali caricamenti manca il file (oltre al quadro e al registro del plugin).
+ */
+export type ScaffaleFoto = {
+  cartella: string
+  memoria?: { cartella: string; ricorda: (chiave: string, byte: Uint8Array) => Promise<void> }
+  mancanti?: (elenco: import('./protocol').FotoMancante[]) => Promise<void>
+}
+/** Lo scaffale di chi non ne dichiara uno suo: una cartella nella casa di chi usa il computer. */
+export const SCAFFALE_FOTO = '~/.orca-regia/photos'
 
 /**
  * La lingua del pannello tenuta in un file che più processi leggono e scrivono (il plugin in Orca, e chi mostra lo
@@ -363,6 +400,8 @@ export function dipendenzeVere(): Dipendenze {
     casa: homedir(),
     registro: EDIZIONE.registro,
     lingua: EDIZIONE.lingua,
+    ...(EDIZIONE.livelli ? { livelli: EDIZIONE.livelli } : {}),
+    scaffale: EDIZIONE.scaffaleFoto ?? ((casa) => ({ cartella: espandi(SCAFFALE_FOTO, casa) })),
     vivo: (pid) => {
       try {
         // Il segnale 0 non arriva al processo: dice solo se esiste.
@@ -391,35 +430,15 @@ export function dipendenzeVere(): Dipendenze {
         figlio.stdin?.on('error', () => {})
         figlio.stdin?.end(ingresso)
       }),
-    leggiFile: async (percorso) => {
-      // Un collegamento qui va bene: il file di stato può esserlo.
-      const f = await open(percorso, constants.O_RDONLY | SENZA_ATTESA)
-      try {
-        if (!(await f.stat()).isFile()) throw new Error('not a regular file')
-        return await f.readFile('utf8')
-      } finally {
-        await f.close()
-      }
-    },
+    leggiFile: leggiTestoDiFile,
     elenca: (cartella) => readdir(cartella),
     stato: async (percorso) => {
       const s = await lstat(percorso, { bigint: true })
       return { file: s.isFile(), byte: Number(s.size), modificato: Math.round(Number(s.mtimeNs) / 1e6), nodo: nodoDi(s), impronta: improntaDi(s) }
     },
     vero: (percorso) => realpath(percorso),
-    leggiByte: async (percorso, massimo) => {
-      const f = await open(percorso, constants.O_RDONLY | SENZA_ATTESA)
-      try {
-        // La misura si rilegge sul file aperto: tra il controllo e la lettura non può cambiare sotto.
-        const s = await f.stat()
-        if (!s.isFile() || s.size > massimo) throw new Error('file too large or not a regular file')
-        const byte = await byteDi(f, 0, s.size)
-        if (!byte) throw new Error('the file got shorter while it was read')
-        return byte
-      } finally {
-        await f.close()
-      }
-    },
+    // La misura si rilegge sul file aperto: tra il controllo e la lettura non può cambiare sotto (letture.ts).
+    leggiByte: leggiByteDiFile,
     leggiFondo: async (percorso, massimo, nodo) => {
       // Un file che nel frattempo è diventato un collegamento non si apre (Windows non ha questo segno: lì vale il controllo di prima).
       const f = await open(percorso, constants.O_RDONLY | SENZA_ATTESA | (constants.O_NOFOLLOW ?? 0))
@@ -1277,10 +1296,25 @@ export const comandiARotazione = (bot: number, posti = 1): number => Math.max(1,
 /** Un giro completo sulla CLI, senza memoria: tutti i comandi, uno dopo l'altro. */
 export const leggiCli = (dip: Dipendenze, percorsoOrca = ''): Promise<CliGrezza> => leggiCliAGiri(dip, percorsoOrca, memoriaCli(), { tutto: true })
 
-/** Il file di stato facoltativo. Senza un percorso non si legge niente: chi chiama non deve nemmeno arrivare qui. */
+/** Il tetto del file di stato facoltativo: quello vero pesa una decina di kB. */
+export const MASSIMO_FILE_STATO = 4 * 1024 * 1024
+/** Il tetto di un bot.json: quelli veri pesano poche centinaia di byte. */
+export const MASSIMO_BOT_JSON = 64 * 1024
+
+/**
+ * Il file di stato facoltativo. Senza un percorso non si legge niente: chi chiama non deve nemmeno arrivare qui.
+ * Dev'essere un file normale fino a 4 MB: altrimenti l'errore dice perché, e il giro va avanti senza di lui.
+ */
 export async function leggiMotore(dip: Dipendenze, percorso: string): Promise<any> {
   if (!percorso.trim()) throw new Error('no state file set')
-  return JSON.parse(await dip.leggiFile(espandi(percorso.trim(), dip.casa)))
+  let testo: string
+  try {
+    testo = await dip.leggiFile(espandi(percorso.trim(), dip.casa), MASSIMO_FILE_STATO)
+  } catch (e) {
+    if (e instanceof FileScartato) throw new FileScartato(e.perche, 'the state file is ' + e.message)
+    throw e
+  }
+  return JSON.parse(testo)
 }
 
 const NOME_CASA = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
@@ -1337,6 +1371,37 @@ export async function leggiPfp(dip: Dipendenze, radiceVera: string, casa: string
   return null
 }
 
+/** Il nome di un file dello scaffale, senza `.png`: l'id di un caricamento. Niente punti: né `..` né file nascosti. */
+const NOME_CARICAMENTO = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+/**
+ * L'immagine di un caricamento (`upload:<chiave>`) dallo scaffale delle foto: `<chiave>.png` nella prima delle
+ * `cartelle` che ce l'ha. Vale come per le case dei bot: un file normale (niente collegamenti, e il percorso vero
+ * dev'essere proprio quello), non vuoto, fino a 1 MB, che sia davvero un PNG. Se manca, o non è un'immagine buona,
+ * null: il bot resta con le sue iniziali, senza errori. Si legge e basta. `prima`: la foto del giro prima, che non
+ * si rilegge se il file è lo stesso.
+ */
+export async function leggiDalloScaffale(dip: Dipendenze, cartelle: readonly string[], chiave: string, prima: FotoSua | null = null): Promise<FotoSua | null> {
+  if (!NOME_CARICAMENTO.test(chiave)) return null
+  for (const cartella of cartelle) {
+    try {
+      const percorso = `${await dip.vero(cartella)}/${chiave}.png`
+      const s = await dip.stato(percorso)
+      if (!s.file || s.byte < 1 || s.byte > MASSIMO_PFP) continue
+      if (!stessoPercorso(await dip.vero(percorso), percorso)) continue
+      const impronta = `${chiave}:scaffale:${s.byte}:${s.modificato}`
+      if (prima?.impronta === impronta) return prima
+      const byte = await dip.leggiByte(percorso, MASSIMO_PFP)
+      const tipo = byte.length <= MASSIMO_PFP ? tipoImmagine('avatar.png', byte) : null
+      if (!tipo) continue
+      return { impronta, intera: tipo.intera, url: `data:${tipo.mime};base64,${Buffer.from(byte).toString('base64')}` }
+    } catch {
+      // La cartella o il file non ci sono, o non si leggono: si prova la cartella dopo.
+    }
+  }
+  return null
+}
+
 /**
  * La mascotte di Orca con quell'id, letta dall'app installata su questa macchina. Solo un file col nome
  * fatto come quelli di Orca, normale (niente collegamenti), fino a 1 MB, che sia davvero un SVG e non
@@ -1370,8 +1435,10 @@ export async function leggiMascotta(dip: Dipendenze, id: string, prima: FotoSua 
  * `upload:<id>` si legge l'immagine dalla casa (vedi leggiPfp).
  * Sola lettura; dal bot.json escono solo id, nome e avatar. Una casa illeggibile si salta; un bot senza
  * avatar c'è lo stesso (la sua casa va tenuta d'occhio). `prima` sono le foto del giro prima.
+ * Il bot.json dev'essere un file normale fino a 64 kB (un collegamento simbolico si segue): uno più grande, una pipe o
+ * una cartella si saltano, e `scartato` riceve la casa, il perché in parole e il motivo (`grande` o `tipo`).
  */
-export async function leggiFoto(dip: Dipendenze, cartella = CASE_BOT, prima: FotoBot[] = [], mascotte: readonly string[] = MASCOTTE_ORCA): Promise<FotoBot[]> {
+export async function leggiFoto(dip: Dipendenze, cartella = CASE_BOT, prima: FotoBot[] = [], mascotte: readonly string[] = MASCOTTE_ORCA, scartato?: (casa: string, perche: string, motivo: 'grande' | 'tipo') => void): Promise<FotoBot[]> {
   const radice = espandi(cartella, dip.casa)
   const nomi = (await dip.elenca(radice)).filter((n) => NOME_CASA.test(n)).sort().slice(0, 60)
   const radiceVera = await dip.vero(radice).catch(() => '')
@@ -1380,9 +1447,11 @@ export async function leggiFoto(dip: Dipendenze, cartella = CASE_BOT, prima: Fot
   for (const casa of nomi) {
     let bot: any = null
     try {
-      bot = JSON.parse(await dip.leggiFile(`${radice}/${casa}/bot.json`))
-    } catch {
-      // Non è la casa di un bot, o il file non si legge.
+      bot = JSON.parse(await dip.leggiFile(`${radice}/${casa}/bot.json`, MASSIMO_BOT_JSON))
+    } catch (e) {
+      // Non è la casa di un bot, o il file non si legge. Uno scartato (troppo grande, o non un file normale) si dice a
+      // chi chiama: il giro va avanti, e quel bot resta senza la sua foto.
+      if (e instanceof FileScartato) scartato?.(casa, e.message, e.perche)
     }
     if (!bot || typeof bot !== 'object') continue
     const avatar = typeof bot.avatar === 'string' ? bot.avatar.trim().slice(0, 80) : ''
@@ -1469,11 +1538,12 @@ export async function leggiBotDeiServer(dip: Dipendenze, mem: MemoriaDeposito, c
  * La foto profilo dei bot che vivono su un server abbinato, con la stessa regola di quelli di qui (vedi
  * leggiFoto): un'emoji non fa leggere altro, una mascotte si legge dall'app di Orca di questa macchina.
  * Un'immagine caricata (`upload:…`) sta nella casa del bot, sul suo computer, e da lì non arriva (né la CLI né
- * l'API dei plugin la danno): si mostra solo se un bot di questo computer (`diQui`) ha lo stesso caricamento;
+ * l'API dei plugin la danno): si mostra solo se un bot di questo computer (`diQui`) ha lo stesso caricamento, o se
+ * il file di quel caricamento è in una delle cartelle dello scaffale delle foto (`scaffali`, vedi leggiDalloScaffale);
  * altrimenti quel bot porta le sue iniziali. `ids` sono i bot che `bot list` dà su un server: degli altri non esce niente.
  * `prima`: le foto del giro prima, per non rileggere una mascotte che non è cambiata.
  */
-export async function leggiFotoDeiServer(dip: Dipendenze, ids: string[], prima: FotoBot[], mem: MemoriaDeposito, mascotte: readonly string[] = MASCOTTE_ORCA, cartella?: string, diQui: FotoBot[] = []): Promise<FotoBot[]> {
+export async function leggiFotoDeiServer(dip: Dipendenze, ids: string[], prima: FotoBot[], mem: MemoriaDeposito, mascotte: readonly string[] = MASCOTTE_ORCA, cartella?: string, diQui: FotoBot[] = [], scaffali: readonly string[] = []): Promise<FotoBot[]> {
   const voluti = new Map(ids.map((id) => [id.toLowerCase(), id]))
   const gia = new Map(prima.map((f) => [f.id, f.sua]))
   // Le immagini caricate dei bot di questo computer, per l'id del caricamento (`upload:<id>`, nuovo a ogni caricamento).
@@ -1488,9 +1558,14 @@ export async function leggiFotoDeiServer(dip: Dipendenze, ids: string[], prima: 
     if (!id) continue
     const scelta = avatarDi(b.avatar)
     // Un'immagine caricata sta sul computer del bot. Arriva solo se qui c'è la stessa: un bot di questo computer con lo
-    // stesso caricamento (un bot spostato su un server porta con sé la sua casa, e l'id del caricamento con lei).
+    // stesso caricamento (un bot spostato su un server porta con sé la sua casa, e l'id del caricamento con lei), o il
+    // file di quel caricamento nello scaffale delle foto.
     const sua =
-      scelta?.tipo === 'mascotte' && !EDIZIONE.mascotteNelPannello ? await leggiMascotta(dip, scelta.id, gia.get(id) ?? null, mascotte) : scelta?.tipo === 'caricata' ? (caricate.get(scelta.chiave) ?? null) : null
+      scelta?.tipo === 'mascotte' && !EDIZIONE.mascotteNelPannello
+        ? await leggiMascotta(dip, scelta.id, gia.get(id) ?? null, mascotte)
+        : scelta?.tipo === 'caricata'
+          ? (caricate.get(scelta.chiave) ?? (await leggiDalloScaffale(dip, scaffali, scelta.chiave, gia.get(id) ?? null)))
+          : null
     foto.push({ id, nome: b.nome, casa: '', avatar: b.avatar, sua, remoto: true })
   }
   return foto

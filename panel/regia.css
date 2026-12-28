@@ -495,6 +495,8 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .scelta.premuta[disabled]:hover { border-color: var(--sc); }
 .scelta .spunta { color: var(--verde); font-weight: 700; margin-left: auto; flex: none; }
 .nota-multi { font-size: 10.5px; }
+/* Orca dà più di quello che il pannello mostra: i tasti sono spenti, e questa riga dice dove rispondere. */
+.mancano { font-size: 11px; overflow-wrap: anywhere; }
 .dopo-scelta { font-size: 11px; color: var(--c); overflow-wrap: anywhere; }
 /* Avviso in coda per una voce che parla di una carta «Create bot», che Orca disegna solo nella chat del bot. */
 .crea-bot { display: grid; gap: 6px; padding: 10px 11px; margin-bottom: 8px; border: 1px solid var(--ambra); border-left-width: 3px; background: var(--pan); min-width: 0; }
@@ -628,6 +630,8 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .fi-apre { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 0 6px; color: var(--testo2); font-weight: 700; }
 .fi-apre .apre { width: 1ch; color: var(--tenue); }
 .fi-apre:hover { color: var(--testo); }
+/* Sotto il titolo del gruppo: perché in Orca quegli item aspettano ancora. Va a capo, anche a 320 px. */
+.fi-nota { margin: 0 0 6px; font-size: 11px; overflow-wrap: anywhere; }
 .fr-ok { flex-basis: 100%; color: var(--verde); overflow-wrap: anywhere; }
 .scelta .invio-ora { margin-left: auto; flex: none; color: var(--blu); font-weight: 700; white-space: nowrap; }
 /* Una riga: posizione, foto, titolo e sotto chi e perché; a destra la priorità e l'età. */
@@ -669,6 +673,13 @@ button.fp:hover, button.fp[aria-expanded="true"] { outline: 1px solid var(--ment
 .fr-q .scelte { display: flex; flex-wrap: wrap; gap: 6px; }
 .fr-q .scelta { width: auto; max-width: 100%; }
 .fr-q .consigliata { margin-left: 4px; }
+/* La riga che tiene più item: sopra i tasti, numero e titolo di ognuno. Tutti, per intero: i titoli vanno a capo. */
+.fr-item { justify-self: stretch; min-width: 0; padding: 6px 9px 7px; border-left: 2px solid var(--menta); background: var(--pan2); }
+.fr-item-t { color: var(--testo2); font-weight: 700; }
+.fr-item ul { display: grid; gap: 3px; margin: 4px 0 0; padding: 0; list-style: none; }
+.fr-item li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 8px; align-items: baseline; }
+.fr-item li b { color: var(--testo); white-space: nowrap; }
+.fr-item li span { min-width: 0; overflow-wrap: anywhere; color: var(--testo2); }
 .va-a { font-size: 11px; }
 .fila-vuoto { padding: 24px 0; color: var(--tenue); }
 .fila-corpo .quieto { margin-top: 14px; }

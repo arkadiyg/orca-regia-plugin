@@ -239,6 +239,13 @@ afterEach(async () => {
 function checked<W extends { request: (...a: any[]) => Promise<any> }>(worker: W): W {
   const direct = worker.request
   worker.request = async (...a: any[]) => {
+    // As the panel does: a choice carries the fingerprint of the question as it is in the picture the panel has.
+    // A test that wants another one, or none (`impronta: undefined`), writes it itself.
+    if (a[0] === 'regia.scelta' && a[1] && typeof a[1] === 'object' && !('impronta' in a[1])) {
+      const q = await direct('regia.quadro')
+      const voce = [...(q?.coda?.voci ?? []), ...(q?.coda?.altre ?? [])].find((v: any) => v.uid === a[1].item)
+      a = [a[0], { ...a[1], impronta: voce?.domanda?.impronta ?? '0'.repeat(32) }, ...a.slice(2)]
+    }
     const reply = await direct(...a)
     await mockHost({ requests: { reply } }).bridge.call('plugin.request', { name: 'reply' })
     return reply
@@ -1422,7 +1429,7 @@ function dueComputer(nomi: { bot?: string; server?: { name: string; on: string }
   // tempo, `bot list` risponde senza i suoi bot e lo nomina in `unreachable`. `evento`: la domanda di Quill è un'altra.
   const stato = { muto: false, assente: false, chiusa: false, evento: '', senzaBot: false, aspetta: false }
   const casa = '/home/demo-server/.orca/bots/' + nome.toLowerCase()
-  const scheda = { workspaceKind: 'folder', repo: 'Bots', displayName: nome, bot: nome, path: casa, status: 'working', agents: [{ agentType: 'claude', state: 'working', address: 'term_on_server' }] }
+  const scheda = { workspaceKind: 'folder-workspace', repo: 'Bots', displayName: nome, bot: nome, path: casa, status: 'working', agents: [{ agentType: 'claude', state: 'working', address: 'term_on_server' }] }
   f.dip.lancia = async (eseguibile, argomenti) => {
     const i = argomenti.indexOf('--environment')
     const dove = i >= 0 ? argomenti[i + 1] : ''
@@ -1982,7 +1989,7 @@ test('a git worktree of a server that Orca does not open opens its bot\'s home, 
   const git = (nome: string, bot: string | null, padre: string) => ({ workspaceKind: 'git', worktreeId: `demo-repo::${radice}${nome}`, repo: 'orbit-api', displayName: nome, path: radice + nome, bot, status: 'working', workspaceLineage: { parentWorkspaceKey: padre }, agents: [] })
   conRighe(f, (casa) => [
     { ...casa, worktreeId: CASA_QUILL },
-    { workspaceKind: 'folder', worktreeId: 'folder:demo-notes', repo: 'field-notes', displayName: 'notes', path: '/home/demo-server/notes', bot: null, status: 'idle', agents: [] },
+    { workspaceKind: 'folder-workspace', worktreeId: 'folder:demo-notes', repo: 'field-notes', displayName: 'notes', path: '/home/demo-server/notes', bot: null, status: 'idle', agents: [] },
     git('retry-budget', 'Quill', 'folder:demo-notes'),
     git('lone', null, 'folder:demo-notes'),
     git('stray', null, 'folder:demo-local-only')
@@ -2026,7 +2033,7 @@ test('a git worktree of a server started from a folder of this computer opens th
     await worker.deactivate()
     return { r, aperti }
   }
-  const qui = { workspaceKind: 'folder', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] }
+  const qui = { workspaceKind: 'folder-workspace', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] }
   const mio = { installationId: MIA, workspaceKey: CASA_QUI }
   // After a round, and right after the worker started, before any.
   for (const freddo of [false, true]) {
@@ -2060,7 +2067,7 @@ test('this computer\'s folders read by a click are kept for the next one, when t
     if (guasto) return JSON.stringify({ ok: false, error: { code: 'runtime_unavailable', message: 'not now' } })
     const d = JSON.parse(await base(eseguibile, argomenti, scadenzaMs))
     d.result.installationId = 'demo-install-here'
-    d.result.worktrees.push({ workspaceKind: 'folder', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] })
+    d.result.worktrees.push({ workspaceKind: 'folder-workspace', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] })
     return JSON.stringify(d)
   }
   const { worker, aperti } = await montaApri(nonLaTrova, f)
@@ -2134,7 +2141,7 @@ test('only an id that Orca does not find gets the paired-server explanation: any
 
 test('a path of a server that is gone never opens a folder of the server at this computer\'s home', async () => {
   const f = dueComputer()
-  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'folder', worktreeId: 'folder:demo-at-home', repo: 'home', displayName: 'home', path: HOME, bot: null, status: 'idle', agents: [] }])
+  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'folder-workspace', worktreeId: 'folder:demo-at-home', repo: 'home', displayName: 'home', path: HOME, bot: null, status: 'idle', agents: [] }])
   const { worker, aperti } = await montaApri(aperta, f)
   await worker.request('regia.aggiorna')
   assert.deepEqual(await worker.request('regia.apri', { percorso: HOME + '/gone/away', terminale: null, server: 'hub' }), { aperto: false, motivo: 'Cannot find this tab in Orca.' })
@@ -2746,6 +2753,9 @@ test('choices: a question that changed in Orca, or a request that is not well fo
   await worker.request('regia.aggiorna')
   for (const chiesta of [{ ...DODICI, evento: 'ev-old' }, { ...DODICI, o: 5 }, { ...DODICI, item: `${ATLAS}:demo-404` }]) assert.equal((await worker.request('regia.scelta', chiesta)).stato, 'cambiata', JSON.stringify(chiesta))
   for (const chiesta of [null, 'x', { ...DODICI, item: '--to' }, { ...DODICI, q: '0' }, { ...DODICI, o: 1.5 }]) assert.equal((await worker.request('regia.scelta', chiesta as any)).stato, 'errore', JSON.stringify(chiesta))
+  // Without the fingerprint of the question that was drawn (a panel page left open from before the update) nothing is sent, and the reply says to reload the panel.
+  const vecchia = await worker.request('regia.scelta', { ...DODICI, impronta: undefined })
+  assert.deepEqual([vecchia.stato, /reload the panel/.test(vecchia.motivo)], ['errore', true])
   assert.equal(f.invii.length, 0)
 })
 
@@ -2779,7 +2789,7 @@ function conItem(items: any[], altri: any[] = []) {
     {
       bots: [{ id: 'bot-atlas', name: 'Atlas', agent: 'claude', server }, ...altri],
       perBot: { 'bot-atlas': { item: { items }, lavori: { workspaces: [] }, chat: { chats: [] } } },
-      schede: [{ workspaceKind: 'folder', repo: 'Bots', displayName: 'Atlas', bot: 'Atlas', path: '/home/demo-server/.orca/bots/atlas', _server: 'hub', agents: [{ agentType: 'claude', state: 'waiting', address: 'term_demo_atlas' }] }],
+      schede: [{ workspaceKind: 'folder-workspace', repo: 'Bots', displayName: 'Atlas', bot: 'Atlas', path: '/home/demo-server/.orca/bots/atlas', _server: 'hub', agents: [{ agentType: 'claude', state: 'waiting', address: 'term_demo_atlas' }] }],
       automazioni: [],
       posta: []
     },
@@ -3696,7 +3706,7 @@ test('a sent choice, a snoozed item, a question asked twice and a priority picke
 })
 
 test('half of two twin items sent still waits; both sent does not, and after ten minutes untouched the row counts again', () => {
-  const uno = (n: number) => ({ uid: `u${n}`, numero: n, titolo: `Twin ${n}`, stato: 'needs_you', domanda: { evento: `e${n}`, chiede: 'Same question here?', domande: [{ chiede: 'Same question here?', dettaglio: '', multi: false, consigliata: null, opzioni: [{ etichetta: 'Yes' }, { etichetta: 'No' }] }] }, consegne: [], ultimaAttivita: NOW - MIN })
+  const uno = (n: number) => ({ uid: `u${n}`, numero: n, titolo: `Twin ${n}`, stato: 'needs_you', domanda: { evento: `e${n}`, intera: true, mancano: false, chiede: 'Same question here?', domande: [{ chiede: 'Same question here?', dettaglio: '', multi: false, consigliata: null, opzioni: [{ etichetta: 'Yes' }, { etichetta: 'No' }] }] }, consegne: [], ultimaAttivita: NOW - MIN })
   const base = parte().bot.find((b) => b.nome === 'Sage')!
   const bot = [{ ...base, item: [uno(1), uno(2)] }] as any
   const conta = (inviate: Record<string, { o: number; quando: number }>, adesso = NOW) => componiCoda(bot, [], con({}), adesso, { inviate }).conti.fila.aspettano
@@ -3708,7 +3718,7 @@ test('half of two twin items sent still waits; both sent does not, and after ten
 })
 
 test('one bot, one title, two different questions: two rows, and the bar says two', () => {
-  const uno = (n: number, chiede: string, titolo = 'Same title here') => ({ uid: `u${n}`, numero: n, titolo, stato: 'needs_you', domanda: { evento: `e${n}`, chiede, domande: [{ chiede, dettaglio: '', multi: false, consigliata: null, opzioni: [{ etichetta: 'Yes' }, { etichetta: 'No' }] }] }, consegne: [], ultimaAttivita: NOW - MIN })
+  const uno = (n: number, chiede: string, titolo = 'Same title here') => ({ uid: `u${n}`, numero: n, titolo, stato: 'needs_you', domanda: { evento: `e${n}`, intera: true, mancano: false, chiede, domande: [{ chiede, dettaglio: '', multi: false, consigliata: null, opzioni: [{ etichetta: 'Yes' }, { etichetta: 'No' }] }] }, consegne: [], ultimaAttivita: NOW - MIN })
   const base = parte().bot.find((b) => b.nome === 'Sage')!
   const coda = (...item: any[]) => componiCoda([{ ...base, item }] as any, [], con({}), NOW)
   assert.deepEqual(coda(uno(1, 'Ship it today?'), uno(2, 'Who writes the notes?')).conti.fila, { aspettano: 2, oggi: 0 })
@@ -3722,7 +3732,7 @@ test('one bot, one title, two different questions: two rows, and the bar says tw
 })
 
 test('the same short question on two items stays two rows, unless a title or a pull request already ties them', () => {
-  const uno = (n: number, chiede: string, altro: Record<string, unknown> = {}) => ({ uid: `u${n}`, numero: n, titolo: `Project ${n}`, stato: 'needs_you', domanda: { evento: `e${n}`, chiede, domande: [{ chiede, dettaglio: '', multi: false, consigliata: null, opzioni: [{ etichetta: 'Yes' }, { etichetta: 'No' }] }] }, consegne: [], ultimaAttivita: NOW - MIN, ...altro })
+  const uno = (n: number, chiede: string, altro: Record<string, unknown> = {}) => ({ uid: `u${n}`, numero: n, titolo: `Project ${n}`, stato: 'needs_you', domanda: { evento: `e${n}`, intera: true, mancano: false, chiede, domande: [{ chiede, dettaglio: '', multi: false, consigliata: null, opzioni: [{ etichetta: 'Yes' }, { etichetta: 'No' }] }] }, consegne: [], ultimaAttivita: NOW - MIN, ...altro })
   const base = parte().bot.find((b) => b.nome === 'Sage')!
   const righe = (...item: any[]) => {
     const { fila, conti } = componiCoda([{ ...base, item }] as any, [], con({}), NOW)

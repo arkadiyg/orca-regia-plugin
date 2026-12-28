@@ -299,9 +299,11 @@ const TESTI = {
     sentTo: (bot) => `Sent to ${bot}.`,
     copiesAndOpens: (chi) => `Nothing is sent from here: copies your answer and opens ${chi}'s chat.`,
     pickMany: 'You can pick more than one.',
+    moreInOrca: (bot) => `In Orca this question has more questions or options than fit here, or a text too long to show whole: answer it in ${bot}’s chat.`,
+    moreInOrcaShort: 'Off: answer this one in the chat',
     pickManyEach: (bot) => `You can pick more than one: each one goes to ${bot} on its own.`,
     sending: (scelta, bot) => `Sending ${scelta} to ${bot}…`,
-    sent: (bot, ora, scelta) => `✓ Sent to ${bot}${ora ? ` at ${ora}` : ''}: ${scelta}. The card stays until the item is updated.`,
+    sent: (bot, ora, scelta) => `✓ Sent to ${bot}${ora ? ` at ${ora}` : ''}: ${scelta}. Regia does not answer the item: in Orca it changes when ${bot} records your choice.`,
     changed: 'This question has changed: nothing was sent.',
     notSent: (motivo, chi) => `Not sent: ${motivo} You can try again, or answer in ${chi}'s chat.`,
     notConfirmed: (motivo) => `Not confirmed: ${motivo}`,
@@ -397,6 +399,9 @@ const TESTI = {
     agentSign: '>_',
     // The same thing asked more than once.
     sameQuestion: (n) => `same question on ${n} items, answer once`,
+    rowTaken: (etichetta) => `This row is already answering “${etichetta}” for its items: nothing else was sent.`,
+    answerGoesTo: (n) => `One answer goes to these ${n} items:`,
+    itemNumber: (numero) => `item ${numero}`,
     alsoItem: (numero, bot) => `also: item ${numero} (${bot})`,
     alsoItems: (n) => `also on ${n} other items`,
     twinOutcome: (numero, esito) => `item ${numero}: ${esito}`,
@@ -412,6 +417,8 @@ const TESTI = {
     // the word is «sent», never «answered» or «done».
     sendingShort: 'Sending…',
     sentGroup: (n) => `Sent, waiting for the bot · ${n}`,
+    // Under the group's title: why the same items still wait in Orca.
+    sentHint: 'In Orca these items still say Needs you until the bot records your choice.',
     sentLine: (scelta, bot, ora) => `✓ “${scelta}” sent to ${bot} at ${ora}`,
     sentShort: (bot, ora) => `sent to ${bot} at ${ora}`,
     sentStale: (d, bot) => `sent ${d} ago, ${bot} has not picked it up`,
@@ -466,6 +473,30 @@ const TESTI = {
     on: 'The bots of the servers picked are read from them, and what you click about one goes to its server.',
     hint: 'Which paired Orca servers to read next to this computer. Nothing is sent to any bot.',
     failed: (reason) => `The paired servers did not change: ${reason}`
+  },
+  // Bots grouped by machine too: one zone for this computer and one for each paired Orca server.
+  zone: {
+    thisComputer: 'This computer',
+    thisComputerIn: 'this computer',
+    emptyLong: 'No bot of yours lives here.',
+    ariaOne: (name, n, state) => `${name}: ${n}${state ? `, ${state}` : ''}`,
+    alsoOn: (n, where) => `+${n} on ${where}`,
+    leadOn: (name, where) => `Lead: ${name}, on ${where}`,
+    server: 'server',
+    empty: 'no bots',
+    nMachine: ['machine', 'machines'],
+    silent: 'not answering',
+    silentSince: (hm) => `not answering since ${hm}`,
+    off: 'not read',
+    on: (where) => `on ${where}`,
+    partOf: (n, total) => `${n} of ${total}`,
+    here: (n, where) => `${n} on ${where}`,
+    elsewhere: (n, where) => `${n} on ${where}`,
+    leadElsewhere: (where) => `Lives on ${where}: the bots below report to it from here`,
+    link: (name, where) => `${name} leads the bots of this group on ${where} too`,
+    aria: (list) => `By machine: ${list}.`,
+    legend: 'one group on two machines',
+    help: ' The bots are grouped by machine first: one zone for this computer and one for each paired Orca server, with the server mark and its name on top; a bot on a server keeps only the mark on its card. A group with bots on two machines shows in both zones with the same name and colour: the part without the lead carries a small card of the lead that says where it lives, and a line ties it to the lead’s own card. A server that is not answering keeps its zone, which says so.'
   },
   // The «colors» section of the «[ prefs ]» box: the colour templates of this panel (colors.js).
   colori: {

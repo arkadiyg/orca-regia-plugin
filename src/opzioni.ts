@@ -98,6 +98,10 @@ export type Edizione = {
   leggi?: (dip: any) => Promise<Record<string, unknown>>
   sessione?: (a: any, nomeBot: string | undefined) => Record<string, unknown>
   completa?: (x: any, bot: any[], progetti: any[]) => { bot: any[]; progetti: any[]; quadro: Record<string, unknown> }
+  /** The hierarchy and the group leads shared with whoever shows the same panel outside Orca, if anyone does. */
+  livelli?: (casa: string) => import('./fonti').LivelliCondivisi
+  /** Where the pictures of bots on a paired server are found on this computer (see `ScaffaleFoto` in fonti.ts). Without: `~/.orca-regia/photos`, read only. */
+  scaffaleFoto?: (casa: string) => import('./fonti').ScaffaleFoto
   /** A register of sent queue choices shared with other processes that send them (see `RegistroScelte` in fonti.ts). */
   registro?: (casa: string) => import('./fonti').RegistroScelte
   /** The panel language shared with whoever shows the same panel outside Orca, if anyone does. */

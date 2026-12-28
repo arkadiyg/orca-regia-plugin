@@ -96,7 +96,7 @@ export type LinguaScelta = { lingua: 'en' | 'zh-CN'; quando: number }
 export type ServerScelto = { via: string; nome: string }
 
 /** Cosa chiede il pannello al worker quando si preme un'opzione: solo la voce, l'evento della domanda e due numeri. */
-export type RichiestaScelta = { item: string; evento: string; q: number; o: number }
+export type RichiestaScelta = { item: string; evento: string; q: number; o: number; /** L'impronta della domanda com'era disegnata sul tasto premuto (`Domanda.impronta`): senza, non parte niente. */ impronta: string }
 
 /**
  * Com'è andata: `inviata` (anche quando era già partita prima: allora `gia`), `cambiata` (la domanda non è
@@ -126,6 +126,22 @@ export type Domanda = {
   chiede: string
   /** Tutte le domande, ognuna con le sue opzioni: al massimo 5, con al massimo 8 opzioni ciascuna, come in Orca. */
   domande: Quesito[]
+  /**
+   * L'impronta delle domande com'è in Orca: testi interi, consigliata, scelta multipla, ordine, anche di quello che
+   * il pannello non mostra. Il tasto di un'opzione la porta con sé, e il worker manda la scelta solo se la domanda
+   * riletta da Orca ha ancora questa impronta.
+   */
+  impronta: string
+  /**
+   * Vero se `domande` è la domanda com'è in Orca, carattere per carattere (tolti gli spazi in testa e in coda): niente
+   * ripulito, niente rimasto fuori. Solo due domande intere si possono dire uguali (la riga unita della fila).
+   */
+  intera: boolean
+  /**
+   * Vero se Orca dà più di quello che il pannello mostra: una domanda o un'opzione oltre i limiti o senza testo, un
+   * testo oltre il tetto. I tasti di quella domanda restano spenti, e si risponde nella chat.
+   */
+  mancano: boolean
 }
 
 export type Bot = {
@@ -647,11 +663,19 @@ export type ProgettoConChat = { nome: string; stato: StatoChat; quando: number |
 /** Quello che mostra la vista «Chats». */
 export type ElencoChat = { quando: number; bot: BotConChat[]; progetti: ProgettoConChat[] }
 
+/**
+ * Un bot che in Orca ha un'immagine caricata che su questo computer non si trova: chi è, l'id del caricamento
+ * (`upload:<id>`: il file che manca è `<id>.png`) e il server su cui vive (null: su questo computer).
+ */
+export type FotoMancante = { bot: string; id: string; caricamento: string; server: string | null }
+
 export type Quadro = {
   /** Quando è cominciato il giro che ha fatto questo quadro. */
   quando: number
   /** Quante chat aspettano chi usa il pannello, con le regole della vista «Chats»: il numero sulla sua scheda. */
   chatInAttesa?: number
+  /** I bot che portano le iniziali perché l'immagine caricata in Orca qui non c'è. Assente: non ne manca nessuna. */
+  fotoMancanti?: FotoMancante[]
   /**
    * Quanto è durato quel giro (ms), quando ha letto la CLI e non è stato istantaneo. Dove la CLI è lenta un giro dura decine
    * di secondi: il pannello aspetta di conseguenza prima di dire «Not updating». Assente: non si sa, o niente.

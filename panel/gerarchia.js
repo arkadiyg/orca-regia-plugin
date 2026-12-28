@@ -5,7 +5,10 @@
 // Qui c'è solo HTML e conti: dal quadro (e da quello che si sta facendo nel pannello) alla pagina, e da una modifica
 // al valore da salvare. A salvare e a mandare ci pensa il worker, su richiesta di regia.js; niente parte da qui.
 import { T } from './testi.js'
-import { chiaveIcona, comeSiLegge, e, nomeBreve, nomeConServer, oraDi, plurale, postiDi, ritratto, segnoTeam, suaDi } from './viste.js'
+import { chiaveIcona, comeSiLegge, e, nellaZona, nomeBreve, nomeConServer, nomeZona, oraDi, plurale, postiDi, riquadroZona, ritratto, segnoTeam, segnoZona, suaDi, zonaDi, zoneDi } from './viste.js'
+
+/** La zona in cui vive un bot. */
+const nellaZonaDi = (b) => (z) => z.id === zonaDi(b)
 
 const G = T.gerarchia
 export const MASSIMO_LIVELLI = 8
@@ -141,37 +144,51 @@ const conLead = (q) => Boolean(q.gerarchia && q.gerarchia.livelli.length >= 3)
 /** I team quando sono i gruppi di Orca: nell'ordine della barra, col colore e l'icona di Orca, e il lead di ogni gruppo. */
 function sezioneGruppi(q) {
   const per = botPerId(q), perTeam = new Map(teamDi(q).map((t) => [t.id, t])), posti = postiDi(q)
+  // Con le zone ogni macchina ha il suo riquadro, e dentro la parte di ogni gruppo che vive lì: accanto al nome di un
+  // bot resta il segno del server, che il nome lo dice già la zona.
+  const zone = zoneDi(q)
   const livello = (id) => (posti.has(id) ? `<small class="muto">${e(q.gerarchia.livelli[posti.get(id).livello].nome)}</small>` : '')
-  const riga = (b) => `<li>${faccia(b)}${nomeConServer(b, 'nome')}${livello(b.id)}</li>`
+  const riga = (b) => `<li>${faccia(b)}${nomeConServer(b, 'nome', 'span', Boolean(zone))}${livello(b.id)}</li>`
   let n = 0
-  const carta = (t) => {
-    const suoi = t.bot.map((id) => per.get(id)).filter(Boolean)
-    const voci = [['', G.leadDefault(nomeBreve(suoi[0]))], ...suoi.map((b) => [b.id, nomeBreve(b)])]
+  const carta = (t, z) => {
+    const tutti = t.bot.map((id) => per.get(id)).filter(Boolean), suoi = z ? tutti.filter(nellaZona(z)) : tutti
+    if (!suoi.length) return ''
+    const voci = [['', G.leadDefault(nomeBreve(tutti[0]))], ...tutti.map((b) => [b.id, nomeBreve(b)])]
+    // Il lead è uno per gruppo, e si sceglie nella parte in cui vive: l'altra dice chi è e dove sta.
+    const capo = per.get(t.lead) || tutti[0], zonaCapo = zone ? zone.find(nellaZonaDi(capo)) : null
+    const scelta = `<div class="sq-lead"><span>${e(q.gerarchia ? q.gerarchia.livelli[1].nome : '')}</span>${menu(`data-ger-campo="gruppo-lead" data-id="${e(t.id)}" data-k="gruppo-lead:${e(t.id)}"`, voci, t.leadScelto ? t.lead : '', G.leadOf(t.nome))}</div>`
+    const altrove = z ? zone.filter((x) => x !== z).map((x) => [x, tutti.filter(nellaZona(x)).length]).filter(([, quanti]) => quanti) : []
     return `<section class="squadra box c-quieto di-orca" data-team="${e(t.id)}">
       <span class="tag">${nn(n++)} ${G.tagOrca}${t.fissato ? ` · ${G.tagPinned}` : ''}</span>
-      <p class="sq-titolo">${segnoTeam(t)}<b class="taglia">${e(t.nome)}</b></p>
+      <p class="sq-titolo">${segnoTeam(t)}<b class="taglia">${e(t.nome)}</b>${suoi.length < tutti.length ? `<small class="muto">${T.zone.partOf(suoi.length, plurale(tutti.length, ...G.nBot))}</small>` : ''}</p>
       <ul class="sq-bot">${suoi.map(riga).join('')}</ul>
-      ${conLead(q) ? `<div class="sq-lead"><span>${e(q.gerarchia.livelli[1].nome)}</span>${menu(`data-ger-campo="gruppo-lead" data-id="${e(t.id)}" data-k="gruppo-lead:${e(t.id)}"`, voci, t.leadScelto ? t.lead : '', G.leadOf(t.nome))}</div>` : ''}
+      ${conLead(q) ? (!z || zonaCapo === z ? scelta : `<div class="sq-altrove">${segnoZona(zonaCapo)}<span class="taglia">${e(T.zone.leadOn(nomeBreve(capo), nomeZona(zonaCapo, true)))}</span></div>`) : ''}
+      ${altrove.map(([x, quanti]) => `<div class="sq-altrove">${segnoZona(x)}<span class="taglia">${e(T.zone.alsoOn(quanti, nomeZona(x, true)))}</span></div>`).join('')}
     </section>`
   }
   // Gli sciolti di fila stanno in una carta sola, dove li mette la barra.
-  const carte = []
-  let sciolti = []
-  const chiudi = () => {
-    if (sciolti.length) carte.push(`<section class="squadra box c-quieto sciolti"><span class="tag">${G.looseTitle}</span><ul class="sq-bot">${sciolti.map(riga).join('')}</ul></section>`)
-    sciolti = []
-  }
-  for (const r of q.barra.righe) {
-    if (r.team && perTeam.has(r.team)) {
-      chiudi()
-      carte.push(carta(perTeam.get(r.team)))
-    } else if (r.bot && per.has(r.bot)) sciolti.push(per.get(r.bot))
+  const carteDi = (z) => {
+    const carte = []
+    let sciolti = []
+    const chiudi = () => {
+      if (sciolti.length) carte.push(`<section class="squadra box c-quieto sciolti"><span class="tag">${G.looseTitle}</span><ul class="sq-bot">${sciolti.map(riga).join('')}</ul></section>`)
+      sciolti = []
+    }
+    for (const r of q.barra.righe) {
+      if (r.team && perTeam.has(r.team)) {
+        const c = carta(perTeam.get(r.team), z)
+        if (!c) continue
+        chiudi()
+        carte.push(c)
+      } else if (r.bot && per.has(r.bot) && (!z || nellaZona(z)(per.get(r.bot)))) sciolti.push(per.get(r.bot))
+    }
+    chiudi()
+    return carte.length ? `<div class="squadre">${carte.join('')}</div>` : ''
   }
   const quanti = q.barra.righe.filter((r) => r.bot).length
-  chiudi()
   return `<p class="ger-dice">${G.orcaEdit}</p>
     ${q.barra.vecchia ? `<p class="ger-errore c-aspetta vivo">${G.orcaStaleLong}</p>` : ''}
-    <div class="squadre">${carte.join('')}</div>
+    ${zone ? zone.map((z) => riquadroZona(z, carteDi(z))).join('') : carteDi(null)}
     ${quanti ? `<p class="ger-dice muto">${G.looseNote}</p>` : ''}`
 }
 

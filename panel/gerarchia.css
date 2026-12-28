@@ -115,5 +115,44 @@
 .bots.sciolti { margin-top: 22px; }
 .gruppo-team + .bots.sciolti, .bots.sciolti + .gruppo-team { margin-top: 22px; }
 .albero .banda-colore { fill: none; stroke-width: 3; }
+/* Le zone per macchina: una per questo computer e una per ogni server Orca abbinato. Nel diagramma è una fascia larga
+   quanto il disegno, con in testa il segno (i ripiani di un server, lo schermo di questo computer), il nome e quanti
+   bot; quella di un server ha un velo in più, così si vede a colpo d'occhio dove finisce questo computer. Un server
+   che non risponde resta, in ambra. Il rimando al capo che vive altrove è una carta bassa e tratteggiata. */
+.albero .zona > rect:first-child { fill: color-mix(in srgb, var(--testo) 4%, transparent); stroke: var(--spento); stroke-width: 1; }
+.albero .zona.qui > rect:first-child { fill: none; stroke: var(--riga); }
+.albero .zona .zona-fascia { fill: color-mix(in srgb, var(--testo) 13%, transparent); stroke: var(--spento); stroke-width: 1; }
+.albero .zona.qui .zona-fascia { fill: color-mix(in srgb, var(--testo) 5%, transparent); stroke: var(--riga); }
+.albero .zona-nome { font: 700 10.5px var(--mono); fill: var(--testo); letter-spacing: 0.08em; text-transform: uppercase; }
+.albero .zona-n { font: 400 9.5px var(--mono); fill: var(--testo2); }
+.albero .zona svg.su-server { color: var(--testo); }
+.albero .zona.zitto > rect, .albero .zona.spento > rect { stroke: var(--ambra); stroke-dasharray: 4 3; }
+.albero .zona.zitto .zona-n, .albero .zona.spento .zona-n { fill: var(--ambra); }
+.albero .zona.vuota .zona-nome { fill: var(--tenue); }
+.albero .nodo.rimando { --c: var(--tenue); }
+.albero .nodo.rimando > rect:first-child { fill: none; stroke: var(--tenue); stroke-width: 1; stroke-dasharray: 3 3; }
+.albero .nodo.rimando .nome { font-size: 11px; fill: var(--testo2); }
+.albero .nodo.rimando .ritratto, .albero .nodo.rimando .ico { opacity: 0.8; }
+.albero .flusso.fermo.legame { --c: var(--tenue); }
+.albero .flusso.legame .arco { stroke-dasharray: 5 3; }
+/* Fuori dal diagramma (le schede della Overview, la vista Hierarchy): la stessa intestazione, in una riga. */
+.zona-srv { margin-top: 22px; border: 1px solid var(--riga); padding: 0 10px 12px; min-width: 0; }
+.zona-srv.server { border-color: var(--spento); background: color-mix(in srgb, var(--testo) 3%, transparent); }
+.zona-srv.zitto, .zona-srv.spento { border-color: var(--ambra); border-style: dashed; }
+.zona-testa { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 -10px 12px; padding: 5px 10px; border-bottom: 1px solid var(--riga); font-size: 11.5px; font-weight: 400; color: var(--testo2); }
+.zona-srv.server .zona-testa { border-bottom-color: var(--spento); background: color-mix(in srgb, var(--testo) 9%, transparent); }
+.zona-srv.qui .zona-testa { background: color-mix(in srgb, var(--testo) 4%, transparent); }
+.zona-testa b { color: var(--testo); letter-spacing: 0.08em; text-transform: uppercase; min-width: 0; }
+.zona-testa .segno-zona { width: 13px; height: 13px; flex: none; fill: none; stroke: var(--testo); stroke-width: 2.2; stroke-linecap: square; }
+.zona-testa .zona-n { margin-left: auto; flex: none; }
+.zona-testa .zona-tipo, .zona-testa .zona-stato { flex: none; }
+.zona-testa .zona-stato { color: var(--ambra); }
+.zona-srv > .squadre { padding-top: 0; }
+.zona-srv .gruppo-team:first-of-type { margin-top: 4px; }
+.zona-vuota { color: var(--tenue); font-size: 11.5px; }
+.zona-srv + .ger-dice { margin-top: 12px; }
+.sq-altrove { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--riga2); color: var(--tenue); font-size: 11px; min-width: 0; }
+.sq-altrove .segno-zona { width: 11px; height: 11px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; }
+
 /* La riga che dice dove si cambiano i gruppi sta staccata dalle carte: il cartellino di una carta sporge sopra il suo bordo. */
 .ger-dice + .squadre, .ger-errore + .squadre { margin-top: 16px; }
