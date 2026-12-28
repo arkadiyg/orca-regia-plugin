@@ -5,7 +5,9 @@
 // messaggio o di un prompt.
 import { EDIZIONE } from './edizione'
 import { NOME, opzioniPredefinite, type Opzioni } from './opzioni'
-import type { Agente, AgenteScheda, AltraChat, Attesa, Bot, Coda, Conto, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, SubAgente, Team, Violazione, VoceCoda } from './protocol'
+import { confronta, doppioni, precedenza, type DaOrdinare } from './precedenza'
+import type { BarraOrca } from './gruppi-orca'
+import type { Agente, AgenteScheda, AltraChat, Attesa, Barra, Bot, Coda, Conto, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, SubAgente, Team, Violazione, VoceCoda, VoceFila } from './protocol'
 
 type Grezzo = any
 
@@ -48,7 +50,8 @@ export function primaRiga(testo: unknown, n = 140, casa = ''): string {
 
 export function ms(valore: unknown): number | null {
   if (valore === null || valore === undefined || valore === '' || valore === 'None') return null
-  if (typeof valore === 'number') return Math.round(valore)
+  // Un numero che non è un numero (NaN, infinito) vale «non si sa»: nel quadro farebbe rifiutare tutto a Orca.
+  if (typeof valore === 'number') return Number.isFinite(valore) ? Math.round(valore) : null
   const t = Date.parse(String(valore))
   return Number.isNaN(t) ? null : t
 }
@@ -153,9 +156,12 @@ export function richiestaScelta(x: unknown): import('./protocol').RichiestaScelt
  * stessa domanda. Quando il bot l'ha presa (l'item è passato in corso) o ha chiesto altro, la scelta si dimentica.
  * Si guarda solo la chiave (voce ed evento in testa). Una lista che non è un oggetto vale vuota.
  */
+/** Le voci su cui si può scegliere: quelle della coda e quelle degli altri bot, che stanno nella fila. */
+export const vociDellaFila = (c: Pick<Coda, 'voci'> & Partial<Pick<Coda, 'altre'>>): VoceCoda[] => [...c.voci, ...(c.altre ?? [])]
+
 export function scelteVive(inviate: unknown, q: Quadro): Record<string, import('./protocol').SceltaInviata> {
   if (!inviate || typeof inviate !== 'object') return {}
-  const vive = new Set(q.coda.voci.filter((v) => v.stato === 'needs_you' && v.domanda?.evento).map((v) => `${v.uid}:${v.domanda?.evento}:`))
+  const vive = new Set(vociDellaFila(q.coda).filter((v) => v.stato === 'needs_you' && v.domanda?.evento).map((v) => `${v.uid}:${v.domanda?.evento}:`))
   const fuori: Record<string, import('./protocol').SceltaInviata> = {}
   for (const [chiave, s] of Object.entries(inviate as Record<string, any>)) {
     if (![...vive].some((v) => chiave.startsWith(v)) || !Number.isInteger(s?.o) || typeof s?.quando !== 'number') continue
@@ -731,6 +737,12 @@ export type ParteCli = {
   automazioni: Quadro['automazioni']
   messaggi: Messaggio[]
   operai?: Operaio[]
+  /**
+   * I terminali dei worker di orchestrazione collegati a un item aperto, col bot e l'uid di quell'item: se l'item aspetta
+   * una risposta il worker conta con lui, altrimenti (in corso, in attesa, previsto, rinviato) entra nella fila da solo,
+   * col rimando all'item.
+   */
+  terminaliDiItem?: { terminale: string; bot: string; uid: string }[]
   parziale?: { secondi: number; da: number }
   server?: ServerLetto[]
 }
@@ -752,6 +764,12 @@ export function botUnici(bots: Grezzo[]): Grezzo[] {
 
 /** Chi ha scritto un messaggio, da come comincia. Vuoto: non si sa. */
 const firmaDi = (m: Grezzo): string => EDIZIONE.firme?.find((f) => String(m.body ?? '').startsWith(f.inizio))?.nome ?? ''
+
+/**
+ * Un item è aperto finché non è fatto o annullato. Orca chiama l'annullato `canceled`; `closed` e `cancelled` valgono lo
+ * stesso, per una CLI che lo scrivesse diverso.
+ */
+export const itemAperto = (stato: string): boolean => stato !== 'done' && stato !== 'closed' && stato !== 'canceled' && stato !== 'cancelled'
 
 export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
   const grezzi = botUnici(grezza.bots ?? [])
@@ -776,6 +794,16 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
     return bot || nome ? { ...s, ...(bot ? { bot } : {}), ...(nome ? { nome } : {}) } : s
   })
   const automazioni = normaAutomazioni(grezza.automazioni)
+  // I worker di orchestrazione fermi su una domanda, per consegna, e il terminale di ogni consegna: un item che ne ha
+  // di collegati li conta (`fermi`), e quel terminale non entra una seconda volta nella fila come agente a sé.
+  const fermiSuDomanda = new Set<string>(), terminaleDi = new Map<string, string>()
+  for (const w of grezza.operai ?? []) {
+    const consegna = typeof w?.dispatchId === 'string' ? w.dispatchId : ''
+    if (!consegna) continue
+    if (typeof w.terminal === 'string' && w.terminal && !terminaleDi.has(consegna)) terminaleDi.set(consegna, w.terminal)
+    if (statoOperaio(w) === 'aspetta') fermiSuDomanda.add(consegna)
+  }
+  const terminaliDiItem = new Map<string, { terminale: string; bot: string; uid: string }>()
   const chatDi = new Map<string, string>()
   const consegnaDi = new Map<string, { bot: string | null; titolo: string }>()
   // Le schede per id (`worktreeId`, lo stesso che dà `bot work list`): due progetti possono avere una scheda con lo stesso nome («main»).
@@ -799,7 +827,9 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
       const chatTitolo = creaBot ? corto(i.chat?.title, 120, casa) : ''
       // La chat dell'item, per aprirla con un clic («answer in <bot>'s chat»). Un id che non ha la forma di un id non esce.
       const chatId = typeof i.chat?.id === 'string' && ID_CHAT.test(i.chat.id) ? i.chat.id : ''
-      const consegne = (i.links ?? []).map((l: Grezzo) => {
+      // I collegamenti dell'item: solo quelli che sono oggetti (uno storto non ferma la lettura di tutti i bot).
+      const links: Grezzo[] = (Array.isArray(i.links) ? i.links : []).filter((l: Grezzo) => l && typeof l === 'object')
+      const consegne = links.map((l: Grezzo) => {
         if (l.ref) consegnaDi.set(String(l.ref), { bot: nome, titolo: String(l.title ?? '') })
         // Il worker della consegna, per id della consegna: un abbinamento esatto.
         const m = l.ref ? modelli.perConsegna.get(String(l.ref)) : undefined
@@ -812,6 +842,20 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
           ...(m ? { agente: nomeAgente(m.agente), ...suCosaGira(m) } : {})
         }
       })
+      const consegneCollegate: string[] = links.filter((l: Grezzo) => l?.kind === 'dispatch' && l.ref).map((l: Grezzo) => String(l.ref))
+      const fermi = consegneCollegate.filter((ref) => fermiSuDomanda.has(ref)).length
+      const stato = String(i.status ?? '')
+      if (itemAperto(stato)) {
+        for (const ref of consegneCollegate) {
+          const terminale = terminaleDi.get(ref)
+          if (terminale && !terminaliDiItem.has(terminale)) terminaliDiItem.set(terminale, { terminale, bot: String(b.id), uid: String(i.uid ?? i.number) })
+        }
+      }
+      // Le PR collegate, come le scrive Orca (`owner/repo#12`): due item con la stessa PR sono doppioni.
+      const pr = [...new Set<string>(links.filter((l: Grezzo) => l?.kind === 'pr' && l.ref).map((l: Grezzo) => rigaPulita(l.ref, 120)).filter(Boolean))].slice(0, 8)
+      // Il rinvio e l'attesa sono di Orca: qui si leggono e basta.
+      const rinviataA = ms(i.snoozedUntil)
+      const attende = corto(i.wait?.text, 140, casa)
       return {
         uid: String(i.uid ?? i.number),
         // Un NaN, come un `undefined`, farebbe rifiutare a Orca tutto il quadro.
@@ -824,7 +868,12 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
         ...(chatId ? { chat: chatId } : {}),
         consegne,
         ultimaAttivita: ms(i.lastActivityAt),
-        nato: ms(i.createdAt)
+        nato: ms(i.createdAt),
+        ...(fermi ? { fermi } : {}),
+        ...(pr.length ? { pr } : {}),
+        // Solo un numero vero: un NaN nel quadro lo farebbe rifiutare tutto a Orca.
+        ...(rinviataA !== null && Number.isFinite(rinviataA) ? { rinviataA } : {}),
+        ...(attende ? { attende } : {})
       }
     })
     // Gli spazi di lavoro del bot: per id quando Orca dà gli id; per nome solo se non li dà (una CLI più vecchia).
@@ -916,7 +965,7 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
     quando: ms(m.created_at)
   }))
 
-  return { bot, schede, automazioni, messaggi, operai: normaOperai(grezza.operai), ...(grezza.server ? { server: grezza.server } : {}), ...(grezza.parziale ? { parziale: grezza.parziale } : {}) }
+  return { bot, schede, automazioni, messaggi, operai: normaOperai(grezza.operai), ...(terminaliDiItem.size ? { terminaliDiItem: [...terminaliDiItem.values()] } : {}), ...(grezza.server ? { server: grezza.server } : {}), ...(grezza.parziale ? { parziale: grezza.parziale } : {}) }
 }
 
 /**
@@ -931,12 +980,18 @@ export function normaOperai(lista: Grezzo[] | undefined): Operaio[] {
     const terminale = typeof w?.terminal === 'string' ? w.terminal : ''
     if (!terminale || visti.has(terminale)) continue
     visti.add(terminale)
-    const attenzione: string[] = Array.isArray(w.attention) ? w.attention.map(String) : []
-    const fallita = w.outcome === 'failed' || w.state === 'failed' || w.state === 'abandoned' || attenzione.includes('failure')
-    const chiede = attenzione.some((x) => /question|blocked|escalation|permission|needs/i.test(x))
-    operai.push({ terminale, stato: fallita ? 'errore' : w.state === 'succeeded' ? 'finito' : chiede ? 'aspetta' : 'lavoro' })
+    operai.push({ terminale, stato: statoOperaio(w) })
   }
   return operai
+}
+
+const attenzioneDi = (w: Grezzo): string[] => (Array.isArray(w?.attention) ? w.attention.map(String) : [])
+/** Una riga di `orchestration worker-list` chiede attenzione per una domanda (un permesso, un blocco, un'escalation). */
+export const chiedeRisposta = (w: Grezzo): boolean => attenzioneDi(w).some((x) => /question|blocked|escalation|permission|needs/i.test(x))
+/** Com'è andata una consegna: fallita o abbandonata è un errore, riuscita è finita, una che chiede risposta aspetta, il resto lavora. */
+export function statoOperaio(w: Grezzo): Operaio['stato'] {
+  const fallita = w?.outcome === 'failed' || w?.state === 'failed' || w?.state === 'abandoned' || attenzioneDi(w).includes('failure')
+  return fallita ? 'errore' : w?.state === 'succeeded' ? 'finito' : chiedeRisposta(w) ? 'aspetta' : 'lavoro'
 }
 
 const PESO_FIGLIO: Record<Figlio['stato'], number> = { aspetta: 0, errore: 1, lavoro: 2, finito: 3, fermo: 4 }
@@ -1471,6 +1526,8 @@ export type TitoloLetto = {
   scadenza: number | null
   /** La scadenza ha anche l'ora («21/11 17:00»). */
   conOra: boolean
+  /** La scadenza viene dal formato con la sveglia (`⏰ gg/mm hh:mm`), non da una data scritta nel testo: solo questa conta nella fila unica. */
+  conSveglia: boolean
 }
 
 /** Giorno e mese senza anno: l'anno è quello che porta la data più vicino ad adesso. */
@@ -1495,7 +1552,7 @@ const SCADUTO_IL = new RegExp(String.raw`(?:scadut[oaie]|overdue|expired)\s+(?:i
 /** Legge il titolo di un item. Non butta via niente: quello che non capisce resta nel testo. */
 export function leggiTitolo(titolo: unknown, adesso: number, o: Opzioni = opzioniPredefinite()): TitoloLetto {
   // Con la lettura dei titoli spenta, un titolo è solo un titolo.
-  if (!o.leggiTitoli) return { priorita: 3, conPallino: false, progetto: '', testo: String(titolo ?? '').replace(/\s+/g, ' ').trim(), scadenza: null, conOra: false }
+  if (!o.leggiTitoli) return { priorita: 3, conPallino: false, progetto: '', testo: String(titolo ?? '').replace(/\s+/g, ' ').trim(), scadenza: null, conOra: false, conSveglia: false }
   let t = String(titolo ?? '').replace(CONTORNO, '')
   let priorita: TitoloLetto['priorita'] = 3
   let conPallino = false
@@ -1518,6 +1575,7 @@ export function leggiTitolo(titolo: unknown, adesso: number, o: Opzioni = opzion
   // La scadenza: quello che segue la sveglia, se è una data. Se non lo è, resta scritta nel testo.
   let scadenza: number | null = null
   let conOra = false
+  let conSveglia = false
   const sveglia = SVEGLIA.exec(t)
   if (sveglia) {
     const m = DOPO_SVEGLIA.exec(t.slice(sveglia.index + sveglia[0].length))
@@ -1525,6 +1583,7 @@ export function leggiTitolo(titolo: unknown, adesso: number, o: Opzioni = opzion
     if (quando !== null) {
       scadenza = quando
       conOra = Boolean(m?.[4])
+      conSveglia = true
       t = t.slice(0, sveglia.index).replace(new RegExp(PUNTO_MEDIO.source + '$', 'u'), '').trimEnd()
     }
   }
@@ -1554,7 +1613,7 @@ export function leggiTitolo(titolo: unknown, adesso: number, o: Opzioni = opzion
       t = vecchio[2]
     }
   }
-  return { priorita, conPallino, progetto, testo: t.replace(/\s+/g, ' ').trim() || String(titolo ?? '').trim(), scadenza, conOra }
+  return { priorita, conPallino, progetto, testo: t.replace(/\s+/g, ' ').trim() || String(titolo ?? '').trim(), scadenza, conOra, conSveglia }
 }
 
 /** La fine di oggi, nell'ora del posto. */
@@ -1593,58 +1652,183 @@ function chiLavora(item: Bot['item'][number], progetti: Progetto[], progetto: st
   return `project ${p.nome}: ${n} ${n === 1 ? 'agent' : 'agents'}, ${lavorano ? `${lavorano} working` : 'idle'}`
 }
 
+/** Un agente fermo in un terminale che entra nella fila: la sua attesa (per chiave), chi è, e il bot di cui è una sessione. */
+export type AgenteInFila = {
+  chiave: string
+  chi: string
+  da: number | null
+  botId: string | null
+  /** È il worker di una consegna collegata a questo item, che non aspetta una risposta (o è rinviato): la riga rimanda a lui. */
+  item?: { bot: string; uid: string; numero: number; rinviato: boolean }
+}
+
+/** Quello che serve alla fila unica oltre ai bot: gli agenti fermi, le prime volte che si è vista ogni domanda, le priorità scelte nel pannello. */
+export type PerLaFila = {
+  agenti?: AgenteInFila[]
+  /** Le scelte già mandate con un clic, per `chiaveScelta`: una voce con tutte le domande mandate non è più da decidere. */
+  inviate?: Record<string, { o: number; quando: number }>
+  /** Per `chiaveVista`: da quando quella domanda aspetta (ms). */
+  viste?: Record<string, number>
+  /** Per `chiavePriorita` (o la chiave dell'attesa di un agente): la priorità scelta nel pannello. */
+  tue?: Record<string, { p: 0 | 1 | 2 | 3 }>
+}
+
+/** Quanto si aspetta che il bot tocchi l'item dopo una scelta mandata, prima di rimettere la riga tra quelle che aspettano. */
+export const ATTESA_BOT_MS = 10 * 60_000
+
 /**
- * La coda. Con un bot scelto nelle impostazioni sono i suoi item, e solo i suoi, in corsie per progetto.
+ * Le scelte di una voce sono partite tutte? Sì quando la voce aspetta una risposta e ogni sua domanda ha una scelta
+ * mandata (per una domanda a più scelte, almeno una) per l'evento di adesso: una domanda nuova è un evento nuovo, e le
+ * scelte di prima non contano. Una domanda senza opzioni non si può mandare con un clic: la voce resta da decidere.
+ * `quando`: l'ora dell'ultimo invio. `fermo`: da allora sono passati `ATTESA_BOT_MS` e l'item è ancora com'era; non si
+ * dice di un item letto da un server che adesso non risponde (`vecchio`), di cui non si sa niente di nuovo.
+ */
+export function inviataDi(uid: string, stato: string, domanda: Domanda | null, inviate: Record<string, { o: number; quando: number }> | undefined, adesso: number, vecchio = false): { quando: number; fermo?: true } | null {
+  if (stato !== 'needs_you' || !domanda?.evento || !domanda.domande.length || !inviate) return null
+  let ultimo = 0
+  for (const [q, x] of domanda.domande.entries()) {
+    if (!x.opzioni.length) return null
+    const sue = (x.multi ? x.opzioni.map((_, o) => inviate[chiaveScelta(uid, domanda.evento, q, o)]) : [inviate[chiaveScelta(uid, domanda.evento, q)]]).filter((s) => s && Number.isInteger(s.o) && typeof s.quando === 'number' && Number.isFinite(s.quando))
+    if (!sue.length) return null
+    ultimo = Math.max(ultimo, ...sue.map((s) => s.quando))
+  }
+  return { quando: ultimo, ...(!vecchio && adesso - ultimo >= ATTESA_BOT_MS ? { fermo: true as const } : {}) }
+}
+/** Una voce mandata che il bot non ha ancora fatto passare troppo tempo a toccare: per chi usa il pannello è fatta. */
+export const mandata = (v: Pick<VoceCoda, 'inviata'>): boolean => Boolean(v.inviata && !v.inviata.fermo)
+
+/** Dove si ricorda la priorità scelta per un item: il suo bot e il suo uid, qualunque sia la coda. */
+export const chiavePriorita = (botId: string, uid: string): string => `${botId}:${uid}`
+/** Dove si ricorda da quando una domanda aspetta: una domanda nuova è un evento nuovo, e il conto riparte. */
+export const chiaveVista = (botId: string, uid: string, evento: string): string => `${botId}:${uid}:${evento}`
+/** Un item rinviato in Orca fino a un momento che non è ancora passato. Un rinvio scaduto non conta più. */
+export const rinviato = (i: { rinviataA?: number | null }, adesso: number): boolean => typeof i.rinviataA === 'number' && Number.isFinite(i.rinviataA) && i.rinviataA > adesso
+
+const PESO_FILA: Record<string, number> = { needs_you: 0, in_progress: 1, waiting: 2, planned: 3 }
+/** Dal più recente; chi non ha una data va in fondo. */
+const recente = (a: number | null, b: number | null): number => (a === b ? 0 : a === null ? 1 : b === null ? -1 : b - a)
+
+/**
+ * La coda. Con un bot scelto nelle impostazioni `voci` sono i suoi item, e solo i suoi, in corsie per progetto.
  * Senza una scelta sono gli item aperti di tutti i bot, in corsie per bot (`diTutti`): il plugin funziona
  * appena installato, senza sapere chi orchestra.
  * In ordine di priorità; a parità, prima chi aspetta una risposta, poi in corso, poi previsti; poi per
  * scadenza e per numero. In cima, «Decidi adesso»: al massimo cinque di quelli che aspettano, per priorità
  * e poi per scadenza. Una scadenza di oggi o già passata porta l'item a P0 anche se il pallino è rimasto indietro.
+ *
+ * `fila` è la fila unica, sempre di tutti i bot anche quando la coda ne ha uno scelto: gli item che aspettano una
+ * risposta e gli agenti fermi in un terminale, in ordine d'urgenza (`precedenza.ts`), poi gli altri item aperti per
+ * stato e ultima attività. Gli item degli altri bot stanno in `altre`. Un item rinviato in Orca (`snoozedUntil` nel
+ * futuro) non è in nessuna delle tre: si conta in `rinviate`.
  */
-export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzioniPredefinite(), adesso = Date.now()): Coda {
+export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzioniPredefinite(), adesso = Date.now(), x: PerLaFila = {}): Coda {
   const lead = orchestratoreTra(bot, o.codaBot, o)
   const diTutti = !o.codaBot.trim()
   const stasera = fineGiorno(adesso)
   // Gli item chiusi non stanno in coda: di un bot scelto arrivano già solo gli aperti, di tutti si filtrano.
-  const aperto = (stato: string): boolean => stato !== 'done' && stato !== 'closed'
-  const di = diTutti ? bot.filter((b) => !b.soloMotore) : lead ? [lead] : []
-  const voci = di
-    .flatMap((b) => b.item.filter((i) => !diTutti || aperto(i.stato)).map((i) => ({ b, i })))
-    .map(({ b, i }) => {
-      const t = leggiTitolo(i.titolo, adesso, o)
-      const oggi = t.priorita === 0 || (t.scadenza !== null && t.scadenza <= stasera)
-      return {
-        // Due bot possono avere un item con lo stesso uid: con tutti in coda la chiave porta anche il bot.
-        uid: diTutti ? `${b.id}:${i.uid}` : i.uid,
-        numero: i.numero,
-        titolo: i.titolo,
-        stato: i.stato,
-        domanda: i.domanda,
-        ...(i.creaBot ? { creaBot: i.creaBot } : {}),
-        ...(i.chatTitolo ? { chatTitolo: i.chatTitolo } : {}),
-        ...(i.chat ? { chat: i.chat } : {}),
-        da: i.ultimaAttivita,
-        chi: chiLavora(i, progetti, t.progetto),
-        ...lavoraSu(i),
-        priorita: (oggi ? 0 : t.priorita) as TitoloLetto['priorita'],
-        conPallino: t.conPallino,
-        // La corsia: il progetto letto dal titolo, oppure il bot quando la coda è di tutti.
-        progetto: diTutti ? b.nome : t.progetto,
-        testo: senzaPercorsi(diTutti && t.progetto ? `${t.progetto} · ${t.testo}` : t.testo),
-        scadenza: t.scadenza,
-        conOra: t.conOra,
-        nato: i.nato ?? null,
-        oggi,
-        bot: b.nome,
-        ...(b.server ? { server: b.server } : {})
-      }
+  const aperto = itemAperto
+  const tutti = bot.filter((b) => !b.soloMotore)
+  const di = diTutti ? tutti : lead ? [lead] : []
+  const inCoda = new Set(di.map((b) => b.id))
+  const daOrdinare = new Map<string, DaOrdinare>()
+  const diChi = new Map<string, { b: Bot; i: Bot['item'][number] }>()
+  /** Una voce da un item. `conBot`: la chiave porta anche il bot (due bot possono avere un item con lo stesso uid). */
+  const voceDi = (b: Bot, i: Bot['item'][number], conBot: boolean, corsiaBot: boolean): VoceCoda => {
+    const t = leggiTitolo(i.titolo, adesso, o)
+    const oggi = t.priorita === 0 || (t.scadenza !== null && t.scadenza <= stasera)
+    const uid = conBot ? `${b.id}:${i.uid}` : i.uid
+    daOrdinare.set(uid, {
+      tua: x.tue?.[chiavePriorita(b.id, i.uid)]?.p ?? null,
+      titolo: t.conPallino ? t.priorita : null,
+      // Solo la scadenza scritta con la sveglia: una data sparsa nel testo non è una scadenza.
+      scadenza: t.conSveglia ? t.scadenza : null,
+      aspettaDa: i.stato === 'needs_you' ? (x.viste?.[chiaveVista(b.id, i.uid, i.domanda?.evento ?? '')] ?? i.ultimaAttivita) : null,
+      agentiFermi: i.fermi ?? 0,
+      agente: false,
+      numero: i.numero
     })
+    diChi.set(uid, { b, i })
+    const inviata = inviataDi(uid, i.stato, i.domanda, x.inviate, adesso, Boolean(b.server?.vecchio))
+    return {
+      uid,
+      numero: i.numero,
+      titolo: i.titolo,
+      stato: i.stato,
+      domanda: i.domanda,
+      ...(i.creaBot ? { creaBot: i.creaBot } : {}),
+      ...(i.chatTitolo ? { chatTitolo: i.chatTitolo } : {}),
+      ...(i.chat ? { chat: i.chat } : {}),
+      da: i.ultimaAttivita,
+      chi: chiLavora(i, progetti, t.progetto),
+      ...lavoraSu(i),
+      priorita: (oggi ? 0 : t.priorita) as TitoloLetto['priorita'],
+      conPallino: t.conPallino,
+      // La corsia: il progetto letto dal titolo, oppure il bot quando la coda è di tutti.
+      progetto: corsiaBot ? b.nome : t.progetto,
+      testo: senzaPercorsi(corsiaBot && t.progetto ? `${t.progetto} · ${t.testo}` : t.testo),
+      scadenza: t.scadenza,
+      conOra: t.conOra,
+      nato: i.nato ?? null,
+      oggi,
+      bot: b.nome,
+      ...(i.attende ? { attende: i.attende } : {}),
+      ...(inviata ? { inviata } : {}),
+      ...(b.server ? { server: b.server } : {})
+    }
+  }
+  let rinviate = 0
+  const vivi = (b: Bot, filtra: boolean): Bot['item'] =>
+    b.item.filter((i) => {
+      if (filtra && !aperto(i.stato)) return false
+      if (!rinviato(i, adesso)) return true
+      if (aperto(i.stato)) rinviate++
+      return false
+    })
+  const voci = di
+    .flatMap((b) => vivi(b, diTutti).map((i) => voceDi(b, i, diTutti, diTutti)))
     .sort((x, y) => x.priorita - y.priorita || (PESO_CODA[x.stato] ?? 3) - (PESO_CODA[y.stato] ?? 3) || senzaFine(x.scadenza) - senzaFine(y.scadenza) || x.numero - y.numero)
-  const daDecidere = voci.filter((v) => v.stato === 'needs_you')
+  // Gli item degli altri bot: non stanno nelle corsie, stanno nella fila.
+  const altre = tutti.filter((b) => !inCoda.has(b.id)).flatMap((b) => vivi(b, true).map((i) => voceDi(b, i, true, false)))
+  // Una voce con tutte le scelte mandate non è più da decidere: esce da «Decide now» (e lascia entrare la successiva),
+  // dai conteggi e dalla barra di stato. Se il bot non la tocca per dieci minuti, torna.
+  const daDecidere = voci.filter((v) => v.stato === 'needs_you' && !mandata(v))
   const decidi = [...daDecidere]
     .sort((x, y) => x.priorita - y.priorita || senzaFine(x.scadenza) - senzaFine(y.scadenza) || senzaFine(x.nato) - senzaFine(y.nato) || x.numero - y.numero)
     .slice(0, MASSIMO_DECIDI)
     .map((v) => v.uid)
+
+  // ---------- la fila unica ----------
+  const tutte = [...voci, ...altre]
+  const aspettano = tutte.filter((v) => v.stato === 'needs_you')
+  const doppi = doppioni(aspettano.map((v) => ({ uid: v.uid, testo: v.testo, domanda: v.domanda?.chiede ?? '', pr: diChi.get(v.uid)?.i.pr ?? [] })))
+  const nomeDi = new Map(bot.map((b) => [b.id, b.nome]))
+  const righe: (VoceFila & { ordine: DaOrdinare; stato: string; da: number | null; fatta: boolean })[] = [
+    ...tutte.map((v) => {
+      const ordine = daOrdinare.get(v.uid) as DaOrdinare
+      return { uid: v.uid, tipo: 'item' as const, bot: v.bot, botId: diChi.get(v.uid)?.b.id ?? null, precedenza: precedenza(ordine, adesso), doppioni: doppi[v.uid] ?? [], ordine, stato: v.stato, da: v.da, fatta: mandata(v) }
+    }),
+    ...(x.agenti ?? []).map((a) => {
+      // Il worker di una consegna collegata a un item è «un worker collegato fermo su una domanda»: entro tre giorni.
+      const ordine: DaOrdinare = { tua: x.tue?.[a.chiave]?.p ?? null, titolo: null, scadenza: null, aspettaDa: a.da, agentiFermi: a.item ? 1 : 0, agente: true, numero: 0 }
+      // Il rimando porta l'uid che la voce ha nella fila; di un item rinviato, che nella fila non c'è, solo il numero.
+      const voce = a.item ? tutte.find((v) => diChi.get(v.uid)?.b.id === a.item?.bot && diChi.get(v.uid)?.i.uid === a.item?.uid) : undefined
+      const diItem = a.item ? { diItem: { numero: a.item.numero, ...(voce ? { uid: voce.uid } : {}), ...(a.item.rinviato ? { rinviato: true as const } : {}) } } : {}
+      return { uid: a.chiave, tipo: 'agente' as const, bot: a.item ? a.chi : (a.botId && nomeDi.get(a.botId)) || a.chi, botId: a.botId, precedenza: precedenza(ordine, adesso), doppioni: [], ...diItem, ordine, stato: 'needs_you', da: a.da, fatta: false }
+    })
+  ]
+  const fila: VoceFila[] = righe
+    .sort(
+      (a, b) =>
+        (PESO_FILA[a.stato] ?? 4) - (PESO_FILA[b.stato] ?? 4) ||
+        // Tra chi aspetta, prima chi è ancora da decidere, poi le mandate (che aspettano il bot).
+        Number(a.fatta) - Number(b.fatta) ||
+        // Chi aspetta una risposta va per urgenza; il resto dal più recente.
+        (a.stato === 'needs_you' ? confronta(a.ordine, b.ordine, adesso) : recente(a.da, b.da)) ||
+        a.bot.localeCompare(b.bot, 'en', { sensitivity: 'base' }) ||
+        (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0)
+    )
+    .map(({ ordine: _o, stato: _s, da: _d, fatta: _f, ...f }) => f)
+
   return {
     // Se il bot scelto non c'è (o la CLI tace) resta il nome scritto nelle impostazioni; un id non è un nome da mostrare.
     bot: diTutti ? '' : (lead?.nome ?? o.codaNome ?? (/^[0-9a-f-]{36}$/i.test(o.codaBot.trim()) ? 'the chosen bot' : o.codaBot.trim())),
@@ -1652,13 +1836,100 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
     // Di tutti: c'è se c'è almeno un bot letto dalla CLI. Di uno: se quel bot c'è.
     presente: diTutti ? di.length > 0 : Boolean(lead) && !lead?.soloMotore,
     voci,
+    altre,
+    fila,
+    rinviate,
+    titoli: o.leggiTitoli,
     aspettano: daDecidere.length,
     decidi,
-    oggi: voci.filter((v) => v.oggi).length,
+    oggi: voci.filter((v) => v.oggi && !mandata(v)).length,
     inCorso: voci.filter((v) => v.stato === 'in_progress').length,
     // Le corsie per bot restano nell'ordine in cui Orca elenca i bot.
     progetti: diTutti ? [...new Set(voci.map((v) => v.progetto))].sort((x, y) => di.findIndex((b) => b.nome === x) - di.findIndex((b) => b.nome === y)) : ordinaProgetti(voci.map((v) => v.progetto), o.corsie)
   }
+}
+
+// ---------- quello che la fila ricorda: da quando aspetta una domanda, e le priorità scelte nel pannello ----------
+
+const ID_BOT_DAVANTI = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):/i
+/** Quante voci si ricordano, al massimo: uno storage rovinato o gonfiato non cresce senza fine. */
+export const MASSIMO_RICORDI = 2000
+
+/** `coda.viste` com'è nello storage: per `chiaveVista`, un tempo in ms. Quello che non lo è si scarta. */
+export function visteDa(x: unknown): Record<string, number> {
+  const fuori: Record<string, number> = {}
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return fuori
+  for (const [chiave, quando] of Object.entries(x as Record<string, unknown>).slice(0, MASSIMO_RICORDI)) {
+    if (chiave.length <= 400 && typeof quando === 'number' && Number.isFinite(quando) && quando > 0) fuori[chiave] = quando
+  }
+  return fuori
+}
+
+/**
+ * Da quando aspetta ogni domanda aperta. La CLI non dice quando è nata una domanda: la prima volta che se ne vede
+ * l'evento si prende nota dell'ultima attività dell'item (o di adesso, se manca), e da lì si conta. Un evento nuovo
+ * è una chiave nuova: il conto riparte. `letti`: i bot di cui in questo giro si sono letti davvero gli item (senza:
+ * tutti); solo di quelli si toglie la domanda che non c'è più, così una lettura mancata non azzera il conto.
+ */
+export function visteNuove(prima: Record<string, number>, bot: Bot[], adesso: number, letti?: ReadonlySet<string>): Record<string, number> {
+  const fuori: Record<string, number> = {}
+  const vive = new Set<string>()
+  for (const b of bot) {
+    for (const i of b.item) {
+      if (i.stato !== 'needs_you' || !i.domanda?.evento) continue
+      const chiave = chiaveVista(b.id, i.uid, i.domanda.evento)
+      vive.add(chiave)
+      // Mai nel futuro: un orologio spostato non fa aspettare una domanda «da domani».
+      fuori[chiave] = prima[chiave] ?? Math.min(adesso, i.ultimaAttivita ?? adesso)
+    }
+  }
+  for (const [chiave, quando] of Object.entries(prima)) {
+    if (vive.has(chiave)) continue
+    const id = ID_BOT_DAVANTI.exec(chiave)?.[1]
+    // Di un bot che in questo giro non si è letto (o che `bot list` ha lasciato fuori) la nota resta.
+    if (id && (letti ? !letti.has(id) : !bot.some((b) => b.id === id))) fuori[chiave] = quando
+  }
+  return fuori
+}
+
+/** Una priorità scelta nel pannello: quale, e quando. */
+export type PrioritaScelta = { p: 0 | 1 | 2 | 3; quando: number }
+
+/** `coda.priorita` com'è nello storage: per chiave, la priorità (0-3) e quando è stata scelta. Quello che non lo è si scarta. */
+export function prioritaDa(x: unknown): Record<string, PrioritaScelta> {
+  const fuori: Record<string, PrioritaScelta> = {}
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return fuori
+  for (const [chiave, v] of Object.entries(x as Record<string, unknown>).slice(0, MASSIMO_RICORDI)) {
+    const p = (v as { p?: unknown } | null)?.p, quando = (v as { quando?: unknown } | null)?.quando
+    if (chiave.length <= 400 && (p === 0 || p === 1 || p === 2 || p === 3) && typeof quando === 'number' && Number.isFinite(quando)) fuori[chiave] = { p, quando }
+  }
+  return fuori
+}
+
+/**
+ * Le priorità scelte che valgono ancora: quelle di un item aperto, o di un agente che aspetta ancora. Una voce chiusa
+ * la perde. Come per le domande viste, di un bot che in questo giro non si è letto (`letti`) restano tutte; quelle
+ * degli agenti si tolgono solo se `agenti` è vero (gli stati degli agenti sono arrivati adesso).
+ */
+export function prioritaVive(prima: Record<string, PrioritaScelta>, q: Pick<Quadro, 'bot' | 'attese'>, letti: ReadonlySet<string>, agenti: boolean): Record<string, PrioritaScelta> {
+  const aperti = new Set(q.bot.flatMap((b) => b.item.filter((i) => itemAperto(i.stato)).map((i) => chiavePriorita(b.id, i.uid))))
+  const fermi = new Set(q.attese.filter((a) => a.origine === 'agente').map((a) => a.chiave))
+  const fuori: Record<string, PrioritaScelta> = {}
+  for (const [chiave, v] of Object.entries(prima)) {
+    const id = ID_BOT_DAVANTI.exec(chiave)?.[1]
+    if (id ? aperti.has(chiave) || !letti.has(id) : fermi.has(chiave) || !agenti) fuori[chiave] = v
+  }
+  return fuori
+}
+
+/**
+ * La chiave con cui si ricorda la priorità di una voce della fila: per un item il suo bot e il suo uid (la voce può
+ * portare il bot davanti all'uid oppure no, secondo la coda), per un agente la chiave della sua attesa.
+ */
+export function chiaveDellaVoce(f: Pick<VoceFila, 'uid' | 'tipo' | 'botId'>): string | null {
+  if (f.tipo === 'agente') return f.uid
+  if (!f.botId) return null
+  return chiavePriorita(f.botId, f.uid.startsWith(f.botId + ':') ? f.uid.slice(f.botId.length + 1) : f.uid)
 }
 
 // ---------- la sandbox degli audit ----------
@@ -1776,6 +2047,12 @@ export type Ingressi = {
   sandbox?: { prove: Prova[] } | null
   /** I team corretti a mano, i legami tra bot già visti e la gerarchia del costruttore, dallo storage del plugin. */
   squadre?: Squadre
+  /** Da quando aspetta ogni domanda (`chiaveVista`), dallo storage del plugin. Senza: dall'ultima attività dell'item. */
+  viste?: Record<string, number>
+  /** Le priorità scelte nel pannello (`chiavePriorita`, o la chiave dell'attesa di un agente), dallo storage del plugin. */
+  priorita?: Record<string, { p: 0 | 1 | 2 | 3 }>
+  /** Le scelte già mandate con un clic (`chiaveScelta`), da qui o da un altro processo: le voci mandate non sono più da decidere. */
+  inviate?: Record<string, { o: number; quando: number }>
 }
 
 export function componi(x: Ingressi): Quadro {
@@ -1856,7 +2133,8 @@ export function componi(x: Ingressi): Quadro {
   const attese: Attesa[] = []
   for (const b of bot) {
     for (const i of b.item) {
-      if (i.stato !== 'needs_you') continue
+      // Un item rinviato in Orca è rinviato anche qui: niente avviso finché il rinvio non scade.
+      if (i.stato !== 'needs_you' || rinviato(i, x.adesso)) continue
       attese.push({
         chiave: `${diServer(b.server?.via)}item:${b.id}:${i.uid}:${i.domanda?.evento ?? ''}`,
         origine: 'item',
@@ -1869,11 +2147,46 @@ export function componi(x: Ingressi): Quadro {
       })
     }
   }
+  // Gli agenti fermi in un terminale entrano nella fila unica, ma non due volte: il worker di una consegna collegata a
+  // un item conta con quell'item, e la sessione di un bot che ha già un item che aspetta è quell'item.
+  const agentiInFila: AgenteInFila[] = []
+  const conItem = new Map((cli?.terminaliDiItem ?? []).map((t) => [t.terminale, t]))
+  const botDi = (a: Agente): Bot | undefined => {
+    if (!a.bot) return undefined
+    const casa = CASA_BOT.exec(a.cartella)?.[1]?.toLowerCase()
+    return bot.find((b) => (b.server?.via ?? '') === (a.server ?? '') && (b.nome === a.nome || (casa !== undefined && b.casa?.toLowerCase() === casa)))
+  }
+  // L'item copre l'agente fermo finché aspetta una risposta. Se la risposta è già partita (`mandata`), copre solo chi era
+  // fermo da prima: una domanda nata dopo l'invio è un'altra, e senza una riga sua non sarebbe da nessuna parte.
+  const opzioni = x.opzioni ?? opzioniPredefinite()
+  const lead = opzioni.codaBot.trim() ? orchestratoreTra(bot, opzioni.codaBot, opzioni) : undefined
+  const copre = (b: Bot, i: Bot['item'][number], da: number | null): boolean => {
+    if (i.stato !== 'needs_you' || rinviato(i, x.adesso)) return false
+    // La chiave di una scelta porta l'id del bot, tranne che per la coda di un bot solo (`componiCoda`).
+    const inviata = inviataDi(b.id === lead?.id ? i.uid : `${b.id}:${i.uid}`, i.stato, i.domanda, x.inviate, x.adesso, Boolean(b.server?.vecchio))
+    return !inviata || inviata.fermo === true || da === null || da <= inviata.quando
+  }
   for (const p of progetti) {
     for (const a of p.agenti) {
       if (a.stato !== 'aspetta te') continue
+      const chiave = `${diServer(a.server)}agente:${p.nome}:${a.terminale ?? a.nome}`
+      const suo = botDi(a)
+      // Il worker di una consegna: se il suo item aspetta già una risposta conta con lui («1 agent stopped»); se l'item è
+      // in corso, in attesa, previsto o rinviato, quella domanda non sarebbe da nessuna parte: entra da solo, col rimando.
+      const legato = a.terminale ? conItem.get(a.terminale) : undefined
+      const delBot = legato ? bot.find((b) => b.id === legato.bot) : undefined
+      const suoItem = delBot?.item.find((i) => i.uid === legato?.uid)
+      const da = a.da ?? (a.daSecondi !== null ? x.adesso - a.daSecondi * 1000 : null)
+      const contaConLItem = Boolean(delBot && suoItem && copre(delBot, suoItem, da))
+      if (agentiInFila.some((g) => g.chiave === chiave)) {
+        // Già in fila: la stessa attesa non entra due volte.
+      } else if (legato && delBot && suoItem) {
+        if (!contaConLItem) agentiInFila.push({ chiave, chi: a.nome, da, botId: delBot.id, item: { bot: delBot.id, uid: suoItem.uid, numero: suoItem.numero, rinviato: rinviato(suoItem, x.adesso) } })
+      } else if (!suo?.item.some((i) => copre(suo, i, da))) {
+        agentiInFila.push({ chiave, chi: a.nome, da, botId: suo?.id ?? null })
+      }
       attese.push({
-        chiave: `${diServer(a.server)}agente:${p.nome}:${a.terminale ?? a.nome}`,
+        chiave,
         origine: 'agente',
         chi: a.nome,
         dove: p.nome,
@@ -1885,7 +2198,7 @@ export function componi(x: Ingressi): Quadro {
     }
   }
 
-  const coda = componiCoda(bot, progetti, x.opzioni ?? opzioniPredefinite(), x.adesso)
+  const coda = componiCoda(bot, progetti, x.opzioni ?? opzioniPredefinite(), x.adesso, { agenti: agentiInFila, viste: x.viste, tue: x.priorita, inviate: x.inviate })
 
   const zone = new Map<string, { agente: string; progetto: string; stato: string }[]>()
   if (ufficioDa === 'motore') {
@@ -1913,10 +2226,16 @@ export function componi(x: Ingressi): Quadro {
   const completo = EDIZIONE.completa?.(x, bot, ufficio)
   if (completo) ({ bot, progetti: ufficio } = completo)
   const agenti = ufficio.flatMap((p) => p.agenti)
+  // Coi gruppi di Orca i bot escono nell'ordine della barra. La coda è già fatta: il suo ordine d'urgenza non cambia.
+  const squadre = squadreCon(bot, cli?.messaggi ?? [], x.squadre)
+  bot = squadre.bot
+  // Le corsie «by bot» seguono anche loro la barra; la fila unica resta com'è.
+  const posto = new Map(bot.map((b, i) => [b.nome, i]))
+  const inOrdine = squadre.quadro.barra && coda.diTutti ? { ...coda, progetti: [...coda.progetti].sort((x, y) => (posto.get(x) ?? 999) - (posto.get(y) ?? 999)) } : coda
   return {
     quando: x.adesso,
     ...(completo?.quadro ?? {}),
-    ...squadreDi(bot, cli?.messaggi ?? [], x.squadre),
+    ...squadre.quadro,
     fermo: Boolean(x.fermo),
     ...(x.sandbox ? { sandbox: { prove: x.sandbox.prove } } : {}),
     fonti: {
@@ -1934,7 +2253,7 @@ export function componi(x: Ingressi): Quadro {
       incroci: motoreVivo ? (motore?.incroci.length ?? 0) : 0
     },
     attese,
-    coda,
+    coda: inOrdine,
     bot,
     botInArrivo: x.botInArrivo.filter((n, i, tutti) => liscio(n) && !veri.has(liscio(n)) && tutti.findIndex((m) => liscio(m) === liscio(n)) === i),
     automazioni,
@@ -2061,7 +2380,17 @@ const idMembro = (x: unknown): string | null => (typeof x === 'string' && x.leng
 export type Legame = { a: string; b: string; forza: 0 | 1 | 2; nome?: string }
 
 /** Quello che il worker tiene nello storage del plugin per i team e la gerarchia. */
-export type Squadre = { manuali?: Team[]; legami?: Legame[]; gerarchia?: Gerarchia | null }
+export type Squadre = {
+  manuali?: Team[]
+  legami?: Legame[]
+  gerarchia?: Gerarchia | null
+  /** I gruppi della barra di Orca, se si leggono e Orca ne ha: allora i team sono quelli. `vecchia`: sono gli ultimi letti. */
+  barra?: { barra: BarraOrca; vecchia?: boolean } | null
+  /** Il lead scelto nel pannello per ogni gruppo di Orca, per id del team (`idGruppo`). */
+  lead?: Record<string, string>
+  /** Quando i gruppi di Orca (o i lead scelti) sono cambiati l'ultima volta (ms): la posta di prima non si giudica coi gruppi di adesso. */
+  cambio?: number
+}
 
 const legame = (x: string, y: string, forza: Legame['forza'], nome = ''): Legame => ({ a: x < y ? x : y, b: x < y ? y : x, forza, ...(nome ? { nome } : {}) })
 
@@ -2268,11 +2597,13 @@ export function componiTeam(proposti: Team[], manuali: Team[], bot: Bot[]): Team
   return [...fatti.filter((t) => t.bot.length), ...auto].map((t) => ({ ...t, bot: [...t.bot].sort((x, y) => (posto.get(x) as number) - (posto.get(y) as number)) })).sort((x, y) => primo(x) - primo(y))
 }
 
-export const REGOLE_PREDEFINITE: RegoleGerarchia = { salti: false, traPari: true, traTeam: 'lead' }
+export const REGOLE_PREDEFINITE: RegoleGerarchia = { salti: false, traPari: true, traTeam: 'lead', dirette: true }
 
 /**
  * La gerarchia com'è nello storage del plugin, o come la manda il pannello, controllata: da 2 a 8 livelli col nome,
- * il primo (chi usa il pannello) senza bot, ogni bot in un livello solo, e le tre regole. Null: non è una gerarchia.
+ * il primo (chi usa il pannello) senza bot, ogni bot in un livello solo, e le regole. Null: non è una gerarchia.
+ * `dirette` (un bot può fare una domanda direttamente a chi usa il pannello) è nata dopo: una gerarchia salvata senza
+ * la tiene spenta, così niente cambia senza che qualcuno lo scelga.
  */
 export function gerarchiaDa(x: unknown, salvata?: number): Gerarchia | null {
   const g = x as { livelli?: unknown; regole?: Partial<RegoleGerarchia>; salvata?: unknown } | null
@@ -2293,7 +2624,7 @@ export function gerarchiaDa(x: unknown, salvata?: number): Gerarchia | null {
   }
   const r = g.regole ?? {}
   const quando = salvata ?? (typeof g.salvata === 'number' && Number.isFinite(g.salvata) ? g.salvata : 0)
-  return { livelli, regole: { salti: r.salti === true, traPari: r.traPari !== false, traTeam: r.traTeam === 'tutti' || r.traTeam === 'nessuno' ? r.traTeam : 'lead' }, salvata: quando }
+  return { livelli, regole: { salti: r.salti === true, traPari: r.traPari !== false, traTeam: r.traTeam === 'tutti' || r.traTeam === 'nessuno' ? r.traTeam : 'lead', dirette: typeof r.dirette === 'boolean' ? r.dirette : Boolean(EDIZIONE.domandeDirette) }, salvata: quando }
 }
 
 /** Dove sta ogni bot che ha un posto nella gerarchia: il suo livello (da 1: lo 0 è chi usa il pannello) e il suo team. */
@@ -2338,7 +2669,8 @@ export function puoScrivere(g: Gerarchia, team: Team[], da: string, a: string, p
 
 /**
  * Quello che adesso è fuori dalle regole. Un bot che ha un bot sopra di sé e un item che aspetta una risposta da chi
- * usa il pannello gli sta scrivendo direttamente, saltando chi gli sta sopra (`salto`; non con la regola `salti`).
+ * usa il pannello gli sta scrivendo direttamente, saltando chi gli sta sopra (`salto`; non con la regola `salti`, né
+ * con `dirette`: allora una domanda a chi usa il pannello può andare diretta).
  * Un messaggio tra due bot che non si potevano scrivere (`messaggio`): conta solo la posta arrivata dopo che la
  * gerarchia è stata salvata, perché prima la regola non c'era. Dal più recente.
  */
@@ -2347,7 +2679,7 @@ export function violazioni(g: Gerarchia, team: Team[], bot: Bot[], messaggi: Mes
   const nomeDi = new Map(bot.map((b) => [b.id, b.nome]))
   const nomi = (ids: string[]): string[] => ids.map((id) => nomeDi.get(id) ?? '').filter(Boolean)
   const fuori: Violazione[] = []
-  if (!g.regole.salti) {
+  if (!g.regole.salti && !g.regole.dirette) {
     for (const b of bot) {
       const sopra = riportaA(g, team, b.id, posti)
       if (!sopra || sopra.proprietario) continue
@@ -2368,12 +2700,168 @@ export function violazioni(g: Gerarchia, team: Team[], bot: Bot[], messaggi: Mes
   return fuori.sort((x, y) => (y.quando ?? 0) - (x.quando ?? 0)).slice(0, 60)
 }
 
-/** Team, gerarchia e violazioni del quadro, da quello che c'è nello storage del plugin. Senza bot: niente. */
-export function squadreDi(bot: Bot[], messaggi: Messaggio[], x: Squadre = {}): Pick<Quadro, 'team' | 'gerarchia' | 'violazioni'> {
-  if (!bot.length) return {}
-  const team = componiTeam(proponiTeam(bot, messaggi, x.legami ?? []), x.manuali ?? [], bot)
-  return { team, ...(x.gerarchia ? { gerarchia: x.gerarchia, violazioni: violazioni(x.gerarchia, team, bot, messaggi) } : {}) }
+/** L'id del team che è un gruppo di Orca: dall'id che gli dà Orca, in una forma che sta in un attributo e nello storage. */
+export const idGruppo = (id: string): string => `g-${improntaDi(id)}`
+
+/**
+ * I lead scelti come sono nello storage del plugin, controllati: per id del team, l'id di un bot. Null: non c'è
+ * ancora niente di salvato (la prima volta si ricavano dalla gerarchia di prima: `leadDaGerarchia`).
+ */
+export function leadDa(x: unknown): Record<string, string> | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null
+  const fuori: Record<string, string> = {}
+  for (const [k, v] of Object.entries(x as Record<string, unknown>).slice(0, 200)) {
+    const id = idMembro(v)
+    if (/^g-[0-9a-f]{16}$/.test(k) && id) fuori[k] = id
+  }
+  return fuori
 }
+
+/**
+ * Da una gerarchia salvata prima che i team fossero i gruppi di Orca, il lead di ogni gruppo: il primo dei suoi bot
+ * (nell'ordine di Orca) che stava nel primo livello di bot. Un gruppo che non ne ha prende il predefinito.
+ */
+export function leadDaGerarchia(g: Gerarchia | null | undefined, barra: BarraOrca): Record<string, string> {
+  const primi = new Set((g?.livelli[1]?.membri ?? []).map((id) => id.toLowerCase()))
+  const fuori: Record<string, string> = {}
+  for (const gr of barra.gruppi) {
+    const suo = gr.bot.find((id) => primi.has(id))
+    if (suo) fuori[idGruppo(gr.id)] = suo
+  }
+  return fuori
+}
+
+/**
+ * I lead scelti che valgono ancora: il gruppo c'è e quel bot è ancora tra i suoi (anche se adesso Orca non lo
+ * elenca: un server scollegato non fa dimenticare la scelta). Gli altri si dimenticano.
+ */
+export function leadVivi(lead: Record<string, string>, barra: BarraOrca): Record<string, string> {
+  const dentro = new Map(barra.gruppi.map((g) => [idGruppo(g.id), new Set(g.bot)]))
+  return Object.fromEntries(Object.entries(lead).filter(([k, v]) => dentro.get(k)?.has(v.toLowerCase())))
+}
+
+/**
+ * I team quando sono i gruppi di Orca, e l'ordine della barra. Un gruppo senza nessuno dei bot che si vedono non si
+ * mostra, e la chiave di un bot che non c'è più si salta. Un bot che Orca non ha ancora piazzato va dove lo mette
+ * lei: dopo i gruppi in testa. Prima i fissati. `ordine`: gli id dei bot, tutti, nell'ordine della barra.
+ */
+export function teamDiOrca(barra: BarraOrca, bot: Bot[], lead: Record<string, string> = {}): { team: Team[]; barra: Barra; ordine: string[] } {
+  const veri = new Map(bot.map((b) => [b.id.toLowerCase(), b.id]))
+  const fissati = new Set(barra.fissati.flatMap((r) => ('gruppo' in r ? [r.gruppo] : [])))
+  const perId = new Map<string, Team>()
+  const nelGruppo = new Set<string>()
+  for (const g of barra.gruppi) {
+    const suoi = g.bot.map((id) => veri.get(id)).filter((id): id is string => Boolean(id))
+    if (!suoi.length) continue
+    for (const id of suoi) nelGruppo.add(id)
+    const id = idGruppo(g.id), scelto = suoi.find((b) => b.toLowerCase() === lead[id]?.toLowerCase())
+    perId.set(g.id, { id, nome: g.nome, bot: suoi, origine: 'orca', ...(g.icona ? { icona: g.icona } : {}), ...(g.colore ? { colore: g.colore } : {}), ...(fissati.has(g.id) ? { fissato: true as const } : {}), lead: scelto ?? suoi[0], ...(scelto ? { leadScelto: true as const } : {}) })
+  }
+  type Riga = { team: string } | { bot: string }
+  const chiave = (r: Riga): string => ('team' in r ? `t:${r.team}` : `b:${r.bot}`)
+  const diOrca = (r: BarraOrca['righe'][number]): Riga | null => {
+    if ('gruppo' in r) return perId.has(r.gruppo) ? { team: (perId.get(r.gruppo) as Team).id } : null
+    const id = veri.get(r.bot)
+    return id && !nelGruppo.has(id) ? { bot: id } : null
+  }
+  const piazzati = new Set(barra.righe.flatMap((r) => ('bot' in r ? [veri.get(r.bot) ?? ''] : [])))
+  const nuovi: Riga[] = bot.filter((b) => !nelGruppo.has(b.id) && !piazzati.has(b.id)).map((b) => ({ bot: b.id }))
+  const resto: Riga[] = []
+  barra.righe.forEach((r, i) => {
+    if (i === barra.iniziali) resto.push(...nuovi)
+    const riga = diOrca(r)
+    if (riga) resto.push(riga)
+  })
+  if (barra.iniziali >= barra.righe.length) resto.push(...nuovi)
+  const inCima = barra.fissati.map(diOrca).filter((r): r is Riga => r !== null)
+  const sopra = new Set(inCima.map(chiave))
+  const visti = new Set<string>()
+  const righe = [...inCima, ...resto.filter((r) => !sopra.has(chiave(r)))].filter((r) => !visti.has(chiave(r)) && Boolean(visti.add(chiave(r))))
+  const perTeam = new Map([...perId.values()].map((t) => [t.id, t]))
+  // L'ordine dei bot: i fissati (un gruppo coi suoi bot, o un bot, anche se sta in un gruppo), poi il resto della barra.
+  const ordine: string[] = []
+  const metti = (id: string | undefined): void => {
+    if (id && !ordine.includes(id)) ordine.push(id)
+  }
+  for (const r of barra.fissati) {
+    if ('gruppo' in r) perId.get(r.gruppo)?.bot.forEach(metti)
+    else metti(veri.get(r.bot))
+  }
+  for (const r of righe) {
+    if ('team' in r) perTeam.get(r.team)?.bot.forEach(metti)
+    else metti(r.bot)
+  }
+  bot.forEach((b) => metti(b.id))
+  const team = righe.flatMap((r) => ('team' in r ? [perTeam.get(r.team) as Team] : []))
+  return { team, barra: { righe, fissati: inCima.filter((r) => visti.has(chiave(r))).length }, ordine }
+}
+
+/**
+ * La gerarchia che vale quando i team sono i gruppi di Orca, da quella salvata: gli stessi livelli coi loro nomi e le
+ * stesse regole. In ogni gruppo il lead sta nel primo livello di bot; gli altri restano nel livello in cui erano
+ * salvati, se è sotto il primo, e altrimenti nel secondo. Un bot sciolto non ha un posto: non ha un lead, risponde a
+ * chi usa il pannello, e le regole non lo riguardano.
+ * Una gerarchia salvata con un solo livello di bot («tutti riportano a me») resta com'è: nei gruppi non ci sono né
+ * lead né worker finché chi usa il pannello non aggiunge un livello.
+ * `cambio`: quando i gruppi sono cambiati l'ultima volta; un messaggio partito prima non è fuori regola (`violazioni`
+ * guarda `salvata`, che qui è la più recente delle due).
+ */
+export function gerarchiaDiOrca(g: Gerarchia, team: Team[], cambio = 0): Gerarchia {
+  const salvata = Math.max(g.salvata, cambio)
+  if (g.livelli.length < 3) {
+    // Com'è salvata, coi soli bot che stanno in un gruppo: uno sciolto non ha un posto nemmeno qui.
+    const dentro = new Set(team.flatMap((t) => t.bot))
+    return { livelli: g.livelli.map((l) => ({ nome: l.nome, membri: l.membri.filter((id) => dentro.has(id)) })), regole: g.regole, salvata }
+  }
+  const salvato = new Map<string, number>()
+  g.livelli.forEach((l, i) => l.membri.forEach((id) => salvato.set(id, i)))
+  const livelli: Livello[] = g.livelli.map((l) => ({ nome: l.nome, membri: [] }))
+  for (const t of team) {
+    for (const id of t.bot) {
+      const s = salvato.get(id) ?? 0
+      livelli[id === t.lead ? 1 : s >= 2 ? s : 2].membri.push(id)
+    }
+  }
+  return { livelli, regole: g.regole, salvata }
+}
+
+/**
+ * La gerarchia da salvare quando il pannello ne manda una coi gruppi di Orca: quella che vale lì ha solo i bot dei
+ * gruppi che si vedono adesso, e salvandola così un bot che adesso non ha un posto (il suo server è scollegato, o è
+ * uscito da ogni gruppo) perderebbe il livello che aveva. Quei bot restano nel livello salvato, se c'è ancora.
+ * `conPosto`: i bot che adesso hanno un posto, cioè quelli di cui il pannello ha potuto decidere.
+ */
+export function tenendoGliAssenti(nuova: Gerarchia, prima: Gerarchia | null | undefined, conPosto: ReadonlySet<string>): Gerarchia {
+  if (!prima) return nuova
+  const detti = new Set(nuova.livelli.flatMap((l) => l.membri))
+  const livelli = nuova.livelli.map((l) => ({ nome: l.nome, membri: [...l.membri] }))
+  prima.livelli.forEach((l, i) => {
+    if (!i || i >= livelli.length) return
+    for (const id of l.membri) if (!detti.has(id) && !conPosto.has(id)) livelli[i].membri.push(id)
+  })
+  return { ...nuova, livelli }
+}
+
+/**
+ * Team, barra, gerarchia e violazioni del quadro, da quello che c'è nello storage del plugin, e i bot nell'ordine in
+ * cui vanno mostrati. Coi gruppi di Orca i team sono quelli e l'ordine è quello della barra; senza, i team proposti
+ * e corretti a mano, e i bot com'erano. Senza bot: niente.
+ */
+export function squadreCon(bot: Bot[], messaggi: Messaggio[], x: Squadre = {}): { quadro: Pick<Quadro, 'team' | 'barra' | 'gerarchia' | 'violazioni'>; bot: Bot[] } {
+  if (!bot.length) return { quadro: {}, bot }
+  if (x.barra) {
+    const o = teamDiOrca(x.barra.barra, bot, x.lead)
+    const posto = new Map(o.ordine.map((id, i) => [id, i]))
+    const ordinati = [...bot].sort((a, b) => (posto.get(a.id) as number) - (posto.get(b.id) as number))
+    const g = x.gerarchia ? gerarchiaDiOrca(x.gerarchia, o.team, x.cambio) : null
+    return { quadro: { team: o.team, barra: { ...o.barra, ...(x.barra.vecchia ? { vecchia: true as const } : {}) }, ...(g ? { gerarchia: g, violazioni: violazioni(g, o.team, ordinati, messaggi) } : {}) }, bot: ordinati }
+  }
+  const team = componiTeam(proponiTeam(bot, messaggi, x.legami ?? []), x.manuali ?? [], bot)
+  return { quadro: { team, ...(x.gerarchia ? { gerarchia: x.gerarchia, violazioni: violazioni(x.gerarchia, team, bot, messaggi) } : {}) }, bot }
+}
+
+/** Solo la parte del quadro di `squadreCon`. */
+export const squadreDi = (bot: Bot[], messaggi: Messaggio[], x: Squadre = {}): Pick<Quadro, 'team' | 'barra' | 'gerarchia' | 'violazioni'> => squadreCon(bot, messaggi, x).quadro
 
 /** L'oggetto del messaggio con la regola di un bot: testo fisso. */
 export const OGGETTO_REGOLA = 'Regia · hierarchy rules'
@@ -2418,7 +2906,7 @@ export function regolePerBot(g: Gerarchia, team: Team[], bot: Bot[], quando: num
       `Team: ${rigaPulita(t.nome, 40)}`,
       `Your level: ${livelli[suo.livello]} (level ${suo.livello + 1} of ${livelli.length}: ${livelli.join(' › ')})`,
       sopra.proprietario ? `Report to: your owner, directly.` : `Report to: ${tramite}.`,
-      ...(sopra.proprietario || g.regole.salti ? [] : [`Do not write directly to your owner: questions, results and blockers go through ${tramite}.`]),
+      ...(sopra.proprietario || g.regole.salti ? [] : [g.regole.dirette ? `You may ask your owner a question directly when you need a decision. Results and blockers still go through ${tramite}.` : `Do not write directly to your owner: questions, results and blockers go through ${tramite}.`]),
       ...(sotto.length ? [`Reporting to you: ${elencoNomi(sotto)}. What they need from your owner comes through you.`] : []),
       ...(pari.length ? [g.regole.traPari ? `Same level in your team (${elencoNomi(pari)}): you may write to them.` : `Same level in your team (${elencoNomi(pari)}): do not write to them directly${capi.length ? `, go through ${tramite}` : ''}.`] : []),
       ...(altri.length
@@ -2435,6 +2923,48 @@ export function regolePerBot(g: Gerarchia, team: Team[], bot: Bot[], quando: num
     fuori.push({ bot: b.id, nome: b.nome, oggetto: OGGETTO_REGOLA, corpo: [...righe, `Time: ${oraScelta(quando)}`, ...coda].join('\n'), impronta: improntaDi(righe.join('\n')) })
   }
   return fuori
+}
+
+// ---------- chiedere ai bot di scrivere la priorità nel titolo ----------
+
+/** L'oggetto, fisso, del messaggio che chiede a un bot di scrivere la priorità nel titolo dei suoi item. */
+export const OGGETTO_PRIORITA = 'Regia · priority in item titles'
+
+/** Il testo della richiesta: uguale per ogni bot. Dice come si scrive il titolo, cosa vuol dire ogni pallino, e di cambiare solo il titolo. */
+const RIGHE_PRIORITA = [
+  `Your owner asked, from the Regia queue, that the title of every open item says how urgent it is. Regia shows one queue for all the bots, most urgent first, and reads the priority from the item title.`,
+  ``,
+  `Write each title like this:`,
+  `🔴 Project · what to do · ⏰ 24/12 17:00`,
+  ``,
+  `The dot comes first:`,
+  `🔴 today or tomorrow, or already late`,
+  `🟠 within 3 days`,
+  `🟡 this week`,
+  `⚪ when there is time`,
+  ``,
+  `After the dot: the project, then what to do, separated by “ · ”. The deadline is optional: end the title with “ · ⏰ dd/mm hh:mm” only when there is a real one (the time can be left out).`,
+  ``,
+  `Do it now for your open items, and for every new item from now on. Change only the title: not the status, the question or anything else. Your owner can still change a priority in Regia; that does not rewrite your title.`
+]
+
+/**
+ * La richiesta per i bot che hanno almeno un item aperto in fila senza priorità nel titolo: una per bot, con lo stesso
+ * testo. Con la lettura dei titoli spenta non c'è niente da chiedere. `impronta` è quella del testo: un bot che l'ha già
+ * avuto uguale non lo riceve due volte.
+ */
+export function richiestePriorita(q: Pick<Quadro, 'coda' | 'bot'>): (RegolaPerBot & { impronta: string; quanti: number })[] {
+  const senza = new Map<string, number>()
+  if (!q.coda.titoli) return []
+  const voci = new Map(vociDellaFila(q.coda).map((v) => [v.uid, v]))
+  for (const f of q.coda.fila) {
+    const v = f.tipo === 'item' ? voci.get(f.uid) : undefined
+    if (v && f.botId && !v.conPallino) senza.set(f.botId, (senza.get(f.botId) ?? 0) + 1)
+  }
+  const impronta = improntaDi(RIGHE_PRIORITA.join('\n'))
+  // Niente ora nel testo: quello che parte alla conferma è, lettera per lettera, quello dell'anteprima.
+  const corpo = [...RIGHE_PRIORITA, ``, `Regia sent this once, as a message: it changed none of your files and none of your items.`].join('\n')
+  return q.bot.filter((b) => senza.has(b.id)).map((b) => ({ bot: b.id, nome: b.nome, oggetto: OGGETTO_PRIORITA, corpo, impronta, quanti: senza.get(b.id) as number }))
 }
 
 /** L'impronta dell'insieme delle regole: la conferma di «Apply to bots» vale solo per l'anteprima che si è vista. */

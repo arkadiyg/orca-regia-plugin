@@ -3,9 +3,9 @@
 //
 // Le regole dello stato (la prima che vale), i gruppi e le chat chiuse di recente vengono da Mission Control 0.2.0 di
 // Junior Sartori (licenza MIT, in NOTICE.md), riscritte sui dati della Regia.
-import { botUnici, corto, leggiAgente, ms, nomeAgente, serverDi, type CliGrezza } from './norma'
+import { botUnici, chiavePriorita, corto, leggiAgente, mandata, ms, nomeAgente, rinviato, serverDi, type CliGrezza } from './norma'
 import type { DiChi } from './conti'
-import type { BotConChat, Conto, ElencoChat, PercheChat, ProgettoConChat, RigaChat, StatoChat } from './protocol'
+import type { BotConChat, Coda, Conto, ElencoChat, PercheChat, ProgettoConChat, RigaChat, StatoChat } from './protocol'
 
 type Grezzo = any
 
@@ -81,6 +81,16 @@ const PERCORSO = /^(?:\/|[A-Za-z]:[\\/]|\\\\)[^\r\n\0]{0,1000}$/
 /** I campi in più di una riga (src/campi.ts): dalla scheda di Orca in cui sta la chat e dai titoli che può avere. `operaio`: il modello che dice `worker-list`. */
 export type Dettagli = (d: { scheda: Grezzo; titoli: unknown[]; operaio: string }) => { modello?: string; token?: number }
 
+/**
+ * Gli item a cui si è già risposto con un clic e che il bot non ha ancora toccato, come li conta la coda (`mandata`): per id del
+ * bot e uid dell'item. Dopo dieci minuti senza che il bot si muova la coda li rimette tra quelli che aspettano, e così qui.
+ */
+export function itemMandati(coda: Pick<Coda, 'voci' | 'altre' | 'fila'>): Set<string> {
+  const mandate = new Set([...coda.voci, ...coda.altre].filter(mandata).map((v) => v.uid))
+  // Una voce porta l'id del bot davanti al suo uid, tranne quelle della coda di un bot solo.
+  return new Set(coda.fila.flatMap((f) => (f.tipo === 'item' && f.botId && mandate.has(f.uid) ? [f.uid.startsWith(f.botId + ':') ? f.uid : chiavePriorita(f.botId, f.uid)] : [])))
+}
+
 /** Un agente di `worktree ps` con la sua scheda. */
 type Pannello = { g: Grezzo; w: Grezzo; server: string }
 
@@ -89,8 +99,10 @@ type Pannello = { g: Grezzo; w: Grezzo; server: string }
  * consegna, per id della consegna (solo quelli già arrivati: finché mancano, un worker non conta per la chat che l'ha avviato).
  * `dettagli`: i campi in più, se ne è acceso uno; mai per una chat di un server abbinato, che la cronologia di qui non ha.
  * `conto`: l'account di ogni chat, o perché non si sa (src/conti.ts); assente finché la preferenza è spenta.
+ * `mandati` (`itemMandati`): gli item che non aspettano più chi usa il pannello, perché la risposta è già partita.
+ * `inBarra`: `nomi` è nell'ordine della barra laterale di Orca, che a parità di urgenza e di ora vale più del nome.
  */
-export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa: string; nomi?: Map<string, string>; legami?: Record<string, LegameWorker>; anteprime?: boolean; dettagli?: Dettagli; conto?: (d: DiChi) => Conto }): ElencoChat {
+export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa: string; nomi?: Map<string, string>; legami?: Record<string, LegameWorker>; anteprime?: boolean; dettagli?: Dettagli; conto?: (d: DiChi) => Conto; mandati?: Set<string>; inBarra?: boolean }): ElencoChat {
   const { adesso, casa } = x
   const legami = x.legami ?? {}
   const bots = botUnici(grezza?.bots ?? [])
@@ -175,7 +187,8 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
     const home = String(chats.find((c) => c.home === true)?.id ?? '')
     const item = new Map<string, number>()
     for (const i of dati.item?.items ?? []) {
-      if (i?.status !== 'needs_you') continue
+      // Come nella coda: un item rinviato in Orca, o a cui si è già risposto, non aspetta nessuno.
+      if (i?.status !== 'needs_you' || rinviato({ rinviataA: ms(i.snoozedUntil) }, adesso) || x.mandati?.has(chiavePriorita(id, String(i.uid ?? i.number)))) continue
       const sua = String(i.chat?.id ?? '')
       const dove = chats.some((c) => String(c.id) === sua) ? sua : home
       if (dove) item.set(dove, (item.get(dove) ?? 0) + 1)
@@ -241,7 +254,9 @@ export function componiChat(grezza: CliGrezza | null, x: { adesso: number; casa:
       chiuse: chiuse.slice(0, CHIUSE_RECENTI).map(intera)
     }
   })
-  bot.sort((a, b) => perUrgenza(a, b) || a.nome.localeCompare(b.nome))
+  const posti = new Map(x.inBarra ? [...(x.nomi?.keys() ?? [])].map((id, i) => [id, i]) : [])
+  const posto = (b: BotConChat): number => posti.get(b.id) ?? posti.size
+  bot.sort((a, b) => perUrgenza(a, b) || posto(a) - posto(b) || a.nome.localeCompare(b.nome))
 
   // Gli agenti fuori dalle chat dei bot, per progetto.
   const progetti = new Map<string, ProgettoConChat>()
