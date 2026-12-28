@@ -2156,6 +2156,16 @@ export function componi(x: Ingressi): Quadro {
     const casa = CASA_BOT.exec(a.cartella)?.[1]?.toLowerCase()
     return bot.find((b) => (b.server?.via ?? '') === (a.server ?? '') && (b.nome === a.nome || (casa !== undefined && b.casa?.toLowerCase() === casa)))
   }
+  // L'item copre l'agente fermo finché aspetta una risposta. Se la risposta è già partita (`mandata`), copre solo chi era
+  // fermo da prima: una domanda nata dopo l'invio è un'altra, e senza una riga sua non sarebbe da nessuna parte.
+  const opzioni = x.opzioni ?? opzioniPredefinite()
+  const lead = opzioni.codaBot.trim() ? orchestratoreTra(bot, opzioni.codaBot, opzioni) : undefined
+  const copre = (b: Bot, i: Bot['item'][number], da: number | null): boolean => {
+    if (i.stato !== 'needs_you' || rinviato(i, x.adesso)) return false
+    // La chiave di una scelta porta l'id del bot, tranne che per la coda di un bot solo (`componiCoda`).
+    const inviata = inviataDi(b.id === lead?.id ? i.uid : `${b.id}:${i.uid}`, i.stato, i.domanda, x.inviate, x.adesso, Boolean(b.server?.vecchio))
+    return !inviata || inviata.fermo === true || da === null || da <= inviata.quando
+  }
   for (const p of progetti) {
     for (const a of p.agenti) {
       if (a.stato !== 'aspetta te') continue
@@ -2166,13 +2176,13 @@ export function componi(x: Ingressi): Quadro {
       const legato = a.terminale ? conItem.get(a.terminale) : undefined
       const delBot = legato ? bot.find((b) => b.id === legato.bot) : undefined
       const suoItem = delBot?.item.find((i) => i.uid === legato?.uid)
-      const contaConLItem = Boolean(suoItem && suoItem.stato === 'needs_you' && !rinviato(suoItem, x.adesso))
       const da = a.da ?? (a.daSecondi !== null ? x.adesso - a.daSecondi * 1000 : null)
+      const contaConLItem = Boolean(delBot && suoItem && copre(delBot, suoItem, da))
       if (agentiInFila.some((g) => g.chiave === chiave)) {
         // Già in fila: la stessa attesa non entra due volte.
       } else if (legato && delBot && suoItem) {
         if (!contaConLItem) agentiInFila.push({ chiave, chi: a.nome, da, botId: delBot.id, item: { bot: delBot.id, uid: suoItem.uid, numero: suoItem.numero, rinviato: rinviato(suoItem, x.adesso) } })
-      } else if (!suo?.item.some((i) => i.stato === 'needs_you' && !rinviato(i, x.adesso))) {
+      } else if (!suo?.item.some((i) => copre(suo, i, da))) {
         agentiInFila.push({ chiave, chi: a.nome, da, botId: suo?.id ?? null })
       }
       attese.push({

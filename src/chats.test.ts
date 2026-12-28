@@ -442,6 +442,34 @@ test('an item answered with a click stops asking in the Chats view at once, as i
   }
 })
 
+test('a bot that stops on another question after its item was answered has a row in the queue, as in the Chats view', async () => {
+  for (const codaBot of ['', 'Atlas']) for (const dopo of [true, false]) {
+    const f = finte()
+    f.dip.lanciaCon = async () => JSON.stringify({ ok: true, result: { messageId: 'msg_demo' } })
+    for (const i of f.cli[`bot item list --bot ${BOTS.atlas.id}`].items as any[]) {
+      if (i.number !== 12 && i.status === 'needs_you') i.status = 'in_progress'
+      f.cli[`bot item show ${i.number}`] = { item: { ...i, owner: { botId: BOTS.atlas.id, name: 'Atlas' } } }
+    }
+    const home = (f.cli['worktree ps --limit 300'].worktrees as any[]).flatMap((w) => w.agents).find((a) => a.orcaSessionId === CHATS.atlas)
+    const ferma = (da: number) => Object.assign(home, { state: 'waiting', stateStartedAt: da, updatedAt: da })
+    if (!dopo) ferma(NOW - 1000)
+    const { worker } = await monta(f, { 'scelte.bot': { id: BOTS.atlas.id, nome: 'Atlas' } }, {}, { queueBot: codaBot })
+    let q = await worker.request('regia.aggiorna')
+    const sue = () => q.coda.fila.filter((x: any) => x.tipo === 'agente' && x.uid.includes(CHATS.atlas)).length
+    // While the item waits for an answer, the session of its bot counts with it.
+    assert.equal(sue(), 0)
+    const v = q.coda.voci.find((x: any) => x.numero === 12)
+    assert.equal((await worker.request('regia.scelta', { item: v.uid, evento: v.domanda.evento, q: 0, o: 0 })).stato, 'inviata')
+    if (dopo) ferma(NOW + 2000)
+    await avanti(f, worker)
+    q = await avanti(f, worker)
+    // Stopped since before the answer: it is the question just answered, not a new one.
+    assert.equal(sue(), dopo ? 1 : 0, `${codaBot} ${dopo}`)
+    await worker.deactivate()
+    attivo = undefined
+  }
+})
+
 test('with Orca\'s groups the Chats view keeps its order of urgency; the sidebar decides only between equals', () => {
   const bots = ['Uno', 'Due', 'Tre'].map((name, i) => ({ id: Object.values(BOTS)[i].id, name }))
   const grezza: any = { bots, perBot: Object.fromEntries(bots.map((b, i) => [b.id, { chat: { chats: [{ id: `h${i}`, title: '', home: true }] }, item: { items: i === 0 ? [{ number: 1, status: 'needs_you' }] : [] } }])), schede: [], operai: [], automazioni: [], posta: [] }
