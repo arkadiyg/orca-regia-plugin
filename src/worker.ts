@@ -22,7 +22,7 @@ import { agenteVisto, apriChat, CASE_BOT, CHIUSURA_INCERTA, chiudiTerminaleDi, c
 import { abbina, campiAgentiDa, campiDa, CHIAVE_AGENTI, CHIAVE_CAMPI, leggiTrascrizione, MASSIMO_SESSIONI, memoriaTrascrizioni, misuraDa, normaSessioni, sessioneDi, SESSIONI_VALGONO_MS, type CampiAgenti, type Sessione } from './campi'
 import { contiDelle, type ContoNoto } from './conti'
 import { agenteDaChiudere, chatCheAspettano, chiaveAgente, componiChat, type Dettagli } from './chat'
-import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, dettoDi, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
+import { attesaNuove, idIgnoto, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, dettoDi, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
 import type { AnteprimaRegole, Bersaglio, BotScelte, Conto, EsitoRegola, ElencoChat, EsitoScelta, Gerarchia, LinguaScelta, Misura, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
@@ -1345,16 +1345,23 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
           await orca.host.call('workspace.open', { workspaceId: scheda.id })
           return { aperto: true, come: 'scheda' }
         } catch (e) {
-          // Orca rifiuta un worktree git di un server abbinato con `selector_not_found`: si apre la casa del suo bot, o la
-          // cartella genitore se è una di quel server. Ogni altro errore si dice com'è.
+          // Orca rifiuta un worktree git di un server abbinato perché non ne trova l'id: si apre la casa del suo bot, o la
+          // cartella genitore se è una di quel server, o quella di questo computer da cui è nato. Ogni altro errore si dice com'è.
           const id = scheda.id
-          const riga = server && (e as { code?: unknown })?.code === 'selector_not_found' ? (righe.find((r) => r.id === id) ?? schedaPer(righe, dove, dip.casa)) : undefined
+          const riga = server && idIgnoto(e) ? (righe.find((r) => r.id === id) ?? schedaPer(righe, dove, dip.casa)) : undefined
           if (riga && !riga.cartella) {
-            const cartella = cartellaDi(riga, righe)
+            let cartella = cartellaDi(riga, righe), diQui = false
+            if (!cartella && riga.padreAltrove) {
+              // Se questo computer non ha ancora risposto (a freddo, o nel primo giro) si legge solo il suo `worktree ps`.
+              if (!memoria.mie) await leggiSchedeDi(dip, (await leggiImpostazioni()).orca, memoria, '')
+              const mie = memoria.mie
+              if (mie) cartella = cartellaDi(riga, righe, schedeApribili(mie.schede), mie.installazione)
+              diQui = Boolean(cartella)
+            }
             if (cartella) {
               try {
                 await orca.host.call('workspace.open', { workspaceId: cartella.id })
-                return { aperto: true, come: 'scheda', motivo: `Opened ${cartella.nome || riga.bot || server} in Orca: Orca cannot open a git worktree of a paired server yet.` }
+                return { aperto: true, come: 'scheda', motivo: `Opened ${cartella.nome || riga.bot || server}${diQui ? ' on this computer' : ''} in Orca: Orca cannot open a git worktree of a paired server yet.` }
               } catch {
                 // Resta il motivo di sotto.
               }
