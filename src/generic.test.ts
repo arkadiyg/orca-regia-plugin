@@ -1801,7 +1801,8 @@ async function montaApri(apri: (id: string) => unknown, f: ReturnType<typeof due
 const CASA_QUILL = 'folder:demo-quill-home'
 const aperta = () => ({ opened: true })
 const nonLaTrova = (id: string) => {
-  if (id.includes('::')) throw Object.assign(new Error('No workspace matches that selector'), { code: 'selector_not_found' })
+  // What Orca gives a plugin for `workspace.open`: never the runtime's own `selector_not_found`.
+  if (id.includes('::')) throw Object.assign(new Error('no workspace has this id'), { code: 'action_failed' })
   return { opened: true }
 }
 
@@ -1907,7 +1908,119 @@ test('a git worktree of a server that Orca does not open opens its bot\'s home, 
   assert.deepEqual(aperti.splice(0), [`demo-repo::${radice}stray`])
 })
 
-test('only `selector_not_found` gets the paired-server explanation: any other error of Orca is said as it is', async () => {
+test('a git worktree of a server started from a folder of this computer opens that folder, only when it is this Orca\'s and still there', async () => {
+  const wt = '/home/demo-server/orca/workspaces/nightly-sync'
+  const MIA = 'demo-install-here', CASA_QUI = 'folder:demo-home-here'
+  const prova = async (genitore: any, installationId: string | undefined, righeQui: any[], freddo = false) => {
+    const f = dueComputer()
+    conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'nightly-sync', path: wt, bot: null, status: 'active', workspaceLineage: null, crossStoreParent: { parent: genitore }, agents: [] }])
+    const base = f.dip.lancia
+    f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+      const out = await base(eseguibile, argomenti, scadenzaMs)
+      if (argomenti.includes('--environment') || !argomenti.includes('ps')) return out
+      const d = JSON.parse(out)
+      d.result.installationId = installationId
+      d.result.worktrees.push(...righeQui)
+      return JSON.stringify(d)
+    }
+    const { worker, aperti } = await montaApri(nonLaTrova, f)
+    if (!freddo) assert.ok(!JSON.stringify(await worker.request('regia.aggiorna')).includes(MIA))
+    const r = await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' })
+    await worker.deactivate()
+    return { r, aperti }
+  }
+  const qui = { workspaceKind: 'folder', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] }
+  const mio = { installationId: MIA, workspaceKey: CASA_QUI }
+  // After a round, and right after the worker started, before any.
+  for (const freddo of [false, true]) {
+    const si = await prova(mio, MIA, [qui], freddo)
+    assert.equal(si.r.aperto, true)
+    assert.match(si.r.motivo, /^Opened Night Owl on this computer in Orca/)
+    assert.deepEqual(si.aperti, ['demo-repo::' + wt, CASA_QUI])
+  }
+  // A row that does not say its kind is what its id says.
+  assert.equal((await prova(mio, MIA, [{ ...qui, workspaceKind: undefined }])).r.aperto, true)
+  // Another Orca's folder with the same id, an Orca that does not say its name, a folder that is gone, a parent that is a git
+  // worktree listed here, and a row with a folder's id that says it is a git worktree.
+  const gitQui = { ...qui, workspaceKind: 'git', worktreeId: 'demo-repo::/x', path: '/x' }
+  for (const [genitore, installazione, righe] of [[{ ...mio, installationId: 'demo-install-other' }, MIA, [qui]], [mio, undefined, [qui]], [mio, MIA, []], [{ ...mio, workspaceKey: 'demo-repo::/x' }, MIA, [qui, gitQui]], [mio, MIA, [{ ...qui, workspaceKind: 'git' }]]] as const) {
+    const no = await prova(genitore, installazione, [...righe])
+    assert.equal(no.r.aperto, false)
+    assert.match(no.r.motivo, /git worktree of the paired server “hub”/)
+    assert.deepEqual(no.aperti, ['demo-repo::' + wt])
+  }
+})
+
+test('this computer\'s folders read by a click are kept for the next one, when the round could not read them', async () => {
+  const f = dueComputer()
+  const wt = '/home/demo-server/orca/workspaces/nightly-sync', CASA_QUI = 'folder:demo-home-here'
+  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'nightly-sync', path: wt, bot: null, status: 'active', crossStoreParent: { parent: { installationId: 'demo-install-here', workspaceKey: CASA_QUI } }, agents: [] }])
+  const base = f.dip.lancia
+  let guasto = true, letture = 0
+  f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+    if (argomenti.includes('--environment') || !argomenti.includes('ps')) return base(eseguibile, argomenti, scadenzaMs)
+    letture++
+    if (guasto) return JSON.stringify({ ok: false, error: { code: 'runtime_unavailable', message: 'not now' } })
+    const d = JSON.parse(await base(eseguibile, argomenti, scadenzaMs))
+    d.result.installationId = 'demo-install-here'
+    d.result.worktrees.push({ workspaceKind: 'folder', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] })
+    return JSON.stringify(d)
+  }
+  const { worker, aperti } = await montaApri(nonLaTrova, f)
+  await worker.request('regia.aggiorna')
+  assert.ok(letture > 0)
+  guasto = false
+  const prima = letture
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' })).aperto, true)
+    assert.deepEqual(aperti.splice(0), ['demo-repo::' + wt, CASA_QUI])
+  }
+  // One read for the two clicks.
+  assert.equal(letture, prima + 1)
+})
+
+test('a click during a round never looks for a folder of this computer in the rows of the round before', async () => {
+  const f = dueComputer()
+  const wt = '/home/demo-server/orca/workspaces/nightly-sync', CASA_QUI = 'folder:demo-home-here'
+  conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'nightly-sync', path: wt, bot: null, status: 'active', crossStoreParent: { parent: { installationId: 'demo-install-here', workspaceKey: CASA_QUI } }, agents: [] }])
+  const base = f.dip.lancia
+  // The first round: another installation, with the folder. The second: this one, without it, held up at the server.
+  let secondo = false, libera = () => {}, arrivato = () => {}
+  const fermo = new Promise<void>((r) => (libera = r)), alServer = new Promise<void>((r) => (arrivato = r))
+  f.dip.lancia = async (eseguibile, argomenti, scadenzaMs) => {
+    if (!argomenti.includes('ps')) return base(eseguibile, argomenti, scadenzaMs)
+    if (argomenti.includes('--environment')) {
+      if (secondo) await (arrivato(), fermo)
+      return base(eseguibile, argomenti, scadenzaMs)
+    }
+    const d = JSON.parse(await base(eseguibile, argomenti, scadenzaMs))
+    d.result.installationId = secondo ? 'demo-install-here' : 'demo-install-old'
+    if (!secondo) d.result.worktrees.push({ workspaceKind: 'folder-workspace', worktreeId: CASA_QUI, repo: 'Bots', displayName: 'Night Owl', path: HOME + '/.orca/bots/night-owl', bot: 'Night Owl', status: 'idle', agents: [] })
+    return JSON.stringify(d)
+  }
+  const { worker, aperti } = await montaApri(nonLaTrova, f)
+  await worker.request('regia.aggiorna')
+  secondo = true
+  const giro = worker.request('regia.aggiorna')
+  try {
+    await alServer
+    assert.equal((await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' })).aperto, false)
+    assert.deepEqual(aperti, ['demo-repo::' + wt])
+  } finally {
+    libera()
+    await giro
+  }
+})
+
+test('a row of `worktree ps` whose kind contradicts its id is left out; one with no kind is what its id says', async () => {
+  const { schedeApribili } = await import('./norma')
+  const id = { cartella: 'folder:demo-notes', git: 'demo-repo::/x' }
+  const passa = (worktreeId: string, workspaceKind?: string) => schedeApribili([{ worktreeId, path: '/x', workspaceKind }]).map((r) => r.cartella)
+  assert.deepEqual([passa(id.cartella, 'folder-workspace'), passa(id.cartella), passa(id.git, 'git'), passa(id.git)], [[true], [true], [false], [false]])
+  assert.deepEqual([passa(id.cartella, 'git'), passa(id.git, 'folder-workspace')], [[], []])
+})
+
+test('only an id that Orca does not find gets the paired-server explanation: any other error of Orca is said as it is', async () => {
   const f = dueComputer()
   const wt = '/home/demo-server/orca/workspaces/retry-budget'
   conRighe(f, (casa) => [{ ...casa, worktreeId: CASA_QUILL }, { workspaceKind: 'git', worktreeId: 'demo-repo::' + wt, repo: 'orbit-api', displayName: 'retry-budget', path: wt, bot: 'Quill', status: 'working', agents: [] }])
@@ -1917,6 +2030,9 @@ test('only `selector_not_found` gets the paired-server explanation: any other er
   await worker.request('regia.aggiorna')
   assert.deepEqual(await worker.request('regia.apri', { percorso: wt, terminale: null, server: 'hub' }), { aperto: false, motivo: 'Orca has no window open' })
   assert.deepEqual(aperti, ['demo-repo::' + wt])
+  const { idIgnoto } = await import('./norma')
+  // The same code with another message is another failure.
+  assert.deepEqual([{ code: 'action_failed', message: 'no workspace has this id' }, { code: 'selector_not_found', message: 'x' }, { code: 'action_failed', message: 'Orca could not complete this action' }, null].map(idIgnoto), [true, true, false, false])
 })
 
 test('a path of a server that is gone never opens a folder of the server at this computer\'s home', async () => {

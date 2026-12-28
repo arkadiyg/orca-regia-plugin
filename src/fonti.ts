@@ -619,6 +619,12 @@ export type MemoriaCli = {
   lenti: Record<string, number>
   /** Per posto (questo computer e ogni server abbinato letto), l'ultima risposta buona: un server che tace resta a schermo com'era. */
   posti: Record<string, DiPosto>
+  /**
+   * L'ultimo `worktree ps` buono di questo computer, di un giro o di un clic: come si chiama la sua Orca (`installationId`;
+   * vuoto: non lo dice) e le righe della stessa risposta, sempre insieme. Serve a riconoscere le sue cartelle tra quelle che
+   * nomina un server. Null: non ha ancora risposto.
+   */
+  mie: { installazione: string; schede: any[] } | null
   /** I server abbinati che non hanno risposto, e quando: per un minuto non gli si chiede niente. «refresh» li richiede comunque. */
   muti: Record<string, number>
   /**
@@ -646,7 +652,10 @@ export type MemoriaCli = {
   /** Le consegne la cui `worker-show` non ha risposto (scadenza, CLI che non c'è, risposta guasta), e quando: si riprovano dopo `RIPROVA_SFORZO_MS`. */
   sforziFalliti: Map<string, number>
 }
-export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, muti: {}, zitti: {}, sentiti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map() })
+export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, mie: null, muti: {}, zitti: {}, sentiti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map() })
+
+/** Il nome dell'Orca di questo computer e le sue righe, da una risposta sola di `worktree ps`. */
+const mieDa = (r: any): NonNullable<MemoriaCli['mie']> => ({ installazione: typeof r?.installationId === 'string' ? r.installationId : '', schede: Array.isArray(r?.[CAMPO.schede]) ? r[CAMPO.schede] : [] })
 
 /** Quante `worker-show` insieme, al massimo: ognuna costa più di mezzo secondo, e non deve pesare sui giri. */
 export const SFORZI_INSIEME = 2
@@ -904,6 +913,7 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   const diPosto = async (posto: string, cosa: keyof DiPosto): Promise<any> => {
     const r = await prova(cosa, undefined, false, posto)
     const p = tieni(posto)
+    if (r && posto === QUI && cosa === 'schede') mem.mie = mieDa(r)
     if (r) posti[posto] = { ...p, [cosa]: (r[CAMPO[cosa]] ?? []).map((x: any) => (cosa === 'schede' && x && typeof x === 'object' ? { ...x, _server: posto || undefined } : x)) }
     return r
   }
@@ -1029,6 +1039,7 @@ export async function leggiSchedeDi(dip: Dipendenze, percorsoOrca: string, mem: 
   for (const e of mem.buono && tutti.includes(mem.buono) ? [mem.buono] : tutti) {
     try {
       const r = await comando(dip, [e], 'schede', undefined, undefined, server)
+      if (!server) mem.mie = mieDa(r)
       return Array.isArray(r?.[CAMPO.schede]) ? r[CAMPO.schede] : []
     } catch (x) {
       errore = x
@@ -1036,7 +1047,8 @@ export async function leggiSchedeDi(dip: Dipendenze, percorsoOrca: string, mem: 
       if ((x as { rifiutato?: boolean })?.rifiutato !== undefined || fermatoDallaScadenza(x)) break
     }
   }
-  if (!(errore as { rifiutato?: boolean })?.rifiutato) {
+  // Di questo computer, chiesto da un clic, non si segna niente: `muti` è dei server abbinati.
+  if (server && !(errore as { rifiutato?: boolean })?.rifiutato) {
     mem.muti[server] = dip.adesso()
     if (mem.sentiti[server]) mem.zitti[server] ??= dip.adesso()
   }
