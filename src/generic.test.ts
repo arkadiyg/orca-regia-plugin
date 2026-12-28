@@ -127,8 +127,10 @@ test('the status bar and the notifications carry the plugin\'s name and no one e
   assert.ok(tutti.text.startsWith(NOME + ' · '))
   assert.ok(tutti.tooltip.startsWith('Decide now\n'), tutti.tooltip)
   assert.ok(tutti.tooltip.length <= 256)
-  assert.ok(voceBarra(quadro({ codaBot: 'Atlas' })).tooltip.startsWith('Decide now · Atlas\n'))
-  const vuoto = voceBarra(componi({ adesso: NOW, cli: { parte: { ...parte(), bot: [] }, quando: NOW, errore: null }, motore: { parte: null, errore: null }, motoreSpento: true, api: { workspaces: null }, botInArrivo: [], opzioni: NEUTRE }))
+  // The one queue is everybody's, also when one bot holds the lanes: only the lanes are named after that bot.
+  assert.ok(voceBarra(quadro({ codaBot: 'Atlas' })).tooltip.startsWith('Decide now\n'))
+  assert.ok(voceBarra(quadro({ codaBot: 'Atlas' }), NOME, 'corsie').tooltip.startsWith('Decide now · Atlas\n'))
+  const vuoto = voceBarra(componi({ adesso: NOW, cli: { parte: { ...parte(), bot: [], schede: [] }, quando: NOW, errore: null }, motore: { parte: null, errore: null }, motoreSpento: true, api: { workspaces: null }, botInArrivo: [], opzioni: NEUTRE }))
   assert.deepEqual([vuoto.text, vuoto.tone], [NOME, 'neutral'])
   assert.ok(vuoto.tooltip.startsWith('Nothing to decide in the queue.'))
   assert.equal(testoAvviso(quadro().attese.slice(0, 1)).title, `${NOME}: something new is waiting on you`)
@@ -1789,7 +1791,9 @@ test('every tile of a bot on a paired server has the server\'s name in writing, 
     for (const p of q.progetti) for (const a of p.agenti) if (a.bot && a.nome === 'Atlas') Object.assign(a, { server: 'env-7', stato: 'al lavoro' })
     // The agent stopped in a terminal is a worker of its, and one of its questions has a choice already sent: two more kinds of row.
     q.coda.fila.find((f: any) => f.tipo === 'agente').botId = q.bot.find((b: any) => b.nome === 'Atlas').id
-    q.coda.voci.find((v: any) => v.bot === 'Atlas' && v.stato === 'needs_you').inviata = { quando: NOW }
+    const mandata = q.coda.voci.find((v: any) => v.bot === 'Atlas' && v.stato === 'needs_you')
+    mandata.inviata = { quando: NOW }
+    delete q.coda.fila.find((f: any) => f.uid === mandata.uid || f.uid.endsWith(':' + mandata.uid)).aspetta
     return q
   }
   const avatar = (q: any) => q.progetti.flatMap((p: any) => p.agenti.map((a: any) => V.chiaveAgente(a, p.nome))).find((k: string) => k.startsWith('bot:') && k.endsWith('/Atlas'))
@@ -3571,4 +3575,163 @@ test('the card lists the sub-agents under their count, a few at most, in English
   assert.equal(typeof (ZH as any).stat.subMore, 'function')
   assert.match((ZH as any).stat.subMore(3), /3/)
   assert.notEqual((ZH as any).stat.subMore(3), T.stat.subMore(3))
+})
+
+// ---------- the number of the status bar is the number of the Queue ----------
+
+/** Adds open items to a bot of the demo, waiting on the person unless `altro` says otherwise. */
+function aggiungi(f: Finte, bot: { id: string }, n: number, altro: (i: number) => Record<string, unknown> = () => ({})): void {
+  const elenco = f.cli[`bot item list --bot ${bot.id}`] as { items: any[] }
+  const modello = (f.cli[`bot item list --bot ${BOTS.atlas.id}`] as any).items[0]
+  for (let i = 0; i < n; i++) {
+    const numero = 100 + elenco.items.length
+    const domanda = structuredClone(modello.question)
+    elenco.items.push({ ...modello, number: numero, uid: `more-${bot.id.slice(0, 4)}-${numero}`, title: `🟡 Lumen Web · Extra decision number ${numero}`, links: [], question: { ...JSON.parse(JSON.stringify(domanda).replaceAll('Ship the pricing page with the new copy?', `Extra question number ${numero}?`)), eventId: `ev-${numero}` }, ...altro(i) })
+  }
+}
+/** What the panel shows in a mode: the tab, the line at the bottom, and the rows (or lane items) one by one. */
+async function nelPannello(q: any, modo: 'fila' | 'corsie'): Promise<number> {
+  const V = await import('../panel/viste.js')
+  const scheda = V.schede(q, modo).find(([id]: any) => id === 'coda')[2] as number
+  const righe = modo === 'fila' ? V.righeFila(q).filter((r: any) => r.scheda === 'tu' && !r.mandata).length : q.coda.voci.filter((v: any) => v.stato === 'needs_you' && !(v.inviata && !v.inviata.fermo)).length
+  assert.equal(scheda, righe, `${modo}: the tab and the rows`)
+  assert.ok(scheda ? V.piede(q, modo).includes(`>${scheda} to decide`) : !/\d+ to decide/.test(V.piede(q, modo)), `${modo}: the line at the bottom`)
+  if (modo === 'fila') assert.ok(V.fila(q, NOW, {}).includes(`Waiting on you<b class="num">${scheda}</b>`))
+  return scheda
+}
+const numeroIn = (testo: string, dopo: string): number => Number(new RegExp(`(\\d+) ${dopo}`).exec(testo)?.[1] ?? 0)
+/** The bar says that number, and its tooltip adds up to it, within what Orca accepts. */
+function tornaIlConto(v: { text: string; tooltip: string }, n: number): void {
+  assert.equal(numeroIn(v.text, 'to decide'), n, v.text)
+  assert.ok(v.text.length <= 64 && v.tooltip.length <= 256, `${v.text.length}, ${v.tooltip.length}`)
+  if (!n) return
+  const righe = v.tooltip.split('\n').filter((r) => /^(🔴|🟠|🟡|⚪) /u.test(r)).length
+  assert.ok(righe <= 5)
+  assert.equal(righe + numeroIn(v.tooltip, righe ? 'more in' : 'in (?:the queue|lanes)'), n, v.tooltip)
+}
+const barraDi = (host: any) => host.callsOf('statusBar.update').at(-1) as { text: string; tooltip: string; tone: string }
+
+test('the status bar counts everything that waits, not the five of the shortlist, in both modes and with one bot holding the queue', async () => {
+  for (const [settings, corsie] of [[{}, 'every bot'], [{ queueBot: 'Atlas' }, 'one bot']] as const) {
+    const f = finte()
+    aggiungi(f, BOTS.atlas, 9)
+    aggiungi(f, BOTS.pixel, 4)
+    const { host, worker } = await monta(f, settings)
+    const q = await worker.request('regia.aggiorna')
+    const fila = await nelPannello(q, 'fila'), lane = await nelPannello(q, 'corsie')
+    // Atlas 3 + 9, Pixel 4, Sage 1, and the agent stopped in a terminal: that one has no lane.
+    assert.equal(fila, 18, corsie)
+    assert.equal(lane, settings.queueBot ? 12 : 17, corsie)
+    // Never saved: the single queue, as in the panel. The shortlist itself stays at five.
+    tornaIlConto(barraDi(host), fila)
+    assert.equal(q.coda.decidi.length, 5)
+    // The panel saves the lanes: the bar follows at once, with no round and no command of the CLI.
+    const lanci = f.lanci.length
+    await host.bridge.call('storage.set', { key: 'coda.modo', value: 'corsie' })
+    await new Promise((r) => setTimeout(r, 10))
+    tornaIlConto(barraDi(host), lane)
+    assert.equal(barraDi(host).tooltip.startsWith(settings.queueBot ? 'Decide now · Atlas\n' : 'Decide now\n'), true)
+    await host.bridge.call('storage.set', { key: 'coda.modo', value: 'fila' })
+    await new Promise((r) => setTimeout(r, 10))
+    tornaIlConto(barraDi(host), fila)
+    assert.equal(f.lanci.length, lanci)
+    await worker.deactivate()
+    // Saved before the worker started.
+    const dopo = await monta(f, settings, { 'coda.modo': 'corsie' })
+    await dopo.worker.request('regia.aggiorna')
+    tornaIlConto(barraDi(dopo.host), lane)
+    await dopo.worker.deactivate()
+  }
+})
+
+test('a storage that does not answer leaves the single queue, and the mode is read again at the next round', async () => {
+  const f = finte()
+  aggiungi(f, BOTS.atlas, 6)
+  const { host, worker } = await monta(f, { queueBot: 'Atlas' }, { 'coda.modo': 'corsie' })
+  const vera = host.worker.call
+  let rotto = true
+  host.worker.call = ((m: string, p: any) => (rotto && m === 'storage.get' && p?.key === 'coda.modo' ? Promise.reject(new Error('busy')) : vera.call(host.worker, m as any, p))) as any
+  const q = await worker.request('regia.aggiorna')
+  tornaIlConto(barraDi(host), q.coda.conti.fila.aspettano)
+  rotto = false
+  await giroATempo(f, worker)
+  tornaIlConto(barraDi(host), q.coda.conti.corsie.aspettano)
+  assert.notEqual(q.coda.conti.fila.aspettano, q.coda.conti.corsie.aspettano)
+})
+
+test('a sent choice, a snoozed item, a question asked twice and a priority picked by hand: panel and status bar count the same', async () => {
+  const f = finte(), futuro = new Date(NOW + 60 * MIN).toISOString()
+  aggiungi(f, BOTS.atlas, 7)
+  // Two snoozed ones do not wait; one whose snooze is over does.
+  aggiungi(f, BOTS.pixel, 3, (i) => ({ snoozedUntil: i < 2 ? futuro : new Date(NOW - MIN).toISOString() }))
+  // The same question on two items of one bot is one row of the single queue, and two items in the lanes.
+  const stessa = (i: number) => ({ title: `🟡 Lumen Web · Twin ${i}`, question: { ...structuredClone((f.cli[`bot item list --bot ${BOTS.sage.id}`] as any).items[0].question), eventId: `ev-twin-${i}` } })
+  aggiungi(f, BOTS.nova, 2, stessa)
+  const { host, worker } = await monta(f, {}, scelto(BOTS.atlas))
+  const conta = async (q: any, fila: number, corsie: number, dove: string) => {
+    assert.deepEqual([await nelPannello(q, 'fila'), await nelPannello(q, 'corsie')], [fila, corsie], dove)
+    tornaIlConto(barraDi(host), fila)
+    tornaIlConto(voceBarra(q, NOME, 'corsie'), corsie)
+  }
+  const q = await worker.request('regia.aggiorna')
+  // Atlas 3 + 7, Pixel 1, Sage 1, Nova 2 in one row, the stopped agent.
+  await conta(q, 14, 14, 'start')
+  assert.equal(q.coda.fila.filter((r: any) => r.gemelle?.length === 1).length, 1)
+  // A choice is sent: that row leaves the count at once, in the bar too.
+  const uid = q.coda.voci.find((v: any) => v.bot === 'Atlas' && v.numero === 12).uid
+  assert.equal((await worker.request('regia.scelta', { item: uid, evento: 'ev-12', q: 0, o: 0 })).stato, 'inviata')
+  await conta(await worker.request('regia.quadro'), 13, 13, 'sent')
+  // “Today” is a part of what waits: the item due in six hours. A priority picked in the panel wins, and the bar follows at once.
+  assert.equal(numeroIn(barraDi(host).text, 'today'), 1)
+  const altra = q.coda.voci.find((v: any) => v.numero === 14).uid
+  await worker.request('regia.priorita', { uid: altra, p: 3 })
+  assert.equal(barraDi(host).text, `${NOME} · 13 to decide`)
+  assert.ok(!barraDi(host).tooltip.includes('due today'))
+  await worker.request('regia.priorita', { uid: altra, p: null })
+  assert.equal(barraDi(host).text, `${NOME} · 13 to decide · 1 today`)
+})
+
+test('half of two twin items sent still waits; both sent does not, and after ten minutes untouched the row counts again', () => {
+  const uno = (n: number) => ({ uid: `u${n}`, numero: n, titolo: `Twin ${n}`, stato: 'needs_you', domanda: { evento: `e${n}`, chiede: 'Same question here?', domande: [{ chiede: 'Same question here?', dettaglio: '', multi: false, consigliata: null, opzioni: [{ etichetta: 'Yes' }, { etichetta: 'No' }] }] }, consegne: [], ultimaAttivita: NOW - MIN })
+  const base = parte().bot.find((b) => b.nome === 'Sage')!
+  const bot = [{ ...base, item: [uno(1), uno(2)] }] as any
+  const conta = (inviate: Record<string, { o: number; quando: number }>, adesso = NOW) => componiCoda(bot, [], con({}), adesso, { inviate }).conti.fila.aspettano
+  const [a, b] = [1, 2].map((n) => `${base.id}:u${n}:e${n}:0`), scelta = { o: 0, quando: NOW }
+  assert.equal(conta({}), 1)
+  assert.equal(conta({ [a]: scelta }), 1)
+  assert.equal(conta({ [a]: scelta, [b]: scelta }), 0)
+  assert.equal(conta({ [a]: scelta, [b]: scelta }, NOW + 11 * MIN), 1)
+})
+
+test('nothing waits: no number, no “+N more”, in both modes', async () => {
+  const f = finte()
+  for (const b of Object.values(BOTS)) {
+    const elenco = f.cli[`bot item list --bot ${b.id}`] as { items: any[] }
+    elenco.items = elenco.items.filter((i) => i.status !== 'needs_you')
+  }
+  for (const w of (f.cli['worktree ps --limit 300'] as any).worktrees) for (const a of w.agents ?? []) if (a.state !== 'working') a.state = 'done'
+  const { host, worker } = await monta(f)
+  const q = await worker.request('regia.aggiorna')
+  for (const modo of ['fila', 'corsie'] as const) {
+    assert.equal(await nelPannello(q, modo), 0)
+    const v = voceBarra(q, NOME, modo)
+    assert.deepEqual([v.text, v.tone, v.tooltip.startsWith('Nothing to decide in the queue.')], [NOME, 'neutral', true])
+  }
+  assert.equal(barraDi(host)?.text ?? NOME, NOME)
+})
+
+test('the tooltip adds up also where there is little room: long names, a stopped state file, hundreds of rows', () => {
+  const p = parte()
+  const modello = p.bot.find((b) => b.nome === 'Atlas')!.item[0]
+  for (const b of p.bot) if (b.nome === 'Atlas') b.item = Array.from({ length: 1234 }, (_, i) => ({ ...modello, uid: `l${i}`, numero: 1000 + i, titolo: `🔴 A project with a long name · ${'something to decide '.repeat(6)}${i}`, domanda: null }))
+  const cli = { parte: p, quando: NOW, errore: null }
+  const fermo = { motore: { parte: normaMotore(demoState(NOW, 12 * MIN) as any, [], HOME), errore: null }, motoreSpento: false }
+  for (const altro of [{ cli }, { cli, ...fermo }]) {
+    for (const modo of ['fila', 'corsie'] as const) {
+      const q = quadro({}, altro), v = voceBarra(q, NOME, modo)
+      assert.ok(q.coda.conti[modo].aspettano > 1200)
+      tornaIlConto(v, q.coda.conti[modo].aspettano)
+      assert.ok(v.tooltip.includes(`${q.coda.conti[modo].oggi} due today or overdue`), v.tooltip)
+    }
+  }
 })
