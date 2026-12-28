@@ -16,7 +16,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { barraSalvata, leggiBarraOrca, memoriaBarra, type BarraOrca } from './gruppi-orca'
 import { apriChat, CASE_BOT, comandiARotazione, dipendenzeVere, dividiPercorso, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, depositoOrca, mandaRegola, mandaRichiestaPriorita, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
-import { attesaNuove, idIgnoto, botScelteDa, chatDiGruppo, chiaveDellaVoce, chiaveScelta, prioritaDa, prioritaVive, visteDa, visteNuove, type Ingressi, type PrioritaScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, richiestePriorita, squadreCon, leadDa, leadDaGerarchia, leadVivi, tenendoGliAssenti, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, vociDellaFila, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
+import { attesaNuove, avatarDi, livelliSceltiDa, type LivelliScelti, idIgnoto, botScelteDa, chatDiGruppo, chiaveDellaVoce, chiaveScelta, botDellaChiaveScelta, improntaQuesiti, RICARICA_PANNELLO, senzaImpronta, stessiQuesiti, prioritaDa, prioritaVive, visteDa, visteNuove, type Ingressi, type PrioritaScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, richiestePriorita, squadreCon, leadDa, leadDaGerarchia, leadVivi, tenendoGliAssenti, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, vociDellaFila, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
 import type { AnteprimaRegole, Bersaglio, BotScelte, PercheSaltato, EsitoRegola, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
@@ -94,6 +94,13 @@ const CHIAVE_MODELLI = 'modelli.preferenze'
 const CHIAVE_TEAM = 'team.manuali'
 const CHIAVE_LEGAMI = 'team.legami'
 const CHIAVE_GERARCHIA = 'gerarchia'
+/** Quando la gerarchia o un lead sono stati cambiati l'ultima volta da qualcuno (ms): serve dove i livelli sono condivisi. */
+const CHIAVE_LIVELLI = 'gerarchia.cambiata'
+/** I livelli che c'erano prima di essere sostituiti da quelli del file condiviso: gli ultimi `MASSIMO_COPIE`, dal più vecchio. */
+const CHIAVE_COPIE = 'gerarchia.copie'
+const MASSIMO_COPIE = 5
+/** Di quanto la data di un file condiviso può stare avanti all'orologio di qui: oltre, il file non vale. */
+export const LIVELLI_AVANTI_MS = 5 * 60_000
 const CHIAVE_REGOLE = 'gerarchia.inviate'
 const CHIAVE_VIOLAZIONI = 'gerarchia.avvisate'
 /**
@@ -157,6 +164,11 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // Quelle dei bot che vivono su un server abbinato, da quello che l'Orca di qui si tiene da parte.
   let fotoServer: FotoBot[] = []
   const deposito = memoriaDeposito()
+  // Lo scaffale delle foto dei bot dei server, se c'è; i caricamenti di qui già messi da parte; e l'ultimo elenco
+  // detto dei caricamenti di cui manca il file (null: ancora nessuno).
+  const scaffale = dip.scaffale?.(dip.casa)
+  const ricordate = new Set<string>()
+  let mancantiDette: string | null = null
   // La sandbox degli audit: le prove vive e quelle appena finite. Null: su questa macchina non c'è.
   let sandbox: { prove: Prova[] } | null = null
   let barra = ''
@@ -171,8 +183,15 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // La scelta del menu «Paired servers»: undefined finché non si è letto lo storage, null se è spento.
   let serverScelto: ServerScelto | null | undefined
   const inVolo = new Map<string, Promise<EsitoScelta>>()
-  /** L'id del bot davanti alla chiave di una scelta su un item di `altre`, o di una coda di tutti i bot. */
-  const ID_BOT_DAVANTI = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):/i
+  // I bot.json scartati (troppo grandi, o non file normali): ognuno si scrive nel registro una volta sola, non a ogni
+  // giro. Se il file torna leggibile e poi si guasta di nuovo, lo si ridice.
+  let scartatiDetti = new Set<string>(), scartatiDelGiro = new Set<string>()
+  const botJsonScartato = (casa: string, perche: string, motivo: string): void => {
+    // Per casa e per motivo (troppo grande, non un file), senza la misura: un file che cresce non lo ridice a ogni giro.
+    const chiave = `${casa}\n${motivo}`
+    scartatiDelGiro.add(chiave)
+    if (!scartatiDetti.has(chiave)) orca.log(`bots: the bot.json of “${casa}” is ${perche}. That bot keeps working; here it has no picture of its own.`)
+  }
   // I team e la gerarchia: null finché lo storage non si è letto. Le regole mandate: per id del bot, l'impronta
   // della regola e quando; null finché non si sono lette, e allora «Apply to bots» non manda niente.
   let squadre: Required<Squadre> | null = null
@@ -203,6 +222,14 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   let linguaScelta: LinguaScelta | null | undefined
   // La stessa, nel file condiviso con chi mostra il pannello fuori da Orca, se c'è.
   const linguaCondivisa = dip.lingua?.(dip.casa)
+  // I livelli nel file condiviso con chi mostra il pannello fuori da Orca, se c'è; e quando i miei sono cambiati
+  // l'ultima volta (undefined: lo storage non si è ancora letto).
+  const livelliCondivisi = dip.livelli?.(dip.casa)
+  let livelliQuando: number | undefined
+  // Com'erano fatti i miei livelli l'ultima volta che erano in pari con quella data (null: non si sa), e se la data
+  // è già nello storage.
+  let livelliImpronta: string | null = null
+  let livelliSegnati = false
   // Il registro delle scelte condiviso con altri processi che le mandano, se c'è.
   const registro = dip.registro?.(dip.casa)
   // Se le scelte dello storage ci sono già entrate, e le domande (o le scelte) che erano aperte all'ultimo giro
@@ -258,7 +285,13 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     // I file di stato della sandbox cambiano ogni secondo mentre una prova gira: si rileggono solo i file,
     // senza la CLI. La cartella si guarda solo dove la sandbox c'è.
     // La lingua scelta da un pannello fuori da Orca arriva dal file condiviso: basta rileggere i file.
-    if (linguaCondivisa) voluti.set(linguaCondivisa.cartella, (nome) => (nome === null || nome === linguaCondivisa.nome) && chiedi(false))
+    // Lo stesso per i livelli; se stanno nella stessa cartella della lingua basta uno sguardo per tutti e due.
+    const condivisi = new Map<string, string[]>()
+    for (const f of [linguaCondivisa, livelliCondivisi]) if (f) condivisi.set(f.cartella, [...(condivisi.get(f.cartella) ?? []), f.nome])
+    for (const [cartella, nomi] of condivisi) voluti.set(cartella, (nome) => (nome === null || nomi.includes(nome)) && chiedi(false))
+    // Una foto messa nello scaffale mentre un bot di un server la aspetta (o tolta mentre la mostra): si rileggono i
+    // file, senza la CLI. Se nessun bot di un server ha bisogno dello scaffale, la cartella non si guarda.
+    if (scaffale && fotoServer.some((f) => avatarDi(f.avatar)?.tipo === 'caricata' && (!f.sua || f.sua.impronta.includes(':scaffale:')))) voluti.set(scaffale.cartella, (nome) => (nome === null || nome.endsWith('.png')) && chiedi(false))
     if (sandbox) voluti.set(`${espandi(SANDBOX, dip.casa)}/attive`, (nome) => (nome === null || nome.endsWith('.json')) && chiedi(false))
     for (const [percorso, occhio] of occhi) {
       if (voluti.has(percorso)) continue
@@ -320,15 +353,19 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     // La rete di sicurezza delle foto: a ogni giro, quindi anche in quelli a tempo (4 secondi dopo il precedente, un minuto a riposo), si rilegge il bot.json
     // di ogni bot (è lui che comanda) e si riguardano misura e data della sua immagine.
     try {
-      foto = await leggiFoto(dip, undefined, foto)
+      scartatiDelGiro = new Set()
+      foto = await leggiFoto(dip, undefined, foto, undefined, botJsonScartato)
+      scartatiDetti = scartatiDelGiro
     } catch {
       // Le case dei bot non si leggono: restano le foto di prima, o le icone disegnate.
     }
     // Un bot di un server abbinato qui non ha una casa: la sua foto è nell'elenco che l'Orca di questo computer si tiene
     // per la barra laterale. Si legge solo se `bot list` ne dà almeno uno; senza, fuori dalle case dei bot non si apre niente.
+    await ricordaFoto()
     try {
       const remoti = (cli.parte?.bot ?? []).filter((b) => b.server).map((b) => b.id)
-      fotoServer = remoti.length ? await leggiFotoDeiServer(dip, remoti, fotoServer, deposito, undefined, undefined, foto) : []
+      const scaffali = scaffale ? [scaffale.cartella, ...(scaffale.memoria ? [scaffale.memoria.cartella] : [])] : []
+      fotoServer = remoti.length ? await leggiFotoDeiServer(dip, remoti, fotoServer, deposito, undefined, undefined, foto, scaffali) : []
     } catch {
       // Il deposito di Orca non c'è o non si legge: restano le foto di prima, o le icone disegnate.
     }
@@ -401,6 +438,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       nuovo.coda = componi(ultimiIngressi).coda
     }
     quadro = nuovo
+    await diciMancanti(nuovo)
     if (!viva) return nuovo
 
     // La barra di stato si tocca solo quando cambia; il pannello viene avvisato a ogni giro, così sa
@@ -411,6 +449,45 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     await avvisaViolazioni(nuovo, imp.avvisi)
     orca.panels.post('regia.cambiato', { quando: nuovo.quando })
     return nuovo
+  }
+
+  /**
+   * Le immagini caricate dei bot di questo computer si mettono da parte nello scaffale, dove ha una memoria: un bot
+   * che poi va a vivere su un server tiene lo stesso caricamento, e qui la sua casa non c'è più. Una volta per
+   * caricamento; solo PNG, com'è l'`avatar.png` di Orca. Se non si riesce a scrivere si riprova al giro dopo.
+   */
+  async function ricordaFoto(): Promise<void> {
+    const memoria = scaffale?.memoria
+    if (!memoria) return
+    for (const f of foto) {
+      const a = avatarDi(f.avatar)
+      const png = a?.tipo === 'caricata' && f.sua ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(f.sua.url)?.[1] : null
+      if (!a || a.tipo !== 'caricata' || !png || ricordate.has(a.chiave)) continue
+      try {
+        await memoria.ricorda(a.chiave, Buffer.from(png, 'base64'))
+        ricordate.add(a.chiave)
+      } catch (e) {
+        orca.log('photos: ' + messaggio(e))
+      }
+    }
+  }
+
+  /**
+   * Un'immagine caricata in Orca che qui non si trova non resta indietro in silenzio: quando l'elenco cambia va nel
+   * registro del plugin (`orca plugin logs`), una riga per bot con l'id del caricamento, e dove lo scaffale lo prevede
+   * anche in un file. Nel quadro c'è sempre (`fotoMancanti`). Si dice dopo un giro che ha letto la CLI: prima i bot dei
+   * server non si conoscono ancora.
+   */
+  async function diciMancanti(q: Quadro): Promise<void> {
+    if (!q.fonti.cli.ok) return
+    const elenco = q.fotoMancanti ?? []
+    const adesso = JSON.stringify(elenco)
+    if (adesso === mancantiDette) return
+    const prima = mancantiDette
+    mancantiDette = adesso
+    if (elenco.length) for (const m of elenco) orca.log(`photos: no picture here for ${m.bot}${m.server ? ` (on ${m.server})` : ''}: upload ${m.caricamento}, bot ${m.id}${m.server ? (scaffale ? `. Put ${m.caricamento}.png in ${scaffale.cartella}` : '') : '. Its avatar.png in its folder under ~/.orca/bots cannot be read: upload the picture again in Orca'}`)
+    else if (prima !== null) orca.log('photos: every uploaded picture is here')
+    await scaffale?.mancanti?.(elenco).catch((e) => orca.log('photos: ' + messaggio(e)))
   }
 
   /** La voce nella barra di stato: si tocca solo quando cambia. */
@@ -807,7 +884,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     // dimentica solo quando gli item di quel bot si sono letti adesso e la domanda non c'è più, o è cambiata. Un bot che
     // per un giro manca da `bot list`, o i cui item non si leggono, non la fa dimenticare: tornerebbe da mandare.
     for (const [chiave, s] of Object.entries(tutte)) {
-      const id = ID_BOT_DAVANTI.exec(chiave)?.[1]
+      // (L'uid di un item è un UUID come l'id di un bot: in testa alla chiave non va scambiato per quello, o la scelta
+      // di un item di chi tiene la coda non si dimenticherebbe mai.)
+      const id = botDellaChiaveScelta(chiave)
       if (!vive[chiave] && id && !itemLetti.has(id)) vive[chiave] = s
     }
     if (letta && inviate && Object.keys(vive).length !== Object.keys(tutte).length) {
@@ -845,6 +924,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
    * prima di mandare, e se non sono più quelle non parte niente.
    */
   async function scegli(chiesta: unknown): Promise<EsitoScelta> {
+    // Senza l'impronta della domanda disegnata non si sa cosa c'era sul tasto: non parte niente.
+    if (senzaImpronta(chiesta)) return { stato: 'errore', motivo: RICARICA_PANNELLO }
     const r = richiestaScelta(chiesta)
     if (!r) return { stato: 'errore', motivo: 'The panel sent an invalid choice: nothing was sent.' }
     if (!EDIZIONE.scelteAllaCoda && !(await caricaBotScelte())) return { stato: 'spento' }
@@ -855,12 +936,16 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     if (!scelto) return { stato: 'spento' }
     const quesito = voce?.domanda?.evento === r.evento ? voce.domanda.domande[r.q] : undefined
     if (!voce || voce.stato !== 'needs_you' || !quesito?.opzioni[r.o]) return { stato: 'cambiata', motivo: 'This question is no longer open here: nothing was sent.' }
+    // Il tasto premuto porta l'impronta della domanda com'era disegnata: se qui la domanda è già un'altra, non parte.
+    if (r.impronta !== voce.domanda?.impronta) return { stato: 'cambiata', motivo: 'This question has changed since it was shown: nothing was sent.' }
+    // Orca dà più domande o opzioni di quelle che il pannello mostra: da qui non si risponde.
+    if (voce.domanda?.mancano) return { stato: 'errore', motivo: 'This question has more in Orca than the panel shows: answer it in the chat. Nothing was sent.' }
     const chiave = chiaveScelta(voce.uid, r.evento, r.q, quesito.multi ? r.o : undefined)
     const gia = (await caricaInviate())[chiave] ?? (await condivise())[chiave]
     if (gia) return { stato: 'inviata', o: gia.o, quando: gia.quando, gia: true }
     const volo = inVolo.get(chiave)
     if (volo) return volo
-    const invio = invia(q, imp, scelto, voce, r.q, r.o, chiave).finally(() => inVolo.delete(chiave))
+    const invio = invia(q, imp, scelto, voce, r.q, r.o, chiave, r.impronta).finally(() => inVolo.delete(chiave))
     inVolo.set(chiave, invio)
     return invio
   }
@@ -870,7 +955,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     !server ? '' : server.via && serverLetto(letti?.via, server.via) ? server.via : null
   const dettoComputer = (server: ServerDiBot | undefined): string => (server ? `the paired server “${server.nome}”` : 'this computer')
 
-  async function invia(q: Quadro, imp: Impostazioni, scelto: BotScelte, voce: Quadro['coda']['voci'][number], qi: number, oi: number, chiave: string): Promise<EsitoScelta> {
+  async function invia(q: Quadro, imp: Impostazioni, scelto: BotScelte, voce: Quadro['coda']['voci'][number], qi: number, oi: number, chiave: string, impronta: string): Promise<EsitoScelta> {
     // Chi riceve: il bot del menu, per id, o con «the bot that asked» quello della voce. Chi ha l'item: il bot della voce.
     // Il bot dell'item: dall'id che la fila porta per quella voce (due bot possono avere lo stesso nome sullo stesso
     // computer); per nome e computer solo se la fila non lo dice.
@@ -897,7 +982,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       return { stato: 'errore', motivo: 'Cannot read the item from Orca: ' + messaggio(e) + '. Nothing was sent.' }
     }
     // La domanda dev'essere ancora quella che si è vista: stesso item dello stesso bot, che aspetta ancora
-    // una risposta, stesso evento, e la stessa opzione allo stesso posto.
+    // una risposta, stesso evento, e le stesse domande con le stesse opzioni (etichette, dettagli, consigliata),
+    // tutte. Il confronto è sull'impronta dei testi interi com'erano quando il tasto è stato disegnato.
     const proprietario = String(item?.owner?.botId ?? suo?.id ?? '')
     const stessa =
       item &&
@@ -905,7 +991,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       (item.uid === undefined || String(item.uid) === voce.uid || `${proprietario}:${item.uid}` === voce.uid) &&
       item.status === 'needs_you' &&
       String(item.question?.eventId ?? '') === voce.domanda?.evento &&
-      normaDomanda(item.question, dip.casa)?.domande[qi]?.opzioni[oi]?.etichetta === voce.domanda?.domande[qi]?.opzioni[oi]?.etichetta
+      impronta !== '' &&
+      improntaQuesiti(item.question) === impronta &&
+      stessiQuesiti(normaDomanda(item.question, dip.casa), voce.domanda)
     const quando = dip.adesso()
     // L'item è del bot che riceve: il messaggio va nella chat dell'item, tranne quando quella chat è di un gruppo
     // di bot, che accetta posta solo dai suoi membri: allora nella chat Home del bot. Di un altro bot: nella sua
@@ -968,11 +1056,30 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
         const [t, l, g] = await Promise.all([orca.storage.get(CHIAVE_TEAM), orca.storage.get(CHIAVE_LEGAMI), orca.storage.get(CHIAVE_GERARCHIA)])
         const lead = leadDa(await orca.storage.get(CHIAVE_LEAD))
         leadSalvati = lead !== null
+        // Solo dove i livelli sono condivisi: altrove questa data non serve, e non si legge.
+        const quando = livelliCondivisi ? await orca.storage.get(CHIAVE_LIVELLI) : null
         squadre = { manuali: teamDa(t) ?? [], legami: legamiDa(l), gerarchia: gerarchiaDa(g), barra: null, lead: lead ?? {}, cambio: 0 }
+        // La data dei livelli: la più nuova tra quella segnata e quella della gerarchia (una gerarchia salvata prima che
+        // i livelli fossero condivisi, o da una versione che non segna, vale da quando è stata salvata). Se c'è segnato
+        // anche com'erano fatti, dopo si vede se sono cambiati senza di me; se la data c'è e la forma no, non si sa:
+        // valgono come cambiati. Senza niente di segnato valgono com'erano quando sono stati salvati.
+        const segnata = quando && typeof quando === 'object' ? (quando as { quando?: unknown; impronta?: unknown }) : { quando }
+        const data = typeof segnata.quando === 'number' && Number.isFinite(segnata.quando) && segnata.quando > 0 ? segnata.quando : 0
+        livelliQuando = Math.max(data, squadre.gerarchia?.salvata ?? 0)
+        livelliImpronta = typeof segnata.impronta === 'string' && segnata.impronta ? segnata.impronta : data ? null : improntaLivelli(squadre)
+        livelliSegnati = Boolean(data) && typeof segnata.impronta === 'string' && data === livelliQuando
       } catch (e) {
         orca.log('gerarchia: ' + messaggio(e))
         return {}
       }
+    }
+    // I livelli condivisi: prima si prendono quelli più nuovi dal file, poi (letti i gruppi) si dà al file quello che manca.
+    let altri: LivelliScelti | null = null, condivisiLetti = false
+    try {
+      altri = await prendiLivelli(squadre)
+      condivisiLetti = true
+    } catch (e) {
+      orca.log('levels: ' + messaggio(e))
     }
     const bot = cli.parte?.bot
     if (letta && bot?.length) {
@@ -983,7 +1090,89 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       }
     }
     await leggiGruppi(squadre)
+    // Se il file non si è letto non lo si riscrive alla cieca: si riprova al giro dopo.
+    if (condivisiLetti) await daiLivelli(squadre, altri).catch((e) => orca.log('levels: ' + messaggio(e)))
     return squadre
+  }
+
+  /** Com'è fatto quello che si condivide: la gerarchia e i lead, in un testo che cambia solo se cambiano loro. */
+  const improntaLivelli = (sq: { gerarchia: Gerarchia | null; lead: Record<string, string> }): string =>
+    JSON.stringify([sq.gerarchia ? [sq.gerarchia.livelli, sq.gerarchia.regole] : null, Object.entries(sq.lead).sort()])
+
+  /** La data dei miei livelli e com'erano fatti allora, nello storage: così un worker ripartito sa se sono cambiati senza di lui. */
+  const segnaLivelli = (): Promise<void> => orca.storage.set(CHIAVE_LIVELLI, { quando: livelliQuando ?? 0, impronta: livelliImpronta ?? '' }).catch((e) => orca.log('levels: ' + messaggio(e)))
+
+  /**
+   * I livelli condivisi, prima di leggere i gruppi: se il file è più nuovo dei miei li prendo (e li metto nello storage,
+   * così restano). Vale chi li ha cambiati per ultimo, con tre riguardi, perché i livelli salvati non si perdano:
+   *   - prima di sostituirli, quelli che c'erano vanno in `gerarchia.copie` nello storage (le ultime cinque), con la
+   *     data in cui sono stati sostituiti: da lì si torna indietro;
+   *   - un file con una data più avanti dell'orologio non vale (un orologio sbagliato, una mano): lo riscrive chi ha i suoi;
+   *   - un file senza gerarchia vale solo se dice che è stata tolta apposta (`tolta`, che scrive chi la toglie): un
+   *     `gerarchia: null` qualunque non cancella dei livelli che ci sono (lo scarta già `livelliSceltiDa`).
+   * Restituisce quello che c'era nel file, se valeva: serve dopo, per sapere se riscriverlo.
+   */
+  async function prendiLivelli(sq: Required<Squadre>): Promise<LivelliScelti | null> {
+    if (!livelliCondivisi || livelliQuando === undefined) return null
+    const adesso = dip.adesso()
+    const letti = livelliSceltiDa(await livelliCondivisi.leggi())
+    const altri = letti && letti.quando <= adesso + LIVELLI_AVANTI_MS ? letti : null
+    if (!altri || altri.quando <= livelliQuando) return altri
+    const cambiata = JSON.stringify(altri.gerarchia) !== JSON.stringify(sq.gerarchia)
+    if (improntaLivelli(altri) !== improntaLivelli(sq) && (sq.gerarchia || Object.keys(sq.lead).length)) {
+      const salvate = await orca.storage.get(CHIAVE_COPIE).catch(() => null)
+      const copie = [...(Array.isArray(salvate) ? salvate : []), { sostituita: adesso, quando: livelliQuando, gerarchia: sq.gerarchia, lead: sq.lead }].slice(-MASSIMO_COPIE)
+      // Se la copia non si riesce a tenere, i livelli che ci sono non si toccano: si riprova al giro dopo.
+      await orca.storage.set(CHIAVE_COPIE, copie)
+      orca.log(`levels: the ones here were replaced by newer ones from the shared file; the previous ones are kept in the plugin storage (${CHIAVE_COPIE})`)
+    }
+    sq.gerarchia = altri.gerarchia
+    sq.lead = altri.lead
+    leadSalvati = true
+    livelliQuando = altri.quando
+    livelliImpronta = improntaLivelli(altri)
+    await orca.storage.set(CHIAVE_GERARCHIA, altri.gerarchia)
+    await orca.storage.set(CHIAVE_LEAD, altri.lead)
+    await segnaLivelli()
+    // Come dopo un salvataggio: con una gerarchia nuova quello che è fuori regola adesso si annota, senza avvisare.
+    if (cambiata) {
+      await orca.storage.set(CHIAVE_VIOLAZIONI, null)
+      violazioniViste = null
+    }
+    orca.log('levels: taken from the shared file')
+    return altri
+  }
+
+  /**
+   * I livelli condivisi, dopo aver letto i gruppi (che possono aver ricavato o tolto dei lead): se i miei non sono più
+   * quelli dell'ultima volta che erano in pari (un lead ricavato al primo giro, o una gerarchia cambiata o tolta da
+   * una versione che non conosce il file) sono loro i più nuovi, da adesso. Poi, se sono più nuovi del file, o il
+   * file non c'è o non vale, lo riscrivo. Chi non ha mai avuto livelli non scrive mai.
+   */
+  async function daiLivelli(sq: Required<Squadre>, altri: LivelliScelti | null): Promise<void> {
+    if (!livelliCondivisi || livelliQuando === undefined) return
+    const ora = improntaLivelli(sq)
+    if (ora !== livelliImpronta) {
+      const niente = !sq.gerarchia && !Object.keys(sq.lead).length && !livelliQuando
+      if (!niente) livelliQuando = Math.max(dip.adesso(), livelliQuando + 1)
+      livelliImpronta = ora
+      if (!niente) await segnaLivelli()
+    } else if (livelliQuando > 0 && !livelliSegnati) await segnaLivelli()
+    livelliSegnati = true
+    if (livelliQuando > 0 && (!altri || livelliQuando > altri.quando)) await livelliCondivisi.scrivi({ quando: livelliQuando, gerarchia: sq.gerarchia, lead: sq.lead, ...(sq.gerarchia ? {} : { tolta: true as const }) })
+  }
+
+  /** Qualcuno ha appena cambiato la gerarchia o un lead: da adesso sono i più nuovi, nello storage e nel file condiviso. */
+  async function livelliCambiati(sq: Required<Squadre>): Promise<void> {
+    if (!livelliCondivisi) return
+    livelliQuando = Math.max(dip.adesso(), (livelliQuando ?? 0) + 1)
+    livelliImpronta = improntaLivelli(sq)
+    try {
+      await segnaLivelli()
+      await livelliCondivisi.scrivi({ quando: livelliQuando, gerarchia: sq.gerarchia, lead: sq.lead, ...(sq.gerarchia ? {} : { tolta: true as const }) })
+    } catch (e) {
+      orca.log('levels: ' + messaggio(e))
+    }
   }
 
   /** L'interruttore «Follow Orca's groups»: dove non c'è, i gruppi si leggono sempre; dove c'è, parte spento. */
@@ -1190,6 +1379,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     }
     squadre.gerarchia = nuova
     violazioniViste = null
+    await livelliCambiati(squadre)
     orca.log(nuova ? `hierarchy saved: ${nuova.livelli.length} levels` : 'hierarchy removed')
     await rifaiSquadre(q)
     return statoSquadre(q)
@@ -1245,6 +1435,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     }
     squadre.lead = nuovi
     leadSalvati = true
+    await livelliCambiati(squadre)
     if (ultimaBarra) {
       await notaCambio(ultimaBarra, nuovi, dip.adesso())
       squadre.cambio = cambio?.quando ?? 0

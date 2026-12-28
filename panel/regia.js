@@ -480,6 +480,13 @@ async function scegli(d) {
     disegna()
     return
   }
+  // Il tasto porta l'impronta della domanda com'era quando è stato disegnato: se quella di adesso è un'altra (stesso
+  // item, stesso evento, testo cambiato), o se Orca dà più di quello che qui si mostra, non parte niente.
+  if ((voce.domanda.impronta || '') !== (d.impronta || '') || voce.domanda.mancano) {
+    avviso(T.pannello.questionChanged)
+    disegna()
+    return
+  }
   const chiave = V.chiaveScelta(voce.uid, voce.domanda.evento, q, quesito.multi ? o : undefined)
   const bot = V.botScelte(quadro, voce)
   if (!bot) return copiaEApri(d, voce, q, o, chiave)
@@ -487,15 +494,30 @@ async function scegli(d) {
   const righe = [...document.querySelectorAll('[data-fila-riga]')]
   const qui = righe.findIndex((x) => x.dataset.filaRiga === voce.uid)
   const dopo = qui >= 0 && righe[qui + 1] ? righe[qui + 1].dataset.k : ''
+  // Gli altri item della riga, fissati adesso, al clic: solo quelli che il tasto portava quando è stato disegnato
+  // (erano nell'elenco sopra i tasti), con la domanda di allora, e che in questo momento stanno ancora in quella riga.
+  const anche = String(d.anche || '').split(' ').filter(Boolean)
+  const gemelle = V.gemelleAlClic(quadro, voce.uid, anche, String(d.ancheImpronte || '').split(' ').filter(Boolean).map((x) => (x === '-' ? '' : x)))
+  // A scelta singola la riga ha una risposta sola: se per uno dei suoi item un'opzione sta partendo o è partita, un
+  // clic su un'altra non manda niente a nessuno (i tasti sono già spenti: qui arriva solo un clic più veloce del disegno).
+  if (anche.length) {
+    const riga = V.righeFila(quadro).find((r) => r.uid === voce.uid && r.v)
+    const presa = V.opzionePresa([voce, ...(riga ? riga.gemelle : gemelle)], q, V.esitiDi(quadro, scelte.esiti))
+    if (presa !== null && presa !== o) {
+      avviso(T.fila.rowTaken(quesito.opzioni[presa]?.etichetta ?? ''))
+      disegna()
+      return
+    }
+  }
   const spento = await mandaScelta(voce, q, o, chiave)
   if (spento) return copiaEApri(d, voce, q, o, chiave)
-  // La stessa domanda su altri item dello stesso bot (una riga sola nella fila): la stessa scelta va a ognuno, uno
-  // dopo l'altro, e ognuno ha il suo esito. Una che nel frattempo è cambiata non riceve niente.
-  for (const uid of String(d.anche || '').split(' ').filter(Boolean)) {
-    const gemella = voci.get(uid)
-    const sua = gemella?.domanda?.domande?.[q]
-    if (!gemella || gemella.stato !== 'needs_you' || !gemella.domanda?.evento || sua?.opzioni?.[o]?.etichetta !== quesito.opzioni[o].etichetta) continue
-    await mandaScelta(gemella, q, o, V.chiaveScelta(gemella.uid, gemella.domanda.evento, q, sua.multi ? o : undefined))
+  // La stessa scelta va a ognuno, uno dopo l'altro, e ognuno ha il suo esito. Prima di ogni invio l'item si riguarda
+  // com'è adesso: se non aspetta più, se la sua domanda è un'altra (un altro evento) o non è più uguale parola per
+  // parola a quella premuta, non riceve niente.
+  for (const vista of gemelle) {
+    const gemella = V.gemellaAncora(quadro, voce, vista, q, o)
+    if (!gemella) continue
+    await mandaScelta(gemella, q, o, V.chiaveScelta(gemella.uid, gemella.domanda.evento, q, gemella.domanda.domande[q].multi ? o : undefined))
   }
   await dopoLInvio(voce.uid, quesito.opzioni[o].etichetta, bot, dopo)
 }
@@ -530,7 +552,7 @@ async function mandaScelta(voce, q, o, chiave) {
   disegna()
   let esito
   try {
-    esito = await api.plugin.request('regia.scelta', { item: voce.uid, evento: voce.domanda.evento, q, o }, { timeoutMs: ATTESA_SCELTA_MS })
+    esito = await api.plugin.request('regia.scelta', { item: voce.uid, evento: voce.domanda.evento, q, o, impronta: voce.domanda.impronta || '' }, { timeoutMs: ATTESA_SCELTA_MS })
   } catch (errore) {
     esito = { stato: 'errore', motivo: errore?.code === 'timeout' ? T.pannello.workerSlow : T.pannello.workerNoAnswer(errore?.code || errore?.message || T.pannello.errorWord) }
   }

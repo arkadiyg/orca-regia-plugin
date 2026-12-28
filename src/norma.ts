@@ -3,11 +3,12 @@
 //
 // Regola sui testi: nel quadro entrano solo titoli e prime righe, mai il testo intero di un
 // messaggio o di un prompt.
+import { createHash } from 'node:crypto'
 import { EDIZIONE } from './edizione'
 import { NOME, opzioniPredefinite, type Opzioni } from './opzioni'
 import { confronta, doppioni, precedenza, type DaOrdinare } from './precedenza'
 import type { BarraOrca } from './gruppi-orca'
-import type { Agente, AltraChat, Attesa, Barra, Bot, Coda, Domanda, Figlio, Fonti, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, SubAgente, Team, Violazione, VoceCoda, VoceFila } from './protocol'
+import type { Agente, AltraChat, Attesa, Barra, Bot, Coda, Domanda, Figlio, Fonti, FotoMancante, Gerarchia, Livello, Messaggio, OffertaBot, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, SubAgente, Team, Violazione, VoceCoda, VoceFila } from './protocol'
 
 type Grezzo = any
 
@@ -86,8 +87,14 @@ export const MASSIMO_OPZIONI = 8
  * opzioni. Le posizioni che escono di qui sono le stesse dei tasti del pannello: `normaDomanda` le
  * accorcia per lo schermo, la scelta mandata al bot (`messaggioScelta`) usa il testo intero.
  */
-export function quesitiDi(q: Grezzo): import('./protocol').Quesito[] {
-  if (!q) return []
+export const quesitiDi = (q: Grezzo): import('./protocol').Quesito[] => quesitiETaglio(q).quesiti
+
+/**
+ * Le stesse domande, e `tagliati`: vero se qualcosa è rimasto fuori (una domanda o un'opzione oltre i limiti, o senza
+ * testo). Serve a `normaDomanda` per dire se quello che arriva al pannello è la domanda intera.
+ */
+function quesitiETaglio(q: Grezzo): { quesiti: import('./protocol').Quesito[]; tagliati: boolean; impronta: string } {
+  if (!q) return { quesiti: [], tagliati: false, impronta: '' }
   const lista = (x: unknown): Grezzo[] => (Array.isArray(x) ? x : [])
   const testo = (x: unknown): string => (typeof x === 'string' ? x : '')
   const grezze = lista(q.ask?.questions).length
@@ -96,7 +103,8 @@ export function quesitiDi(q: Grezzo): import('./protocol').Quesito[] {
         const risposte = lista(d?.replies)
         return { chiede: d?.question, opzioni: risposte.map((r) => ({ etichetta: r?.label, dettaglio: r?.detail })), consigliata: risposte.findIndex((r) => r?.recommended === true), multi: d?.multi === true }
       })
-  return grezze
+  let tagliati = false
+  const quesiti = grezze
     .filter((d) => testo(d.chiede).trim())
     .slice(0, MASSIMO_QUESITI)
     .map((d) => {
@@ -104,22 +112,68 @@ export function quesitiDi(q: Grezzo): import('./protocol').Quesito[] {
         .slice(0, MASSIMO_OPZIONI)
         .map((o, i) => ({ etichetta: testo(o.etichetta), dettaglio: testo(o.dettaglio), i }))
         .filter((o) => o.etichetta.trim())
+      if (opzioni.length !== d.opzioni.length) tagliati = true
       const consigliata = Number.isInteger(d.consigliata) ? opzioni.findIndex((o) => o.i === d.consigliata) : -1
       return { chiede: d.chiede as string, opzioni: opzioni.map(({ etichetta, dettaglio }) => ({ etichetta, dettaglio })), consigliata: consigliata >= 0 ? consigliata : null, multi: d.multi }
     })
+  // L'impronta è di tutto quello che Orca dà, prima di ogni taglio: anche le domande e le opzioni oltre i limiti.
+  const canone = grezze.map((d) => [testo(d.chiede), d.multi, Number.isInteger(d.consigliata) ? d.consigliata : null, d.opzioni.map((o) => [testo(o.etichetta), testo(o.dettaglio)])])
+  return { quesiti, tagliati: tagliati || quesiti.length !== grezze.length, impronta: createHash('sha256').update(JSON.stringify(canone)).digest('hex').slice(0, 32) }
+}
+
+/**
+ * L'impronta delle domande di un item com'è in Orca: ogni domanda e ogni opzione, col testo intero carattere per
+ * carattere, la consigliata, la scelta multipla e l'ordine. Due letture con la stessa impronta chiedono la stessa
+ * cosa; basta un carattere diverso, anche in fondo a un testo lungo, e l'impronta cambia. Serve a dire, prima di
+ * mandare una scelta, che la domanda in Orca è ancora quella che il pannello ha disegnato.
+ */
+export const improntaQuesiti = (q: Grezzo): string => quesitiETaglio(q).impronta
+/** Com'è fatta un'impronta quando arriva dal pannello. */
+const IMPRONTA = /^[0-9a-f]{32}$/
+
+/**
+ * Quanto può essere lungo un testo di una domanda perché il pannello lo mostri e una scelta parta: la domanda,
+ * l'etichetta di un'opzione, la nota sotto. Sono larghi: fin qui il testo si mostra intero, andando a capo, ed è
+ * lo stesso che va nel messaggio al bot. Oltre non si taglia: i tasti di quella domanda restano spenti.
+ */
+export const TETTO_DOMANDA = 2000
+export const TETTO_ETICHETTA = 500
+export const TETTO_DETTAGLIO = 1000
+/**
+ * Quanto testo intero di domande entra in tutto in un quadro (domande, etichette e note di tutti gli item, in
+ * caratteri). Gli item veri ne usano poche centinaia. Oltre, le domande che restano si mostrano in breve, coi tasti
+ * spenti, e si risponde in chat: così un bot che scrive domande enormi su tanti item non gonfia il quadro a ogni giro.
+ */
+export const TETTO_TESTI_QUADRO = 150_000
+/** Quanti caratteri di testo porta una domanda al pannello. */
+export const pesoDomanda = (d: Domanda | null): number => (d ? d.domande.reduce((n, x) => n + x.chiede.length + x.opzioni.reduce((m, o) => m + o.etichetta.length + o.dettaglio.length, 0), 0) : 0)
+/**
+ * La stessa domanda in breve, per quando il quadro è già pieno di testo: domande, etichette e note accorciate come
+ * altrove nel pannello, e `mancano` vero, quindi tasti spenti e risposta in chat. L'impronta resta quella intera.
+ */
+export function domandaInBreve(d: Domanda): Domanda {
+  return { ...d, intera: false, mancano: true, domande: d.domande.map((x) => ({ ...x, chiede: corto(x.chiede, 200), opzioni: x.opzioni.map((o) => ({ etichetta: corto(o.etichetta, 150), dettaglio: corto(o.dettaglio, 200) })) })) }
 }
 
 /** La chiave di una scelta, la stessa del pannello: voce, evento della domanda, domanda; con più scelte possibili anche l'opzione. */
 export const chiaveScelta = (uid: string, evento: string, q: number, o?: number): string => `${uid}:${evento}:${q}${o === undefined ? '' : ':' + o}`
 
 /**
- * Un testo dei bot dentro il messaggio di una scelta: una riga sola, senza caratteri di controllo né quelli
- * che girano il verso del testo (potrebbero far leggere un'opzione per un'altra), tagliato a `n`. Per il
+ * Un testo dei bot dentro il messaggio di una scelta e sui tasti del pannello: una riga sola, senza caratteri di
+ * controllo, invisibili o che girano il verso del testo (`INVISIBILI`), tagliato a `n`. Per il
  * resto resta com'è in Orca: è il bot che riceve che deve riconoscere domanda e opzione.
  */
+/**
+ * I caratteri che non si vedono o che cambiano come si legge il resto: i controlli (Cc), i caratteri di formato (Cf:
+ * larghezza zero, trattino morbido, «word joiner», inversione e isolamento del testo, i «tag»), i separatori di riga
+ * e di paragrafo, e i pochi riempitivi invisibili che Unicode mette tra le lettere o i segni. Restano i sei segni
+ * arabi e siriaci che sono di formato ma si vedono (U+0600-0605 e simili).
+ */
+export const INVISIBILI = /(?![\u0600-\u0605\u06dd\u070f\u0890\u0891\u08e2\u{110bd}\u{110cd}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\uffa0]/gu
+
 export function rigaPulita(testo: unknown, n: number): string {
   const t = String(testo ?? '')
-    .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ')
+    .replace(INVISIBILI, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   return t.length <= n ? t : t.slice(0, n - 1).trimEnd() + '…'
@@ -141,14 +195,40 @@ export function oraScelta(ms: number): string {
  */
 const SIGLA = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
 
-/** La richiesta del pannello quando si preme un'opzione, controllata: solo uid, evento e due numeri nei limiti di Orca. */
+/**
+ * Una scelta arrivata senza l'impronta della domanda (o con un'impronta vuota): la manda una pagina del pannello
+ * rimasta aperta da prima dell'aggiornamento, che non sa cosa aveva disegnato. Non parte niente, e si dice cosa fare.
+ */
+export const senzaImpronta = (x: unknown): boolean => Boolean(x) && typeof x === 'object' && typeof (x as Record<string, unknown>).item === 'string' && ((x as Record<string, unknown>).impronta === undefined || (x as Record<string, unknown>).impronta === '')
+export const RICARICA_PANNELLO = 'This panel is older than the plugin: reload the panel, then choose again. Nothing was sent.'
+
+/**
+ * Il bot davanti alla chiave di una scelta mandata, o null se la chiave comincia con l'uid dell'item. La chiave è
+ * `<uid della voce>:<evento>:<domanda>[:<opzione>]`, e l'uid della voce è quello dell'item, col suo bot davanti
+ * (`<id del bot>:<uid>`) solo nella coda di tutti i bot e per gli item degli altri bot. In Orca anche l'uid di un item
+ * è un UUID, come l'id di un bot: a dire quale dei due sta in testa è quanti pezzi seguono. Dopo l'uid di un item
+ * vengono l'evento e la domanda (e l'opzione, due numeri piccoli in fondo); dopo l'id di un bot ce n'è uno in più.
+ */
+export function botDellaChiaveScelta(chiave: string): string | null {
+  const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(.+)$/i.exec(chiave)
+  if (!m) return null
+  const resto = m[2].split(':')
+  const coda = resto.slice(-2).every((x) => /^[0-7]$/.test(x))
+  // uid:evento:domanda, o uid:evento:domanda:opzione → in testa c'è l'item.
+  if (resto.length === 2 || (resto.length === 3 && coda)) return null
+  return m[1]
+}
+
+/** La richiesta del pannello quando si preme un'opzione, controllata: uid, evento, due numeri nei limiti di Orca e l'impronta della domanda disegnata. */
 export function richiestaScelta(x: unknown): import('./protocol').RichiestaScelta | null {
   if (!x || typeof x !== 'object') return null
-  const { item, evento, q, o } = x as Record<string, unknown>
+  const { item, evento, q, o, impronta } = x as Record<string, unknown>
   if (typeof item !== 'string' || !SIGLA.test(item) || typeof evento !== 'string' || !SIGLA.test(evento)) return null
+  // L'impronta della domanda disegnata sul tasto: ci dev'essere, e dev'essere un'impronta, non un testo qualsiasi.
+  if (typeof impronta !== 'string' || !IMPRONTA.test(impronta)) return null
   if (!Number.isInteger(q) || !Number.isInteger(o)) return null
   if ((q as number) < 0 || (q as number) >= MASSIMO_QUESITI || (o as number) < 0 || (o as number) >= MASSIMO_OPZIONI) return null
-  return { item, evento, q: q as number, o: o as number }
+  return { item, evento, q: q as number, o: o as number, impronta }
 }
 
 /**
@@ -221,22 +301,23 @@ export const chatDiGruppo = (chat: unknown): boolean => /^bot-group-member-/.tes
  * col numero dell'item, e nel corpo item, domanda, opzione scelta (lettera ed etichetta esatta) e ora.
  * `diAltro`: il nome del bot che ha l'item, quando non è quello che riceve (con la coda di tutti i bot).
  * Tutto il testo viene dall'item letto da Orca un attimo prima; dal pannello arrivano solo numeri. Nessun
- * percorso né segreto ci entra oltre a quello che c'è già scritto nell'item.
+ * percorso né segreto ci entra oltre a quello che c'è già scritto nell'item. Domanda ed etichetta passano per
+ * `rigaPulita` con gli stessi tetti con cui `normaDomanda` le dà al pannello: sul tasto si legge quello che parte.
  */
 export function messaggioScelta(x: { numero: number; titolo: string; quesiti: import('./protocol').Quesito[]; q: number; o: number; quando: number; diAltro?: string }): { oggetto: string; corpo: string } | null {
   const quesito = x.quesiti[x.q]
   const opzione = quesito?.opzioni[x.o]
   if (!opzione || !Number.isInteger(x.numero) || x.numero <= 0) return null
   const lettera = 'ABCDEFGH'[x.o] ?? String(x.o + 1)
-  const suo = EDIZIONE.corpoScelta?.({ numero: x.numero, titolo: rigaPulita(x.titolo, 200), chiede: rigaPulita(quesito.chiede, 500), indice: x.q, quante: x.quesiti.length, lettera, etichetta: rigaPulita(opzione.etichetta, 150), multi: quesito.multi, ora: oraScelta(x.quando) })
+  const suo = EDIZIONE.corpoScelta?.({ numero: x.numero, titolo: rigaPulita(x.titolo, 200), chiede: rigaPulita(quesito.chiede, TETTO_DOMANDA), indice: x.q, quante: x.quesiti.length, lettera, etichetta: rigaPulita(opzione.etichetta, TETTO_ETICHETTA), multi: quesito.multi, ora: oraScelta(x.quando) })
   if (suo) return { oggetto: oggettoScelta(x.numero), corpo: suo }
   const corpo = [
     `Your owner chose this with one click in the Regia queue: no typed text.`,
     ``,
     `Item: ${x.numero} · ${rigaPulita(x.titolo, 200)}`,
     ...(x.diAltro ? [`Item of: ${rigaPulita(x.diAltro, 80)}`] : []),
-    `Question${x.quesiti.length > 1 ? ` ${x.q + 1} of ${x.quesiti.length}` : ''}: ${rigaPulita(quesito.chiede, 500)}`,
-    `Choice: ${lettera} · «${rigaPulita(opzione.etichetta, 150)}»${quesito.multi ? ' (more than one can be chosen: this is one of them)' : ''}`,
+    `Question${x.quesiti.length > 1 ? ` ${x.q + 1} of ${x.quesiti.length}` : ''}: ${rigaPulita(quesito.chiede, TETTO_DOMANDA)}`,
+    `Choice: ${lettera} · «${rigaPulita(opzione.etichetta, TETTO_ETICHETTA)}»${quesito.multi ? ' (more than one can be chosen: this is one of them)' : ''}`,
     `Time: ${oraScelta(x.quando)}`,
     ``,
     x.diAltro ? `Please record it on item ${x.numero} as your owner's answer, or pass it to the bot that owns it.` : `Please record it on item ${x.numero} as your owner's answer.`
@@ -249,25 +330,54 @@ export function messaggioScelta(x: { numero: number; titolo: string; quesiti: im
  * (prompt, options con label e detail, recommended, multi) o in `decisions` (question, replies con
  * recommended, multi): ci sono tutte, ognuna con le sue opzioni, perché il pannello ne fa un gruppo di
  * tasti per domanda. `contesto` è quello che le accompagna (il `gist`, cioè l'ultimo commento): il pannello
- * lo mostra solo quando una domanda non c'è. I percorsi di file si accorciano. Il testo arriva dai bot e
- * può essere qualsiasi cosa: qui diventa solo stringhe corte; a ripulirlo per l'HTML ci pensa il pannello.
+ * lo mostra solo quando una domanda non c'è; lì, e nella prima domanda in breve (`chiede`), i percorsi di file
+ * si accorciano. Il testo arriva dai bot e può essere qualsiasi cosa: a ripulirlo per l'HTML ci pensa il pannello.
  */
 export function normaDomanda(q: Grezzo, casa = ''): import('./protocol').Domanda | null {
   if (!q) return null
   const pulito = (t: unknown, n: number): string => corto(senzaPercorsi(t), n, casa)
-  const domande = quesitiDi(q).map((d) => ({
-    chiede: pulito(d.chiede, 200),
-    opzioni: d.opzioni.map((o) => ({ etichetta: pulito(o.etichetta, 150), dettaglio: pulito(o.dettaglio, 200) })),
+  const { quesiti, tagliati, impronta } = quesitiETaglio(q)
+  // Domande, etichette e note arrivano al pannello intere, coi percorsi completi: passano solo per `rigaPulita`, la
+  // stessa del messaggio al bot (una riga, senza caratteri di controllo, invisibili o che girano il verso del testo).
+  // `intera`: nemmeno quella pulizia ha cambiato qualcosa, e niente è rimasto fuori. `mancano`: Orca dà più di quello
+  // che il pannello mostra (una domanda o un'opzione oltre i limiti o senza testo, un testo oltre il tetto).
+  let intera = !tagliati, mancano = tagliati
+  const mostra = (t: string, n: number): string => {
+    const p = rigaPulita(t, n)
+    if (p !== t.trim()) intera = false
+    if (rigaPulita(t, Infinity).length > n) mancano = true
+    return p
+  }
+  const domande = quesiti.map((d) => ({
+    chiede: mostra(d.chiede, TETTO_DOMANDA),
+    opzioni: d.opzioni.map((o) => ({ etichetta: mostra(o.etichetta, TETTO_ETICHETTA), dettaglio: mostra(o.dettaglio, TETTO_DETTAGLIO) })),
     consigliata: d.consigliata,
     multi: d.multi
   }))
   return {
     evento: String(q.eventId ?? ''),
+    impronta,
+    intera,
+    mancano,
     // Il testo libero serve solo se la domanda non è strutturata: altrimenti ripete domande e opzioni.
     contesto: pulito(q.ask?.context ?? q.gist ?? (domande.length ? '' : q.text), 260),
-    chiede: domande[0]?.chiede ?? '',
+    // La prima domanda in breve, per avvisi, schede e barra di stato: lì resta corta, coi percorsi ridotti.
+    chiede: quesiti[0] ? pulito(quesiti[0].chiede, 200) : '',
     domande
   }
+}
+
+/**
+ * Due letture della stessa domanda dicono la stessa cosa: ogni domanda, ogni etichetta, ogni dettaglio, la consigliata e
+ * la scelta multipla, nello stesso ordine, e tutte e due intere o tutte e due no. Serve prima di mandare una scelta: la
+ * domanda riletta da Orca dev'essere quella che il pannello ha mostrato, non una che le somiglia.
+ */
+export function stessiQuesiti(a: Domanda | null | undefined, b: Domanda | null | undefined): boolean {
+  if (!a || !b || a.intera !== b.intera || a.mancano !== b.mancano || a.domande.length === 0 || a.domande.length !== b.domande.length) return false
+  return a.domande.every((x, i) => {
+    const y = b.domande[i]
+    return x.chiede === y.chiede && x.multi === y.multi && x.consigliata === y.consigliata && x.opzioni.length === y.opzioni.length && x.opzioni.every((o, j) => o.etichetta === y.opzioni[j].etichetta && o.dettaglio === y.opzioni[j].dettaglio)
+  })
 }
 
 const NOME_BOT_OFFERTA = /^[A-Za-z][A-Za-z0-9._-]{1,47}$/
@@ -766,6 +876,7 @@ const firmaDi = (m: Grezzo): string => EDIZIONE.firme?.find((f) => String(m.body
 export const itemAperto = (stato: string): boolean => stato !== 'done' && stato !== 'closed' && stato !== 'canceled' && stato !== 'cancelled'
 
 export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
+  let testiNelQuadro = 0
   const grezzi = botUnici(grezza.bots ?? [])
   // Due bot con lo stesso nome su computer diversi si confonderebbero (il nome lega schede, sessioni e voci): quello
   // di un server lo porta col nome del server accanto, nel quadro e nelle sue schede.
@@ -814,7 +925,11 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
     const chat: Grezzo[] = dati.chat?.chats ?? []
     for (const c of chat) chatDi.set(String(c.id), nome)
     const item = (dati.item?.items ?? []).map((i: Grezzo) => {
-      const domanda = normaDomanda(i.question, casa)
+      // Il testo intero delle domande ha un tetto sul totale del quadro: finito quello, le altre vanno in breve.
+      const intera = normaDomanda(i.question, casa)
+      const domanda = intera && testiNelQuadro + pesoDomanda(intera) > TETTO_TESTI_QUADRO ? domandaInBreve(intera) : intera
+      // Una domanda in breve pesa come prima della 0.11.3 e non consuma il tetto: una piccola, dopo, entra ancora intera.
+      if (domanda === intera) testiNelQuadro += pesoDomanda(domanda)
       const creaBot = offertaCreaBot(i, domanda, String(b.name ?? ''))
       // Il titolo della chat serve solo da indizio nell'avviso «Create bot»: le altre voci non lo portano.
       const chatTitolo = creaBot ? corto(i.chat?.title, 120, casa) : ''
@@ -2048,10 +2163,14 @@ export function componi(x: Ingressi): Quadro {
   // La foto profilo di ogni bot è quella che dice il suo bot.json, come nella barra laterale di Orca:
   // una mascotte, un'emoji o l'immagine caricata. Di un bot di un server abbinato vale quella che l'Orca di qui si tiene da parte. Del file nel quadro va solo l'impronta: l'immagine
   // il pannello la chiede a parte (regia.foto).
+  const fotoMancanti: FotoMancante[] = []
   if (x.foto?.length) {
     bot = bot.map((b) => {
       const f = fotoDi(x.foto!, b)
-      return { ...b, casa: b.casa ?? (f?.casa || null), ...facciaDi(f) }
+      const faccia = facciaDi(f)
+      const a = faccia.fotoManca ? avatarDi(f?.avatar) : null
+      if (a?.tipo === 'caricata') fotoMancanti.push({ bot: b.nome, id: b.id, caricamento: a.chiave, server: b.server?.nome ?? null })
+      return { ...b, casa: b.casa ?? (f?.casa || null), ...faccia }
     })
   }
   // Quello che del terminale sa solo la CLI: il tipo di agente e il nome della scheda.
@@ -2163,6 +2282,7 @@ export function componi(x: Ingressi): Quadro {
     ...squadre.quadro,
     fermo: Boolean(x.fermo),
     ...(x.sandbox ? { sandbox: { prove: x.sandbox.prove } } : {}),
+    ...(fotoMancanti.length ? { fotoMancanti } : {}),
     fonti: {
       cli: { ok: Boolean(cli) && !x.cli.errore, quando: x.cli.quando, errore: x.cli.errore, ...(cli?.parziale && !x.cli.errore ? { parziale: cli.parziale } : {}), ...(cli?.server?.length ? { server: cli.server.map(({ via, nome, letto, ok, zittoDa }) => ({ via, nome, letto, ok, ...(typeof zittoDa === 'number' ? { zittoDa } : {}) })) } : {}) },
       motore: { ok: motoreVivo, aggiornato: motore?.aggiornato ?? null, errore: x.motore.errore, spento: Boolean(x.motoreSpento), ...(agenti.some((a) => a.vecchio !== undefined) ? { ultimi: true } : {}) },
@@ -2548,6 +2668,24 @@ export function gerarchiaDa(x: unknown, salvata?: number): Gerarchia | null {
   const r = g.regole ?? {}
   const quando = salvata ?? (typeof g.salvata === 'number' && Number.isFinite(g.salvata) ? g.salvata : 0)
   return { livelli, regole: { salti: r.salti === true, traPari: r.traPari !== false, traTeam: r.traTeam === 'tutti' || r.traTeam === 'nessuno' ? r.traTeam : 'lead', dirette: typeof r.dirette === 'boolean' ? r.dirette : Boolean(EDIZIONE.domandeDirette) }, salvata: quando }
+}
+
+/**
+ * I livelli tenuti in un file che più processi leggono e scrivono (vedi `LivelliCondivisi` in fonti.ts): la gerarchia
+ * del costruttore (null con `tolta`: tolta apposta), il lead scelto per ogni gruppo, e quando sono cambiati l'ultima
+ * volta. Null: il file non c'è, è rovinato, porta una gerarchia che non è una gerarchia o non ne porta senza dire che è
+ * stata tolta, e allora non vale niente di quello che dice.
+ */
+export type LivelliScelti = { quando: number; gerarchia: Gerarchia | null; lead: Record<string, string>; tolta?: true }
+export function livelliSceltiDa(x: unknown): LivelliScelti | null {
+  const l = x as { quando?: unknown; gerarchia?: unknown; lead?: unknown } | null
+  if (!l || typeof l !== 'object' || Array.isArray(l) || typeof l.quando !== 'number' || !Number.isFinite(l.quando) || l.quando <= 0 || !('gerarchia' in l)) return null
+  const gerarchia = l.gerarchia === null ? null : gerarchiaDa(l.gerarchia)
+  if (l.gerarchia !== null && !gerarchia) return null
+  // Senza gerarchia vale solo se chi l'ha scritto dice di averla tolta apposta: un `null` qualunque non toglie niente.
+  if (!gerarchia && (l as { tolta?: unknown }).tolta !== true) return null
+  const lead = l.lead === undefined ? {} : leadDa(l.lead)
+  return lead ? { quando: l.quando, gerarchia, lead, ...(gerarchia ? {} : { tolta: true as const }) } : null
 }
 
 /** Dove sta ogni bot che ha un posto nella gerarchia: il suo livello (da 1: lo 0 è chi usa il pannello) e il suo team. */

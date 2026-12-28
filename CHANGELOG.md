@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.11.3 — 2026-12-28
+
+It asks for the same capabilities and settings as 0.11.1, so updating needs no new approval. It runs no new command of the Orca CLI and sends nothing new. It reads one more folder, and only in the case under "Added".
+
+There was no 0.11.2 release: what was prepared under that number, the pictures of bots on a paired server, is part of this version.
+
+Thank you to **arkadiyg**, who reported both problems (#40, #41).
+
+### Fixed
+
+- **Different questions are no longer answered together.** In the Queue, items of one bot that ask the same question share one row, and one click answers them all. Questions used to count as the same once punctuation, symbols, spaces and capitals were removed, and the notes under the options were not compared. So "Deploy 1.11 to production?" and "Deploy 11.1 to production?", "score < 100" and "score > 100", "+5" and "-5" ended up in one row (#40).
+  - Now two items share a row only if their questions, the options, the notes under the options, the recommended option and "pick more than one" are the same, character for character and in the same order. Two things are ignored: spaces at the start and at the end, and the two ways Unicode can write the same accented letter. When in doubt they stay two rows.
+  - **The row lists every item before you click.** Above the options it now says "One answer goes to these N items:" with the number and title of each one. Before, the other items' numbers showed only after the click.
+  - **One row, one answer.** On a question with a single answer, once an option is on its way for one item of the row, the other options are off for the whole row. If an item of the row did not get it, you can try again with that same option only.
+- **A damaged or very large file can no longer slow or stop the plugin** (#41). Each bot's `bot.json` is read on every round, and the optional state file too; both used to be read whole, whatever they were. Now a `bot.json` is read up to 64 KB and the state file up to 4 MB, and only if it is a regular file (a link to a regular file still works). Anything else is skipped and the round goes on:
+  - for a `bot.json`, the plugin's log (`orca plugin logs`) gets one line that starts with `bots:`, with the folder's name and the reason, once for each folder and reason. That bot is still listed, without what the plugin takes from that file: its own picture and its home folder;
+  - for the state file, the panel shows the reason where it says the file is not updating.
+- A choice you sent no longer stays in the plugin's storage for good. The plugin remembers a sent choice, so that it is never sent twice, until the item stops waiting on you or asks something else. With the item ids that Orca really gives, it was never removed afterwards. Nothing looked different in the panel.
+
+### Changed
+
+- **Questions and options are shown whole.** The question, each option and the note under it used to be cut for display (at 200, 150 and 200 characters, with "…"), and file paths inside them were shortened to the file name. Now they are shown in full, on as many lines as they need, with the paths complete. Titles and the other views are as before.
+  - **What you read is what is sent.** The text on a button and the text in the message to the bot are the same, cleaned the same way: one line, without control characters, invisible characters, or characters that change the direction of the text.
+  - **A choice is sent only if the question in Orca is still exactly the one you saw.** The plugin reads the item again before sending and compares every question, option and note in full, the recommended option and "pick more than one". If anything changed, nothing is sent and the panel says so. A panel page left open from before the update cannot say what it had on screen: it sends nothing and asks you to reload the panel.
+  - **After a click the panel says what happens next.** Under the options: "Sent to <bot> … Regia does not answer the item: in Orca it changes when <bot> records your choice", with the name of the bot the choice went to. Under "Sent, waiting for the bot": "In Orca these items still say Needs you until the bot records your choice."
+  - **When Orca has more than the panel shows, you answer in the chat.** If an item has more than five questions, a question has more than eight options, or a text is longer than the panel's limit (2,000 characters for a question, 500 for an option, 1,000 for a note), the buttons of that item are off and a line says to answer in the bot's chat. The same happens, with the texts shortened, to the questions that come after 150,000 characters of question text in one reading of the queue; real questions use a few hundred. Nothing is cut silently.
+
+### Added
+
+- **The uploaded picture of a bot on a paired server, from a folder on this computer.** Such a picture is a file in the bot's folder on the server, and neither Orca's CLI nor its plugin API hands it over, so the bot showed its initials unless a bot on this computer had the very same upload. Now you can put the file here yourself: copy the bot's `avatar.png` from the server to `~/.orca-regia/photos/<upload id>.png`, and the bot shows it in every view.
+  - The plugin only reads that folder: it never creates it and never writes there. A file counts if it is a regular file (links refused), up to 1 MB, and really a PNG. Anything else is ignored without an error, and the bot keeps its initials.
+  - **A missing picture is said, once.** The plugin's log (`orca plugin logs`) gets a line that starts with `photos:`, with the bot's name, its server, the upload id and the file name to use. The data the panel receives lists the same bots.
+  - **A picture changed in Orca never stays behind as the old one.** Orca gives every upload a new id, so the old file no longer matches: the bot goes back to its initials, and the log names the new id.
+  - The folder is opened only when a bot on a paired server has an uploaded picture that no bot on this computer has. It is watched while such a bot is on screen, so a file you add shows up without waiting for the next round.
+
+### Limits
+
+- **Fewer rows are grouped than before.** That is on purpose: one more row costs a click, a wrong answer costs more.
+- **"also: item N"** still links rows that look alike (same title, same pull request, or a similar first question). It only takes you to the other row and sends nothing.
+- **In the list above the options, a title longer than 140 characters is cut**, as in the row itself; the item's number always tells two items apart.
+- **Bots are not grouped by computer.** The panel's code can now group bots by machine as well, with one zone per computer; that is switched off in this package.
+- **Orca still does not hand the picture over**, so nothing brings the file to this computer by itself.
+- **What was tried live, and what was not.** On one Mac, with a build of our own installed in Orca, three answers were sent from the Queue to items of one bot, with the whole text on the button: "Sent" appeared and the bot received them. Two things went in after that and are covered by the tests only: the sent choices that are now forgotten, and the text after a click. Everything else was tried with invented data only: tests with made-up bots, questions and files, and the panel drawn at 1100 and 320 px, in English and Chinese. For the pictures of a server's bots that means the reading, the log lines and the change of id. **Not tried live:** a row that joins several items, a question over the panel's limits, a panel page left open from before the update, this package itself installed in Orca, Windows, Linux, and a screen reader.
+
 ## 0.11.1 — 2026-12-28
 
 It asks for the same capabilities and settings as 0.11.0, so updating needs no new approval. It runs no new kind of command of the Orca CLI and sends nothing new.

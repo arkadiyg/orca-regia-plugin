@@ -234,6 +234,13 @@ afterEach(async () => {
 function checked<W extends { request: (...a: any[]) => Promise<any> }>(worker: W): W {
   const direct = worker.request
   worker.request = async (...a: any[]) => {
+    // As the panel does: a choice carries the fingerprint of the question as it is in the picture the panel has.
+    // A test that wants another one, or none (`impronta: undefined`), writes it itself.
+    if (a[0] === 'regia.scelta' && a[1] && typeof a[1] === 'object' && !('impronta' in a[1])) {
+      const q = await direct('regia.quadro')
+      const voce = [...(q?.coda?.voci ?? []), ...(q?.coda?.altre ?? [])].find((v: any) => v.uid === a[1].item)
+      a = [a[0], { ...a[1], impronta: voce?.domanda?.impronta ?? '0'.repeat(32) }, ...a.slice(2)]
+    }
     const reply = await direct(...a)
     await mockHost({ requests: { reply } }).bridge.call('plugin.request', { name: 'reply' })
     return reply
@@ -2713,6 +2720,9 @@ test('choices: a question that changed in Orca, or a request that is not well fo
   await worker.request('regia.aggiorna')
   for (const chiesta of [{ ...DODICI, evento: 'ev-old' }, { ...DODICI, o: 5 }, { ...DODICI, item: `${ATLAS}:demo-404` }]) assert.equal((await worker.request('regia.scelta', chiesta)).stato, 'cambiata', JSON.stringify(chiesta))
   for (const chiesta of [null, 'x', { ...DODICI, item: '--to' }, { ...DODICI, q: '0' }, { ...DODICI, o: 1.5 }]) assert.equal((await worker.request('regia.scelta', chiesta as any)).stato, 'errore', JSON.stringify(chiesta))
+  // Without the fingerprint of the question that was drawn (a panel page left open from before the update) nothing is sent, and the reply says to reload the panel.
+  const vecchia = await worker.request('regia.scelta', { ...DODICI, impronta: undefined })
+  assert.deepEqual([vecchia.stato, /reload the panel/.test(vecchia.motivo)], ['errore', true])
   assert.equal(f.invii.length, 0)
 })
 
