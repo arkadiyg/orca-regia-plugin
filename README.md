@@ -21,7 +21,7 @@ The pictures on this page are mock-ups: the panel itself, on invented bots and p
 
 Above every view, a scoreboard counts the agents working now, then by provider (only providers with someone at work), and those waiting on you or failing. Hovering or pressing a number lists exactly those agents, and from there one click goes to the agent or to the Office already filtered. Providers are shown by the mark of the CLI the agent runs where the vendor's rules allow it (the `>_` of Codex, the mark of Grok CLI), and by a plain shape with the provider's name written next to it otherwise (Claude, Gemini). The name of the CLI is in the tooltip, and on top of an agent's card in the Office when its CLI has no mark of its own ("Claude Code", "Gemini CLI", "OpenCode"); when it is not known, or a provider's agents run more than one, the provider's name stays. See "CLI marks" below.
 
-The header stays silent while everything arrives: a line appears only when a source stops answering. Long explanations sit behind "how to read this". A status bar item shows how many decisions wait ("Regia · 3 to decide · 1 today"), and a desktop notification tells you when something new is waiting; it is never repeated for the same thing.
+The header stays silent while everything arrives: a line appears only when a source stops answering. Long explanations sit behind "how to read this". A status bar item shows how many decisions wait ("Regia · 17 to decide · 3 today"): the same number as the Queue tab, see "The number in the status bar". And a desktop notification tells you when something new is waiting; it is never repeated for the same thing.
 
 If you run third-party code in an audit sandbox that writes status files (see "The audit sandbox" below), the panel shows it: "2 in sandbox" and "3 blocked" in the scoreboard, a lock on whoever is running something, a fenced **Sandbox** room in the Office that they walk into while the run goes, a red flash at every blocked attempt, and on a click the run itself, live, then its log. Without such a sandbox none of this appears.
 
@@ -169,6 +169,15 @@ A weaker signal brings a lone bot into a team but never merges two teams. The bo
 **Outside the rules.** Two things are flagged, in red in the diagram, in a list in the Hierarchy view, with the count on its tab and one desktop notification for each new one: a bot that has an open question for you while it should go through its lead (not with "a bot may ask you directly" on), and a message between two bots that may not write to each other (only messages that arrived after the hierarchy was last saved). This is what the panel can see: Orca does not enforce the hierarchy, and mail the CLI no longer lists is not checked.
 
 **Apply to bots.** Defining the hierarchy sends nothing. The button shows the message each bot would get; "Send" then sends them, one per bot, once. Change the hierarchy and only the bots whose rule changed are sent a new one, after a new preview. The command is in "What it sends, and only when you ask". A bot on a paired server gets its rule only while that server is turned on in **Paired servers**.
+
+### The number in the status bar
+
+"N to decide" is the number on the Queue tab and in the line at the bottom of the panel, counted once by the worker. It follows the way you left the Queue, and changes as soon as you switch:
+
+- **The one queue** (also when you never chose): every row of "Waiting on you", of all your bots, plus the agents stopped in a terminal, also when one bot holds the queue. Two items of a bot are one row, and count once, when both of these hold: Regia sees them as duplicates (they share a pull request, or their title or their question is the same and has at least six letters or digits), and their questions are the same, character for character, as in "The same question on several items of one bot" above. So "Ship?" on two items with different titles and no shared pull request stays two rows, and counts twice.
+- **The lanes** ("by project" or "by bot"): every item of the lanes that waits on you, also those past the five of "Decide now". An agent stopped in a terminal has no lane, so it is not in this number.
+
+In both, what you answered with a click is left out until its bot updates the item or ten minutes pass, and so are items snoozed in Orca. "N today" is, with the one queue, how many of those rows are P0, or due today or overdue by the alarm clock in the title (a priority you picked wins); with the lanes, all their open items of today, as in the counter above the lanes. The tooltip lists the first five at most, and "+N more" is the rest.
 
 ### Titles
 

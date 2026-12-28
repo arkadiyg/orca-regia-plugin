@@ -19,7 +19,7 @@ import { apriChat, CASE_BOT, comandiARotazione, dipendenzeVere, dividiPercorso, 
 import { attesaNuove, avatarDi, livelliSceltiDa, type LivelliScelti, idIgnoto, botScelteDa, chatDiGruppo, chiaveDellaVoce, chiaveScelta, botDellaChiaveScelta, improntaQuesiti, RICARICA_PANNELLO, senzaImpronta, stessiQuesiti, prioritaDa, prioritaVive, visteDa, visteNuove, type Ingressi, type PrioritaScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, richiestePriorita, squadreCon, leadDa, leadDaGerarchia, leadVivi, tenendoGliAssenti, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, vociDellaFila, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
-import type { AnteprimaRegole, Bersaglio, BotScelte, PercheSaltato, EsitoRegola, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
+import type { AnteprimaRegole, Bersaglio, BotScelte, PercheSaltato, EsitoRegola, EsitoScelta, Gerarchia, LinguaScelta, ModoCoda, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
 
 /** L'id della voce nella barra di stato e quello del comando, come nel manifest. */
 const VOCE = EDIZIONE.voce ?? 'status'
@@ -122,6 +122,8 @@ export const PAZIENZA_GRUPPI_MS = 2 * 60_000
  */
 const CHIAVE_VISTE = 'coda.viste'
 const CHIAVE_PRIORITA = 'coda.priorita'
+/** Come si guarda la Queue: «corsie», o la fila unica per qualunque altro valore e finché nessuno ha scelto. Lo scrive il pannello (regia.js). */
+const CHIAVE_MODO = 'coda.modo'
 /** A quali bot è già stata mandata la richiesta di scrivere la priorità nel titolo, con quale testo e quando: non riparte uguale. */
 const CHIAVE_RICHIESTE = 'coda.richieste'
 /** Tutti i server abbinati, come li sceglie il menu. */
@@ -216,7 +218,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   // non ci si scrive sopra: quello che ricordava resta).
   let viste: Record<string, number> | null = null
   let priorita: Record<string, PrioritaScelta> | null = null
-  // Con cosa è stato composto l'ultimo quadro: una priorità cambiata rifà la fila da qui, senza un giro.
+  // Con cosa è stato composto `quadro`, sempre quello che c'è adesso: una priorità cambiata rifà la fila da qui, senza un giro.
   let ultimiIngressi: Ingressi | null = null
   // La lingua scelta per il pannello: undefined finché non si è letto lo storage, null se nessuno ha scelto.
   let linguaScelta: LinguaScelta | null | undefined
@@ -417,7 +419,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     const cliLetta = conCli && !cli.errore
     const ingressi: Ingressi = { ...inPiu, adesso, cli, motore, motoreSpento: !percorsoStato, api: { workspaces, automazioni }, botInArrivo: imp.botAttesi, foto: [...foto, ...fotoServer], casa: dip.casa, opzioni: imp, fermo: !imp.animazioni, sandbox, squadre: await caricaSquadre(conCli && !cli.errore && !cli.parte?.parziale), viste: await aggiornaViste(cliLetta, adesso), priorita: (await caricaPriorita()) ?? {}, inviate: await tutteLeInviate() }
     const nuovo = componi(ingressi)
-    ultimiIngressi = ingressi
+    // Gli ingressi nuovi restano qui finché non esce il loro quadro: chi intanto cambia una priorità o manda una scelta rifà
+    // la fila del quadro che si vede ancora, coi suoi ingressi. Se no la fila conterebbe un agente che `attese` non ha.
+    let usati = ingressi
     if (cliLetta) await pulisciPriorita(nuovo)
     await segnaRegole(nuovo, adesso)
     if (!EDIZIONE.scelteAllaCoda) nuovo.invioScelte = destinoScelte(nuovo.bot, await caricaBotScelte())
@@ -434,16 +438,19 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     const inviateOra = await tutteLeInviate()
     const cambiate = JSON.stringify(inviateOra) !== JSON.stringify(ingressi.inviate)
     if ((priorita && priorita !== ingressi.priorita && JSON.stringify(priorita) !== JSON.stringify(ingressi.priorita)) || cambiate) {
-      ultimiIngressi = { ...ingressi, priorita: priorita ?? ingressi.priorita, inviate: inviateOra }
-      nuovo.coda = componi(ultimiIngressi).coda
+      usati = { ...ingressi, priorita: priorita ?? ingressi.priorita, inviate: inviateOra }
+      nuovo.coda = componi(usati).coda
     }
+    // Insieme, senza attese in mezzo.
+    ultimiIngressi = usati
     quadro = nuovo
     await diciMancanti(nuovo)
     if (!viva) return nuovo
 
     // La barra di stato si tocca solo quando cambia; il pannello viene avvisato a ogni giro, così sa
     // sempre quanto sono freschi i dati.
-    await aggiornaBarra(nuovo)
+    if (tutto) modoLetto = false
+    await aggiornaBarra()
     await avvisa(nuovo, imp.avvisi)
     await notaStruttura(nuovo)
     await avvisaViolazioni(nuovo, imp.avvisi)
@@ -490,16 +497,42 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     await scaffale?.mancanti?.(elenco).catch((e) => orca.log('photos: ' + messaggio(e)))
   }
 
-  /** La voce nella barra di stato: si tocca solo quando cambia. */
-  async function aggiornaBarra(q: Quadro): Promise<void> {
-    const voce = voceBarra(q)
-    if (JSON.stringify(voce) === barra) return
+  /**
+   * Come si guarda la Queue, per contare come lei. Si legge una volta, poi a ogni giro completo e quando Orca dice che la
+   * chiave è cambiata. Uno storage che non risponde lascia il modo che si sapeva (all'inizio la fila, come nel pannello).
+   */
+  let modoCoda: ModoCoda = 'fila', modoLetto = false
+  async function leggiModo(): Promise<ModoCoda> {
+    if (modoLetto) return modoCoda
+    // Prima della lettura: un cambio che arriva intanto la fa rifare.
+    modoLetto = true
     try {
-      await orca.host.call('statusBar.update', { id: VOCE, ...voce })
-      barra = JSON.stringify(voce)
+      modoCoda = (await orca.storage.get(CHIAVE_MODO)) === 'corsie' ? 'corsie' : 'fila'
     } catch (e) {
+      modoLetto = false
       orca.log('barra di stato: ' + messaggio(e))
     }
+    return modoCoda
+  }
+  /**
+   * La voce nella barra di stato, dal quadro di adesso: si tocca solo quando cambia. Una alla volta: un giro che finisce
+   * mentre si cambia modo non rimette il numero di prima.
+   */
+  let barraInCorso: Promise<void> = Promise.resolve()
+  function aggiornaBarra(): Promise<void> {
+    barraInCorso = barraInCorso.then(async () => {
+      const modo = await leggiModo()
+      if (!viva || !quadro) return
+      try {
+        const voce = voceBarra(quadro, NOME, modo)
+        if (JSON.stringify(voce) === barra) return
+        await orca.host.call('statusBar.update', { id: VOCE, ...voce })
+        barra = JSON.stringify(voce)
+      } catch (e) {
+        orca.log('barra di stato: ' + messaggio(e))
+      }
+    })
+    return barraInCorso
   }
 
   /** Tutte le scelte che risultano mandate: quelle di qui e quelle del registro condiviso, se c'è. */
@@ -609,6 +642,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     if (ultimiIngressi && quadro) {
       ultimiIngressi = { ...ultimiIngressi, priorita: nuove }
       quadro.coda = componi(ultimiIngressi).coda
+      // La priorità è già salvata: la risposta al pannello non aspetta la barra.
+      void aggiornaBarra()
     }
     orca.log(p === null ? 'priority back to the bot\'s' : `priority set to P${p} in the panel`)
     orca.panels.post('regia.cambiato', { quando: (quadro ?? q).quando })
@@ -645,6 +680,11 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   try {
     ;(orca.storage as { onDidChange?: (fn: (cambio: { key?: string } | null) => void) => unknown }).onDidChange?.((cambio) => {
       if (!cambio || typeof cambio.key !== 'string' || cambio.key === CHIAVE_MODELLI) etichette = undefined
+      // La Queue è passata dalla fila alle corsie, o viceversa: la barra di stato conta subito come lei.
+      if (!cambio || typeof cambio.key !== 'string' || cambio.key === CHIAVE_MODO) {
+        modoLetto = false
+        void aggiornaBarra()
+      }
     })
   } catch {
     // Un Orca senza questo evento: la scelta arriva al prossimo giro completo.
@@ -1034,7 +1074,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       if (ultimiIngressi) {
         ultimiIngressi = { ...ultimiIngressi, inviate: { ...(ultimiIngressi.inviate ?? {}), [chiave]: fatta } }
         quadro.coda = componi(ultimiIngressi).coda
-        await aggiornaBarra(quadro)
+        await aggiornaBarra()
         orca.panels.post('regia.cambiato', { quando: quadro.quando })
       }
     }
