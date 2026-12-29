@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.12.5 — 2026-12-29
+
+The status bar says the number that is on the Queue tab. It asks for the same capabilities and settings as 0.12.4, so updating needs no new approval; it runs no new command and sends nothing new.
+
+### Fixed
+
+- **The status bar never said more than "5 to decide"** ([#42](https://github.com/cryptosecco/orca-regia-plugin/pull/42)). It counted the "Decide now" shortlist, which stops at five, while the Queue tab could say 17. Now the status bar, the Queue tab and the line at the bottom of the panel say the same number.
+  - With **the one queue** and **the board**: every row that waits on you, of all your bots, plus the agents stopped in a terminal. Items of one bot that share a row count once.
+  - With **the lanes**: every item of the lanes that waits on you. The tab and the bottom line stopped at five there too.
+  - The number follows the way you left the Queue, and changes when you switch.
+  - **"N today"**, with the one queue and the board, is how many of those rows are P0, or due today or overdue; a priority you picked in the panel wins. With the lanes it is the "today" counter above them, as before. The line at the bottom now says it with the one queue too.
+  - In the tooltip, the rows listed plus "+N more" always make the number.
+  - "Decide now" still lists five, and notifications are unchanged.
+- **A refresh could show, for a moment, a queue that did not match the rest of the panel**, if you changed a priority, sent a choice or asked for a move while it was ending. A refresh now comes out all together.
+
+### Changed
+
+- **One more read of the plugin's own storage.** To follow the view, the worker reads the key where the panel already keeps the way you look at the Queue. Nothing is written.
+
+### Thanks
+
+- **arkadiyg** (Arkadiy Goykhberg), for [#42](https://github.com/cryptosecco/orca-regia-plugin/pull/42): the cause, the fix and its tests. This version is his pull request, written again on top of 0.12.4; he is a co-author of its commit.
+
+### Limits
+
+- Tried in the real Orca panel: the number in the status bar, on the Queue tab and in the line at the bottom was the same (17, with the data of that day). Switching between the one queue and the lanes was tried with the automated tests only, not live.
+- The status bar item and its tooltip stay in English.
+
 ## 0.12.4 — 2026-12-29
 
 The Queue as a board, a guided start for a new install, and asking a bot to move an item. The title of an item is now shown as it is sent.

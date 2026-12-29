@@ -8,7 +8,7 @@ import { EDIZIONE } from './edizione'
 import { NOME, opzioniPredefinite, type Opzioni } from './opzioni'
 import { confronta, doppioni, precedenza, type DaOrdinare } from './precedenza'
 import type { BarraOrca } from './gruppi-orca'
-import type { Agente, AltraChat, AnteprimaSposta, Attesa, Barra, Bot, Coda, Domanda, Figlio, Fonti, FotoMancante, Gerarchia, Livello, Messaggio, Mossa, OffertaBot, PrDiVoce, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, SubAgente, Team, Violazione, VoceChiusa, VoceCoda, VoceFila } from './protocol'
+import type { Agente, AltraChat, AnteprimaSposta, Attesa, Barra, Bot, Coda, Domanda, Figlio, Fonti, FotoMancante, Gerarchia, Livello, Messaggio, ModoCoda, Mossa, OffertaBot, PrDiVoce, Progetto, Prova, Quadro, RegolaPerBot, RegoleGerarchia, Scheda, SubAgente, Team, Violazione, VoceChiusa, VoceCoda, VoceFila } from './protocol'
 
 type Grezzo = any
 
@@ -2001,6 +2001,50 @@ export const chiaveVista = (botId: string, uid: string, evento: string): string 
 /** Un item rinviato in Orca fino a un momento che non è ancora passato. Un rinvio scaduto non conta più. */
 export const rinviato = (i: { rinviataA?: number | null }, adesso: number): boolean => typeof i.rinviataA === 'number' && Number.isFinite(i.rinviataA) && i.rinviataA > adesso
 
+/** Un testo per il confronto: com'è, tolti solo gli spazi in testa e in coda e pareggiata la forma Unicode. */
+const pari = (t: string | undefined): string => (t ?? '').normalize('NFC').trim()
+/**
+ * Due voci chiedono la stessa cosa, e nella fila stanno in una riga sola (la regola della 0.11.3): le stesse domande
+ * nello stesso ordine, e per ognuna lo stesso testo, la stessa scelta multipla, la stessa consigliata, le stesse opzioni
+ * allo stesso posto. Testo intero, carattere per carattere; una domanda accorciata o ripulita non è uguale a nessuna.
+ * Nel dubbio, due righe. È la regola con cui si fanno le righe e le si conta, e per questo sta qui. Il pannello ne tiene
+ * una copia (`stessaDomanda` in panel/viste.js) per un solo uso: riguardare al clic, sul quadro di quel momento, gli
+ * item a cui sta per mandare una scelta. Le copie sono quindi due: chi ne cambia una cambia anche l'altra. Che dicano
+ * lo stesso lo controlla, coppia per coppia, la prova «the same-question rule is written twice» di src/generic.test.ts.
+ */
+export function stessaDomanda(a: Pick<VoceCoda, 'domanda'>, b: Pick<VoceCoda, 'domanda'>): boolean {
+  const p = a.domanda, s = b.domanda
+  if (!p || !s || p.intera !== true || s.intera !== true || p.mancano || s.mancano) return false
+  return p.domande.length > 0 && p.domande.length === s.domande.length && p.domande.every((d, i) => {
+    const z = s.domande[i]
+    if (pari(d.chiede) !== pari(z.chiede) || d.multi !== z.multi || (d.consigliata ?? null) !== (z.consigliata ?? null)) return false
+    return d.opzioni.length > 0 && d.opzioni.length === z.opzioni.length && d.opzioni.every((o, j) => pari(o.etichetta) === pari(z.opzioni[j].etichetta) && pari(o.dettaglio) === pari(z.opzioni[j].dettaglio))
+  })
+}
+
+/**
+ * Le righe che si vedono, dalla fila già in ordine: la prima voce tiene con sé le `gemelle` (altri item dello stesso bot
+ * che Regia vede come doppioni e che hanno la stessa domanda), e ogni riga che aspetta una risposta non ancora mandata
+ * porta `aspetta`. Il pannello disegna le righe così (fila e board), e la barra di stato ne scrive il numero.
+ */
+function inRighe(fila: VoceFila[], voci: Map<string, VoceCoda>): VoceFila[] {
+  const inFila = new Map(fila.map((f) => [f.uid, f])), prese = new Set<string>()
+  return fila.map((f) => {
+    if (prese.has(f.uid)) return f
+    if (f.tipo === 'agente') return { ...f, aspetta: true as const }
+    const v = voci.get(f.uid)
+    if (!v || v.stato !== 'needs_you') return f
+    const gemelle = f.doppioni.filter((uid) => {
+      const g = voci.get(uid)
+      return g !== undefined && g.stato === 'needs_you' && !prese.has(uid) && f.botId !== null && inFila.get(uid)?.botId === f.botId && stessaDomanda(v, g)
+    })
+    for (const uid of gemelle) prese.add(uid)
+    // Una riga è mandata quando lo sono tutti i suoi item: con uno solo da decidere, o tornato dopo dieci minuti, aspetta ancora.
+    const fatta = [v, ...gemelle.map((uid) => voci.get(uid) as VoceCoda)].every(mandata)
+    return { ...f, ...(gemelle.length ? { gemelle } : {}), ...(fatta ? {} : { aspetta: true as const }) }
+  })
+}
+
 /** La colonna «Done» della board: gli item chiusi da non più di questi giorni, e al massimo questi. */
 export const CHIUSE_GIORNI = 7
 export const MASSIMO_CHIUSE = 20
@@ -2128,7 +2172,7 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
       return { uid: a.chiave, tipo: 'agente' as const, bot: a.item ? a.chi : (a.botId && nomeDi.get(a.botId)) || a.chi, botId: a.botId, precedenza: precedenza(ordine, adesso), doppioni: [], ...diItem, ordine, stato: 'needs_you', da: a.da, fatta: false }
     })
   ]
-  const fila: VoceFila[] = righe
+  const ordinata: VoceFila[] = righe
     .sort(
       (a, b) =>
         (PESO_FILA[a.stato] ?? 4) - (PESO_FILA[b.stato] ?? 4) ||
@@ -2140,6 +2184,15 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
         (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0)
     )
     .map(({ ordine: _o, stato: _s, da: _d, fatta: _f, ...f }) => f)
+  const fila = inRighe(ordinata, new Map(tutte.map((v) => [v.uid, v])))
+  // Di oggi, come la fila mette in ordine: la priorità scelta nel pannello vince, poi il pallino o la sveglia.
+  const ordini = new Map(righe.map((r) => [r.uid, r.ordine]))
+  const diOggi = (uid: string): boolean => {
+    const r = ordini.get(uid)
+    return r !== undefined && (r.tua !== null ? r.tua === 0 : r.titolo === 0 || (r.scadenza !== null && r.scadenza <= stasera))
+  }
+  const daContare = fila.filter((f) => f.aspetta)
+  const oggi = voci.filter((v) => v.oggi && !mandata(v)).length
 
   // ---------- la board: gli item chiusi da poco, di tutti i bot ----------
   const daQuando = adesso - CHIUSE_GIORNI * 86_400_000
@@ -2168,9 +2221,14 @@ export function componiCoda(bot: Bot[], progetti: Progetto[], o: Opzioni = opzio
     rinviateVoci: rinviateVoci.sort((x, y) => (x.rinviataA as number) - (y.rinviataA as number) || x.numero - y.numero),
     chiuse,
     titoli: o.leggiTitoli,
+    conti: {
+      // Una riga che tiene più item è di oggi quando lo è uno dei suoi, e conta una volta.
+      fila: { aspettano: daContare.length, oggi: daContare.filter((f) => [f.uid, ...(f.gemelle ?? [])].some(diOggi)).length },
+      corsie: { aspettano: daDecidere.length, oggi }
+    },
     aspettano: daDecidere.length,
     decidi,
-    oggi: voci.filter((v) => v.oggi && !mandata(v)).length,
+    oggi,
     inCorso: voci.filter((v) => v.stato === 'in_progress').length,
     // Le corsie per bot restano nell'ordine in cui Orca elenca i bot.
     progetti: diTutti ? [...new Set(voci.map((v) => v.progetto))].sort((x, y) => di.findIndex((b) => b.nome === x) - di.findIndex((b) => b.nome === y)) : ordinaProgetti(voci.map((v) => v.progetto), o.corsie)
@@ -2584,20 +2642,19 @@ export function componi(x: Ingressi): Quadro {
 const TESTI_FERMA = EDIZIONE.testi ?? { ferma: 'State file stopped', fermaBreve: 'state file stopped', nonAggiornati: 'sub-agents, context and overlaps are not updated', riavvia: 'Restart the program that writes it.' }
 
 /**
- * La voce nella barra di stato conta, nella coda e solo lì, le cose di «Decidi adesso» (al massimo
- * cinque) e quelle di oggi: «Regia · 3 to decide · 1 today». Una parte a zero non si scrive.
+ * La voce nella barra di stato: «Regia · 17 to decide · 3 today». Il numero è quello della scheda «Queue» nel modo in cui
+ * chi usa il pannello la tiene (`modo`; la board conta come la fila), contato una volta sola in `coda.conti`: tutto
+ * quello che aspetta, non solo i cinque di «Decidi adesso». Una parte a zero non si scrive.
  */
-export function voceBarra(q: Quadro, nome = NOME): VoceBarra {
-  const v = voceDi(q, nome)
+export function voceBarra(q: Quadro, nome = NOME, modo: ModoCoda = 'fila'): VoceBarra {
+  const v = voceDi(q, nome, modo)
   // Non risponde più niente.
   return EDIZIONE.testi && !q.fonti.cli.ok && !q.fonti.motore.ok ? { ...v, tooltip: EDIZIONE.testi.nessuna } : v
 }
 type VoceBarra = { text: string; tone: 'warning' | 'neutral' | 'danger'; tooltip: string }
-function voceDi(q: Quadro, nome: string): VoceBarra {
-  const n = q.coda.decidi.length, oggi = q.coda.oggi
+function voceDi(q: Quadro, nome: string, modo: ModoCoda): VoceBarra {
+  const { aspettano: n, oggi } = q.coda.conti[modo]
   const testo = [nome, n ? `${n} to decide` : '', oggi ? `${oggi} today` : ''].filter(Boolean).join(' · ')
-  // Di chi è la coda, quando è di un bot solo.
-  const di = q.coda.diTutti ? '' : corto(q.coda.bot, 24)
   // Senza la CLI, senza un file di stato (non chiesto: uno chiesto e fermo resta un guasto, in rosso) ma con l'API dei
   // plugin (le schede, dalla finestra di Orca): manca solo una parte dei dati, e non si dice «stalled».
   if (!q.fonti.cli.ok && q.fonti.motore.spento && q.fonti.ufficioDa === 'api') {
@@ -2612,27 +2669,50 @@ function voceDi(q: Quadro, nome: string): VoceBarra {
   if (!q.fonti.motore.ok && !q.fonti.motore.spento) {
     const da = q.fonti.motore.aggiornato ? ` since ${oraDi(q.fonti.motore.aggiornato)}` : ''
     const avviso = `${TESTI_FERMA.ferma}${da}: ${TESTI_FERMA.nonAggiornati}.\n${TESTI_FERMA.riavvia}`
-    const resto = voceBarra({ ...q, fonti: { ...q.fonti, motore: { ...q.fonti.motore, ok: true } } }, nome)
-    const coda = n || oggi ? resto.tooltip.split('\n') : []
-    while (coda.length && [avviso, ...coda].join('\n').length > MASSIMO_RIQUADRO) coda.pop()
-    return { text: [nome, TESTI_FERMA.fermaBreve, n ? `${n} to decide` : '', oggi ? `${oggi} today` : ''].filter(Boolean).join(' · '), tone: 'danger', tooltip: [avviso, ...coda].join('\n').slice(0, MASSIMO_RIQUADRO) }
+    // Le decisioni vengono dopo l'avviso, nello spazio che resta: anche lì le righe scritte più «+N more» fanno il numero.
+    const coda = n || oggi ? riquadroCoda(q, modo, MASSIMO_RIQUADRO - avviso.length - 1) : ''
+    return { text: [nome, TESTI_FERMA.fermaBreve, n ? `${n} to decide` : '', oggi ? `${oggi} today` : ''].filter(Boolean).join(' · '), tone: 'danger', tooltip: [avviso, coda].filter(Boolean).join('\n').slice(0, MASSIMO_RIQUADRO) }
   }
-  if (n || oggi) {
-    // Orca accetta un riquadro di 256 caratteri al massimo (oltre, rifiuta tutta la voce): righe corte,
-    // e se ancora non ci sta si tolgono le ultime decisioni, che restano contate nella riga in fondo.
-    const prime = q.coda.decidi.map((uid) => q.coda.voci.find((v) => v.uid === uid)).filter((v): v is VoceCoda => Boolean(v))
-    const riga = (v: VoceCoda): string => `${SEGNO_PRIORITA[v.priorita]} ${corto(`${v.progetto ? v.progetto + ' · ' : ''}${v.testo}`, 32)}`
-    const testa = [n ? 'Decide now' : 'Nothing to decide', di].filter(Boolean).join(' · ')
-    const componi = (mostrate: number): string => {
-      const altre = q.coda.aspettano - mostrate
-      const coda = [altre > 0 ? `+${altre} more in lanes` : '', oggi ? `${oggi} due today or overdue` : ''].filter(Boolean).join(' · ')
-      return [testa, ...prime.slice(0, mostrate).map(riga), coda].filter(Boolean).join('\n')
-    }
-    let mostrate = prime.length
-    while (mostrate > 0 && componi(mostrate).length > MASSIMO_RIQUADRO) mostrate--
-    return { text: testo, tone: 'warning', tooltip: componi(mostrate).slice(0, MASSIMO_RIQUADRO) }
-  }
+  if (n || oggi) return { text: testo, tone: 'warning', tooltip: riquadroCoda(q, modo, MASSIMO_RIQUADRO) }
+  const di = diChiE(q, modo)
   return { text: nome, tone: 'neutral', tooltip: `Nothing to decide in ${di ? `${di}'s queue` : 'the queue'}. ${q.conteggi.lavoro} of ${q.conteggi.agenti} agents working.` }
+}
+/** Di chi è la coda che si conta, quando è di un bot solo: la fila unica è sempre di tutti. */
+const diChiE = (q: Quadro, modo: ModoCoda): string => (modo === 'fila' || q.coda.diTutti ? '' : corto(q.coda.bot, 24))
+/** Le prime cose da decidere nel modo scelto, al massimo cinque, una riga l'una: le righe in cima alla fila, o «Decidi adesso». */
+function primeRighe(q: Quadro, modo: ModoCoda): string[] {
+  const riga = (segno: number, prima: string, testo: string): string => `${SEGNO_PRIORITA[segno]} ${corto(`${prima ? prima + ' · ' : ''}${testo}`, 32)}`
+  if (modo === 'corsie') return q.coda.decidi.flatMap((uid) => q.coda.voci.filter((v) => v.uid === uid)).map((v) => riga(v.priorita, v.progetto, v.testo))
+  // Il titolo breve (`testo`), col progetto davanti quando la coda è di un bot solo e `testo` non lo porta: come le righe
+  // che nella fila si leggono soltanto (`titoloFila` in panel/viste.js). Le righe che aspettano, nel pannello, dalla
+  // 0.12.4 mostrano il titolo intero (`titolo`); qui, in 32 caratteri, resta quello breve.
+  const voci = new Map([...q.coda.voci, ...q.coda.altre].map((v) => [v.uid, q.coda.diTutti || !v.progetto ? v.testo : `${v.progetto} · ${v.testo}`]))
+  const attese = new Map(q.attese.map((a) => [a.chiave, a.titolo]))
+  // Il segno è quello della fascia d'urgenza in cui la riga sta nella fila, la più urgente per prima.
+  return q.coda.fila
+    .filter((f) => f.aspetta)
+    .slice(0, MASSIMO_DECIDI)
+    .map((f) => riga(f.precedenza.fascia, f.bot, (f.tipo === 'agente' ? attese : voci).get(f.uid) ?? ''))
+}
+/**
+ * Il riquadro della voce: le prime cose da decidere e, in fondo, quante altre ce ne sono. Orca accetta un riquadro di 256
+ * caratteri al massimo (oltre, rifiuta tutta la voce): righe corte, e se in `massimo` caratteri non ci sta tutto si
+ * tolgono le ultime, che restano contate nella riga in fondo. Così le righe scritte più «+N more» fanno sempre il numero
+ * della voce; se non resta posto per nessuna riga, in fondo c'è il numero intero.
+ */
+function riquadroCoda(q: Quadro, modo: ModoCoda, massimo: number): string {
+  const { aspettano, oggi } = q.coda.conti[modo]
+  const prime = primeRighe(q, modo)
+  const testa = [aspettano ? 'Decide now' : 'Nothing to decide', diChiE(q, modo)].filter(Boolean).join(' · ')
+  const dove = modo === 'fila' ? 'in the queue' : 'in lanes'
+  const componi = (mostrate: number): string => {
+    const altre = aspettano - mostrate
+    const coda = [altre > 0 ? `${mostrate ? `+${altre} more` : altre} ${dove}` : '', oggi ? `${oggi} due today or overdue` : ''].filter(Boolean).join(' · ')
+    return [testa, ...prime.slice(0, mostrate), coda].filter(Boolean).join('\n')
+  }
+  let mostrate = prime.length
+  while (mostrate > 0 && componi(mostrate).length > massimo) mostrate--
+  return componi(mostrate).slice(0, Math.max(0, massimo))
 }
 const SEGNO_PRIORITA = ['🔴', '🟠', '🟡', '⚪']
 /** Quanto può essere lungo il riquadro della voce di stato: il limite è di Orca. */

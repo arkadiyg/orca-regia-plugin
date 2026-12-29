@@ -473,20 +473,34 @@ function elencoTabellone(q, v, filtrato) {
   return `<div class="tab-chi ${v.classe.split(' ')[0]}" id="tab-chi" role="group" aria-label="${e(v.dice)}"><p class="tab-chi-t"><span>${e(v.dice)}</span>${office}</p><ul>${v.lista.slice(0, QUANTI_IN_ELENCO).map(riga).join('')}</ul>${resto > 0 ? `<p class="muto">${T.tabellone.moreInOffice(resto)}</p>` : ''}</div>`
 }
 
+/**
+ * Quante cose aspettano una risposta, e quante sono di oggi, nel modo in cui si guarda la Queue: le conta il worker
+ * (`coda.conti`), una volta, per la scheda «Queue», la riga in fondo e la barra di stato. Con la fila unica e con la board
+ * le righe che aspettano, di tutti i bot più gli agenti fermi; con le corsie le voci che aspettano, anche oltre le cinque
+ * di «Decide now».
+ */
+const contiCoda = (q, modo) => {
+  const unica = modo === 'fila' || modo === 'board'
+  const c = q.coda.conti && q.coda.conti[unica ? 'fila' : 'corsie']
+  if (c && Number.isFinite(c.aspettano) && Number.isFinite(c.oggi)) return c
+  // Un quadro che non viene dal worker di adesso (un'anteprima salvata prima della 0.12.5) non ha `conti`: si conta dal
+  // quadro come si faceva allora, le righe della fila che aspettano o «Decide now» con gli item di oggi. Mai un numero che manca.
+  if (unica) return { aspettano: righeFila(q).filter((r) => r.scheda === 'tu' && !r.mandata).length, oggi: 0 }
+  return { aspettano: Array.isArray(q.coda.decidi) ? q.coda.decidi.length : 0, oggi: Number.isFinite(q.coda.oggi) ? q.coda.oggi : 0 }
+}
+
 /** La riga in fondo, come la barra di stato della prova 2: il riassunto in una frase. Il primo pezzo porta alla coda. */
 export function piede(q, modo = 'corsie') {
-  // Con la fila unica (`modo` «fila») il numero è quello della fila: le righe che aspettano, di tutti i bot. Con le corsie, come prima.
-  const unica = modo === 'fila'
-  const c = contiTabellone(q), n = unica ? daDecidereFila(q).length : q.coda.decidi.length, oggi = unica ? 0 : q.coda.oggi
+  // Gli stessi due numeri della barra di stato, nel modo scelto.
+  const unica = modo === 'fila' || modo === 'board'
+  const c = contiTabellone(q), { aspettano: n, oggi } = contiCoda(q, modo)
   const coda = n || oggi ? [n ? T.piede.toDecide(n) : '', oggi ? T.piede.today(oggi) : ''].filter(Boolean).join(' · ') : T.piede.nothing
   return `<button type="button" class="vai-coda"${azVai('coda')} title="${T.piede.goTo(unica ? T.coda.theQueue : laCoda(q.coda))}">${coda}</button> · ${plurale(c.agenti, ...T.n.agent)} · ${T.piede.working(c.lavoro)}${q.fonti.motore.spento ? '' : ` · ${plurale(q.incroci.length, ...T.n.overlap)}`}`
 }
 
-/** Il numero sulla scheda «Coda» conta le cose di «Decidi adesso», come la barra di stato: in ambra se ce ne sono. */
+/** Le schede delle viste, ognuna col suo numero: quello della «Queue» è in ambra se c'è qualcosa che aspetta. */
 export function schede(q, modo = 'corsie') {
-  // Il numero della Queue è quello che la vista mostra: con la fila unica (`modo` «fila», lo dice regia.js), le righe che
-  // aspettano una risposta; con le corsie «Decide now», come prima.
-  const daDecidere = modo === 'fila' ? daDecidereFila(q).length : q.coda.decidi.length
+  const daDecidere = contiCoda(q, modo).aspettano
   return [
     ['panoramica', T.schede.overview, q.bot.length, ''],
     ['coda', T.schede.queue, daDecidere, daDecidere ? 'aspetta' : ''],
@@ -1996,6 +2010,10 @@ const pari = (t) => String(t ?? '').normalize('NFC').trim()
  * la stessa etichetta e lo stesso dettaglio. Il confronto è sul testo intero, carattere per carattere: «1.11» e «11.1»,
  * «<» e «>», «+5» e «-5» sono domande diverse. Una domanda che il worker ha accorciato o ritoccato per lo schermo
  * (`intera` falso, o assente) non è uguale a nessun'altra: di lei qui c'è solo l'inizio. Nel dubbio, due righe.
+ * Dalla 0.12.5 le righe le fa il worker con la stessa regola (`stessaDomanda` in src/norma.ts), ed è lui che le conta.
+ * Questa resta per un solo uso, `gemellaAncora`: riguardare al clic, prima di mandare, l'item com'è adesso. Le copie
+ * sono quindi due, questa e quella di src/norma.ts: chi ne cambia una cambia anche l'altra. Che dicano lo stesso lo
+ * controlla, coppia per coppia, la prova «the same-question rule is written twice» di src/generic.test.ts.
  */
 export function stessaDomanda(a, b) {
   if (!a || !b || !a.domanda || !b.domanda || a.domanda.intera !== true || b.domanda.intera !== true || a.domanda.mancano || b.domanda.mancano) return false
@@ -2012,11 +2030,9 @@ export function stessaDomanda(a, b) {
  * Le righe della fila, nell'ordine del worker. Ogni riga ha la sua voce (`v`) o la sua attesa (`attesa`, per un agente
  * fermo in un terminale), la scheda in cui sta, il bot (per la foto), le `gemelle` (altri item dello stesso bot con la
  * stessa domanda: stanno in questa riga, e una scelta va a ognuno) e i `rimandi` (gli altri doppioni, che restano
- * righe a sé).
+ * righe a sé). Quali voci stanno in una riga sola lo dice il worker (`gemelle` sulla riga della fila): è con quelle
+ * righe che conta, e qui si disegnano.
  */
-/** Le righe che aspettano una risposta e sono ancora da decidere: quelle già mandate, per chi usa il pannello, sono fatte. */
-export const daDecidereFila = (q) => righeFila(q).filter((r) => r.scheda === 'tu' && !r.mandata)
-
 export function righeFila(q) {
   const c = q.coda
   const voci = vociPerUid(c)
@@ -2035,7 +2051,7 @@ export function righeFila(q) {
     if (!v) continue
     const scheda = schedaDi(v.stato)
     const doppi = scheda === 'tu' ? (f.doppioni || []).map((uid) => ({ f: inFila.get(uid), v: voci.get(uid) })).filter((d) => d.f && d.v && d.v.stato === 'needs_you') : []
-    const gemelle = doppi.filter((d) => !prese.has(d.f.uid) && d.f.botId && d.f.botId === f.botId && stessaDomanda(v, d.v))
+    const gemelle = doppi.filter((d) => !prese.has(d.f.uid) && (f.gemelle || []).includes(d.f.uid))
     for (const g of gemelle) prese.add(g.f.uid)
     // Mandata: ogni item della riga ha tutte le sue scelte partite, e il bot ha ancora tempo per raccoglierle. Per chi
     // usa il pannello è fatta: non conta tra le righe che aspettano, e sta nel gruppo «sent, waiting for the bot».
