@@ -204,8 +204,8 @@ export const ZH = {
     notOrcaBotYet: '还不是 Orca 的 Bot',
     workerOf: (nome, capo) => `${nome} · ${capo} 的 Worker`,
     noPr: '没有 PR',
-    prChecks: (n, controlli) => `PR #${n}，检查：${controlli}`,
-    workerPrLine: (nome, n) => `${nome} → PR #${n}`,
+    prChecks: (rif, controlli) => `${rif}，检查：${controlli}`,
+    workerPrLine: (nome, rif) => `${nome} → ${rif}`,
     noRoom: '这里放不下：它们都在办公室里',
     noWorkerAgent: '没有 Worker 里有智能体',
     workersToPr: 'Worker → Pull Request',
@@ -591,6 +591,7 @@ export const ZH = {
 
   pr: {
     num: (n) => `PR #${n}`,
+    mr: (n) => `MR !${n}`,
     checks: (x) => `检查：${x}`,
     none: '无',
     state: { errore: '未通过', finito: '已通过', lavoro: '运行中', fermo: '无' }

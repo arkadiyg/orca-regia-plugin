@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.12.6 — 2026-12-29
+
+GitLab merge requests count in the Overview. It asks for the same capabilities and settings as 0.12.5, so updating needs no new approval; it runs no new command and sends nothing new.
+
+### Fixed
+
+- **With GitLab the "Pull requests" node always said "none open"** ([#44](https://github.com/cryptosecco/orca-regia-plugin/issues/44)). The panel only read the GitHub pull request of a workspace. A workspace with a GitLab merge request now counts as one open pull request.
+- **A merge request is written "MR !22"**, not "PR #22": on the line from the worker to the node, in the worker's tooltip and on the bot's card, in English and in Chinese.
+- **A merge request is never counted as failing** and never drawn in red: Orca gives its number and nothing else, so its checks read "none".
+- A workspace that has both a GitHub pull request and a GitLab merge request is counted as the pull request, which comes with a state and checks: once while it is open, not at all after it was merged or closed. The merge request is not read.
+
+### Thanks
+
+- **stefanone91**, for [#44](https://github.com/cryptosecco/orca-regia-plugin/issues/44), with the output of Orca's CLI that showed the cause.
+
+### Limits
+
+- **A merge request that was merged or closed keeps counting as open** until its workspace is removed: Orca's CLI does not say what state it is in. "checks: none" means Orca says nothing about them, not that there is no pipeline.
+- 0.12.6 was loaded in the real Orca panel with no errors, but on a Mac with no GitLab workspace. The GitLab part was tried only with invented data and with the example sent in the report (Orca 1.4.324 on Windows), never against a real GitLab project.
+- The cards of the board show the pull requests linked to an item as Orca writes them; that is unchanged. Links to other hosts (Bitbucket, Azure DevOps, Gitea) are not read.
+
 ## 0.12.5 — 2026-12-29
 
 The status bar says the number that is on the Queue tab. It asks for the same capabilities and settings as 0.12.4, so updating needs no new approval; it runs no new command and sends nothing new.

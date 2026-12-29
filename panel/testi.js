@@ -205,8 +205,8 @@ const TESTI = {
     notOrcaBotYet: 'not an Orca bot yet',
     workerOf: (nome, capo) => `${nome} · ${capo}'s worker`,
     noPr: 'no PR',
-    prChecks: (n, controlli) => `PR #${n}, checks: ${controlli}`,
-    workerPrLine: (nome, n) => `${nome} → PR #${n}`,
+    prChecks: (rif, controlli) => `${rif}, checks: ${controlli}`,
+    workerPrLine: (nome, rif) => `${nome} → ${rif}`,
     noRoom: 'no room here: they are all in the Office',
     noWorkerAgent: 'no worker has an agent inside',
     workersToPr: 'Workers → Pull requests',
@@ -632,6 +632,8 @@ const TESTI = {
   // Pull requests and their checks.
   pr: {
     num: (n) => `PR #${n}`,
+    // A GitLab merge request: GitLab writes them with "!".
+    mr: (n) => `MR !${n}`,
     checks: (x) => `checks: ${x}`,
     none: 'none',
     state: { errore: 'failing', finito: 'passed', lavoro: 'running', fermo: 'none' }

@@ -815,9 +815,21 @@ function conLaCli(a: { modello?: string; sforzo?: string }, g: { modello?: strin
 
 // ---------- CLI: schede, automazioni, bot, messaggi ----------
 
+/**
+ * Il numero della merge request di GitLab di una scheda. `orca worktree ps --json` dà solo quello, in `linkedGitLabMR`
+ * (visto con Orca 1.4.324): niente stato, controlli, titolo o indirizzo. Vale un intero sopra lo zero, anche scritto
+ * in sole cifre; qualunque altra cosa (zero, un testo, un oggetto) non è una merge request.
+ */
+function mrDiGitLab(x: unknown): number | null {
+  const n = typeof x === 'number' ? x : typeof x === 'string' && /^\s*\d{1,16}\s*$/.test(x) ? Number(x) : NaN
+  return Number.isSafeInteger(n) && n > 0 ? n : null
+}
+
 export function normaSchede(worktrees: Grezzo[], casa = '', modelli?: ModelliWorker): Scheda[] {
   return (worktrees ?? []).map((w) => {
     const pr = w.linkedPR
+    // Con tutte e due vale la PR di GitHub, che porta stato e controlli: una scheda ha una riga sola, e conta una volta.
+    const mr = pr ? null : mrDiGitLab(w.linkedGitLabMR)
     return {
       progetto: String(w.repo ?? ''),
       nome: String(w.displayName ?? ''),
@@ -838,7 +850,10 @@ export function normaSchede(worktrees: Grezzo[], casa = '', modelli?: ModelliWor
             stato: String(pr.state ?? ''),
             controlli: String(pr.checksStatus ?? pr.checks ?? '')
           }
-        : null,
+        : mr
+          ? // Una merge request: senza stato resta aperta (la regola della 0.12.4), e senza controlli non è mai rossa.
+            { numero: mr, titolo: '', stato: '', controlli: '', gitlab: true }
+          : null,
       agenti: (w.agents ?? []).map((g: Grezzo) => {
         const m = modelloDiAgente(g, w, modelli)
         return {

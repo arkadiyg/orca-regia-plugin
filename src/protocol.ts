@@ -28,7 +28,8 @@ export type Scheda = {
   bot: string | null
   terminali: number
   ultimaAttivita: number | null
-  pr: { numero: number | null; titolo: string; stato: string; controlli: string } | null
+  /** La PR della scheda. `gitlab`: è una merge request di GitLab, di cui Orca dà solo il numero (si scrive «MR !22»). */
+  pr: { numero: number | null; titolo: string; stato: string; controlli: string; gitlab?: true } | null
   agenti: AgenteScheda[]
 }
 
