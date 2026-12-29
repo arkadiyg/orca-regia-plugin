@@ -460,7 +460,8 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .dec-testa .prog { flex: 1; }
 .dec-cosa { font-size: 13.5px; line-height: 1.35; font-weight: 700; color: var(--testo); overflow-wrap: anywhere; }
 .chiede, .contesto { font-size: 11.5px; color: var(--testo2); overflow-wrap: anywhere; }
-.dec .chiede, .dec .contesto { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+/* La domanda sopra i tasti si legge intera, come nella fila: si accorcia solo il contesto, che c'è quando i tasti non ci sono. */
+.dec .contesto { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .chiede.muto { color: var(--tenue); }
 .dec .chiede:not(.muto) { color: var(--testo); }
 /* Le opzioni di una domanda sono tasti veri, uno per riga: lettera, etichetta (con la sua nota sotto) e,

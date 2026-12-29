@@ -299,12 +299,17 @@ const TESTI = {
     sentTo: (bot) => `Sent to ${bot}.`,
     copiesAndOpens: (chi) => `Nothing is sent from here: copies your answer and opens ${chi}'s chat.`,
     pickMany: 'You can pick more than one.',
-    moreInOrca: (bot) => `In Orca this question has more questions or options than fit here, or a text too long to show whole: answer it in ${bot}’s chat.`,
+    moreInOrca: (bot) => `In Orca this item has more questions or options than fit here, or a title or a text too long to show whole: answer it in ${bot}’s chat.`,
+    noTitle: (bot) => `This item has no title in Orca, so a choice sent from here would not say what it answers: answer it in ${bot}’s chat.`,
+    noTitleShort: 'Off: this item has no title, answer it in the chat',
+    noTitleRow: (bot) => `An item of this row has no title in Orca, so a choice sent from here would not say what it answers: answer in ${bot}’s chat.`,
+    noTitleRowShort: 'Off: an item of this row has no title, answer it in the chat',
+    noTitleWord: '(no title)',
     moreInOrcaShort: 'Off: answer this one in the chat',
     pickManyEach: (bot) => `You can pick more than one: each one goes to ${bot} on its own.`,
     sending: (scelta, bot) => `Sending ${scelta} to ${bot}…`,
     sent: (bot, ora, scelta) => `✓ Sent to ${bot}${ora ? ` at ${ora}` : ''}: ${scelta}. Regia does not answer the item: in Orca it changes when ${bot} records your choice.`,
-    changed: 'This question has changed: nothing was sent.',
+    changed: 'The title or the question has changed: nothing was sent.',
     notSent: (motivo, chi) => `Not sent: ${motivo} You can try again, or answer in ${chi}'s chat.`,
     notConfirmed: (motivo) => `Not confirmed: ${motivo}`,
     unknownError: 'unknown error.',
@@ -456,6 +461,110 @@ const TESTI = {
     askOutcome: { inviata: 'sent', gia: 'already had it', saltato: 'skipped', errore: 'not sent' },
     askFailed: (motivo) => `Nothing was sent: ${motivo}`,
     askClose: 'close'
+  },
+
+  // The board: the Queue as columns, one per item state. Columns follow Orca's states and are read-only.
+  board: {
+    mode: 'board',
+    label: 'The queue as a board',
+    colsLabel: 'Which column is shown',
+    cols: { tu: 'Needs you', corso: 'In progress', attesa: 'Waiting', previsti: 'Planned', fatti: 'Done' },
+    // The four urgency bands of the queue, inside every column.
+    bands: ['P0 · today and tomorrow', 'P1 · within 3 days', 'P2 · this week', 'P3 · when you can'],
+    decideNow: (n) => `decide now · ${n}`,
+    later: (n) => `then · ${n} more, by urgency`,
+    item: (n) => `item ${n}`,
+    noProject: 'no project',
+    inTerminal: 'in its terminal, no item',
+    // How long a card has been in its column. `d` is a duration, as «35 min».
+    since: { tu: (d) => `asked ${d} ago`, corso: (d) => `in progress for ${d}`, attesa: (d) => `waiting for ${d}`, previsti: (d) => `planned ${d} ago` },
+    closed: (d) => `closed ${d} ago`,
+    canceled: 'canceled',
+    waitsFor: 'waits for',
+    until: (when) => `until ${when}`,
+    workers: (n) => `${n} workers`,
+    noWorker: 'no worker linked',
+    pr: { open: 'open', draft: 'draft', merged: 'merged', closed: 'closed' },
+    checks: { failure: 'checks failing', pending: 'checks running' },
+    open: 'open',
+    close: 'close',
+    // The label of a one-line card: a click opens it.
+    openCard: (bot, title) => `${bot}: ${title}. Open the card`,
+    snoozed: (n) => `Snoozed in Orca · ${n}`,
+    doneLast: (n) => `closed in the last ${n} days`,
+    showDone: (n) => `Show the Done column: ${n} closed`,
+    hideDone: 'close',
+    empty: { tu: 'Nothing to decide now.', corso: 'Nothing in progress.', attesa: 'Nothing is waiting.', previsti: 'Nothing planned.', fatti: 'Nothing closed in the last days.' },
+    emptyFiltered: 'Nothing here with these filters.',
+    // The filters above the columns.
+    botCount: (name, n, you) => `${name}: ${n} open${you ? `, ${you} waiting on you` : ''}`,
+    project: 'project',
+    computer: 'computer',
+    allProjects: 'all projects',
+    allComputers: 'all computers',
+    thisComputer: 'this computer',
+    clear: 'clear filters',
+    // Dragging a card up or down, inside its column, changes its priority in Regia. Columns are read-only.
+    drag: {
+      grip: 'Drag up or down to change the priority, or press Alt+↑ and Alt+↓',
+      to: (p) => `→ P${p} in Regia`,
+      same: 'already here',
+      notState: 'the bot decides the state',
+      noteSame: (band) => `Already in ${band}. Inside a band the order is the queue’s: due date, stopped workers, then age.`,
+      noteColumn: (bot) => `Not moved: a column is the item’s state in Orca, and the state is ${bot}’s to change. Drag up or down for the priority; for the state, ask ${bot} in the chat.`,
+      noteColumnAgent: 'Not moved: this agent waits in its terminal, and only its answer moves it. Drag up or down for the priority.'
+    },
+    // «Ask the bot»: three moves between columns can be asked of the bot that has the item, by dragging or with the
+    // button on the card. The card shows the whole message first. Regia never changes the item.
+    ask: {
+      moves: { parti: 'start now', riprendi: 'resume now', rimetti: 'put back in Planned' },
+      hint: {
+        parti: (bot) => `Ask ${bot} to start this item now. You see the message before it goes.`,
+        riprendi: (bot) => `Ask ${bot} to stop waiting and resume this item now. You see the message before it goes.`,
+        rimetti: (bot) => `Ask ${bot} to put this item back in Planned. You see the message before it goes.`
+      },
+      // What the card in hand says over a column it can be asked into.
+      drop: { parti: 'start now: ask the bot', riprendi: 'resume now: ask the bot', rimetti: 'put back: ask the bot' },
+      dropAsked: 'already asked',
+      title: { parti: (bot) => `Ask ${bot} to start this now?`, riprendi: (bot) => `Ask ${bot} to stop waiting and resume?`, rimetti: (bot) => `Ask ${bot} to put this back in Planned?` },
+      goes: (bot) => `One message goes to ${bot}, about this item. Regia does not change the item: the card moves when ${bot} changes its state.`,
+      subject: 'Subject:',
+      preparing: 'Preparing the message…',
+      send: (bot) => `Send to ${bot}`,
+      sending: (bot) => `Sending to ${bot}…`,
+      cancel: 'Cancel',
+      // The line that stays on the card after the message went: `at` is a time, as «14:02».
+      asked: {
+        parti: (bot, at) => `asked ${bot} to start · ${at} · not moved yet`,
+        riprendi: (bot, at) => `asked ${bot} to resume · ${at} · not moved yet`,
+        rimetti: (bot, at) => `asked ${bot} to put it back · ${at} · not moved yet`
+      },
+      // Ten minutes later, with the item still where it was. `d` is a duration, as «12 min».
+      stale: {
+        parti: (bot, at, d) => `asked ${bot} to start at ${at}, ${d} ago: ${bot} has not moved it. You can ask again, or write in its chat.`,
+        riprendi: (bot, at, d) => `asked ${bot} to resume at ${at}, ${d} ago: ${bot} has not moved it. You can ask again, or write in its chat.`,
+        rimetti: (bot, at, d) => `asked ${bot} to put it back at ${at}, ${d} ago: ${bot} has not moved it. You can ask again, or write in its chat.`
+      },
+      shadow: (n, bot) => `item ${n}: asked, ${bot} has not moved it yet`,
+      // An item of a bot that lives on a paired server. Orca does not let a plugin mail a bot on another computer, so
+      // the request goes to the bot that coordinates on this computer, which passes it on; with no such bot it is not asked.
+      via: (bot, through) => `${bot} (through ${through})`,
+      goesVia: (through, bot, server) => `${bot} lives on the paired server ${server}, and Orca does not let Regia write to a bot on another computer. One message goes to ${through}, on this computer, asking it to pass this on to ${bot}. Regia does not change the item: the card moves when ${bot} changes its state.`,
+      server: (bot, server) => `${bot} lives on the paired server ${server}: Orca does not let Regia write to a bot on another computer. Ask in its chat.`,
+      noteAsked: (bot) => `Already asked: ${bot} has not moved it yet. Nothing was sent again.`,
+      // The worker did not answer the panel. Before the confirmation nothing can have been sent; after it, it may have.
+      noPreview: (reason) => `The message could not be prepared (${reason}): nothing was sent.`,
+      noAnswer: (reason) => `Regia did not answer (${reason}). Check the bot’s chat before asking again: the request may have reached it.`,
+      // Why a card dropped on another column was not asked for.
+      no: {
+        toYou: 'Not moved: only a bot can ask you something, so nothing goes into Needs you.',
+        fromYou: 'Not moved: this one waits for your answer. Use the buttons on the card.',
+        done: (bot) => `Not moved: closing an item is ${bot}’s call. Regia does not ask for it.`,
+        waiting: (bot) => `Not moved: Waiting needs a reason that ${bot} writes. Ask in the chat.`,
+        other: 'Not moved: Regia asks a bot for three moves only: start now, resume now, put back in Planned.',
+        server: (bot, server) => `Not moved: ${bot} lives on the paired server ${server}, and Orca does not let Regia write to a bot on another computer. Ask in its chat.`
+      }
+    }
   },
 
   // Due dates, in words.
@@ -880,7 +989,7 @@ const TESTI = {
     workerDownStale: 'The worker is not answering: what you see is the last data read.',
     openChatFallback: 'Cannot open the chat in Orca: taking you to its card.',
     cannotOpen: 'Cannot open it in Orca.',
-    questionChanged: 'This question has just changed: nothing was sent. Look at the card again.',
+    questionChanged: 'The title or the question of this item has just changed: nothing was sent. Look at the card again.',
     workerSlow: 'the worker took too long. Check the chat before trying again: the choice may have reached it.',
     workerNoAnswer: (codice) => `the worker did not answer (${codice}). Check the chat before trying again: the choice may have reached it.`
   },
@@ -894,7 +1003,149 @@ const TESTI = {
     groupsTitle: 'Orca groups',
     groupsFollow: 'Follow Orca’s groups',
     groupsNote: 'Reads the sidebar groups, the pins and the order of the bots from Orca’s local storage on this computer. Read-only.',
-    groupsFailed: (motivo) => `The choice was not saved: ${motivo}`
+    groupsFailed: (motivo) => `The choice was not saved: ${motivo}`,
+    // The «Board» section: the switch that lets the board ask a bot to move an item. Only where the switch exists.
+    askTitle: 'Board',
+    askSwitch: 'Ask the bot to move an item',
+    askNote: 'On the board, three moves can be asked of the bot that has the item: from Planned or Waiting to In progress, and from In progress back to Planned. You see the whole message and confirm it; then one message goes to that bot. Regia never changes the item. Off: the columns are read-only.',
+    askFailed: (motivo) => `The choice was not saved: ${motivo}`
+  },
+  // The guided start (avvio.js): the “Set up Regia” list on the Overview, the one-time confirmation before the first
+  // choice is sent, the one-line hint of each view, the single line for whoever updates, and the «Setup» section of [ prefs ].
+  avvio: {
+    title: 'Set up Regia',
+    done: (fatte, voci) => `${fatte} of ${voci} done`,
+    hide: 'hide',
+    note: 'Nothing here is required: Regia already works, read-only. Each step says what it changes before you turn it on.',
+    next: 'Next:',
+    all: (n) => `all ${n}`,
+    allSet: 'All set. Close this list when you like: it stays in [ prefs ], where you can reopen it.',
+    close: 'close',
+    stateDone: 'Done: ',
+    stateTodo: 'To do: ',
+    change: 'change',
+    whatChanges: 'What changes:',
+    ifOn: 'If you turn it on:',
+    whatSent: 'What is sent, and when:',
+    failed: (motivo) => `Nothing changed: ${motivo}`,
+    bot: {
+      name: 'Your bots are here',
+      done: (n, computer) => `Regia reads ${n} ${n === 1 ? 'bot' : 'bots'} from Orca${computer > 1 ? `, on ${computer} computers` : ''}. Read-only.`,
+      body: 'The names, pictures and states are the ones Orca gives. Regia asks Orca’s own CLI on this computer; nothing leaves it.'
+    },
+    coord: {
+      name: 'Does one bot coordinate the others?',
+      body: 'If one bot hands work to the others, tell Regia. Its items become your queue, grouped by project, and the Overview puts it in the middle. If not, nothing is wrong: Regia keeps showing every bot’s items, grouped by bot.',
+      doneBot: (bot) => `${bot} holds the queue.`,
+      doneNone: 'No coordinator: every bot’s items, by bot.',
+      suggested: (bot) => `Suggested: ${bot}.`,
+      // `a`: how many other bots it wrote to; `altri`: the most any other bot wrote to; `giorni`: how far back the messages read go, in days rounded up (not a number: unknown).
+      reasonMessages: (a, altri, giorni) => `It wrote to ${a} other bots ${typeof giorni !== 'number' ? 'in the messages Regia can read' : giorni <= 1 ? 'in the last 24 hours' : `in the last ${giorni} days`}; ${altri > 0 ? `no other bot wrote to more than ${altri}` : 'no other bot wrote to another bot'}.`,
+      reasonLead: (gruppo) => `You picked it as the lead of “${gruppo}”, the group pinned in Orca’s sidebar.`,
+      onlySuggests: 'Regia only suggests: you decide.',
+      noSuggestion: 'No suggestion: no bot stands out in the messages Regia can read.',
+      notRead: 'No suggestion yet: Orca’s CLI has not answered in full, so Regia has not read enough to suggest a bot.',
+      paused: 'paused',
+      use: (bot) => `Use ${bot}`,
+      another: 'another bot…',
+      anotherLabel: 'Another bot',
+      none: 'No coordinator',
+      changes: 'this sets “Bot that holds the queue” in Regia’s settings. Nothing is sent to any bot. Change it there, or here, at any time.',
+      savedBot: (bot) => `${bot} now holds the queue (“Bot that holds the queue”). Nothing was sent to any bot.`,
+      savedNone: 'No coordinator: the queue shows every bot’s items, by bot. Nothing was sent.'
+    },
+    choices: {
+      name: 'What should a click on an answer do?',
+      body: 'Bots ask you questions with options, and the Queue shows them as buttons. As installed, a click sends nothing: it copies your answer and opens the bot’s chat, where you paste it.',
+      keepSub: 'As installed. Regia never writes to a bot.',
+      askedSub: 'Each choice goes to the bot whose item it is.',
+      botSub: (bot) => `Every choice goes to ${bot}, also for another bot’s item.`,
+      sent: 'one message per click, from you, to that bot, with the item number and the option you picked. Regia does not answer the item itself: the item changes in Orca when the bot records your choice. Picking this sends nothing; only a click on an answer does.',
+      turnOn: 'Turn on sending',
+      keep: 'Keep it read-only',
+      doneOff: 'Nothing is sent: it copies your answer and opens the chat.',
+      doneAsked: 'It sends your choice to the bot that asked.',
+      doneBot: (bot) => `It sends your choice to ${bot}.`,
+      savedOff: 'Read-only kept: a click copies your answer and opens the chat.',
+      savedOn: (chi) => `Sending is on, to ${chi}. Nothing was sent: only a click on an answer sends.`
+    },
+    server: {
+      name: 'Read your paired servers too?',
+      body: (n, nomi) => `Orca names ${n} paired ${n === 1 ? 'server' : 'servers'}: ${nomi}. Regia is reading only this computer, so a bot that lives there shows with nothing about it.`,
+      on: 'on every refresh Regia also asks Orca’s CLI for the bots, items and workers of that server, so a refresh takes a little longer. What you click about one of those bots goes to its server. Nothing is sent to any bot now.',
+      read: (nome) => `Read ${nome}`,
+      readAll: 'Read every one',
+      keep: 'Keep it off',
+      doneOn: 'Paired servers are read next to this computer.',
+      doneOff: 'Off: only this computer is read.',
+      savedOn: 'Paired servers are read next to this computer. Nothing was sent to any bot.',
+      savedOff: 'Paired servers stay off.'
+    },
+    groups: {
+      name: 'Use the groups from Orca’s sidebar?',
+      body: 'Regia can show your bots in the same groups, pins and order as Orca’s sidebar, instead of the teams it works out by itself.',
+      on: 'Regia reads them from Orca’s local storage on this computer. Read-only: nothing in Orca changes, and nothing is sent.',
+      follow: 'Follow Orca’s groups',
+      keep: 'Keep Regia’s teams',
+      doneOn: 'Regia follows Orca’s groups, pins and order.',
+      doneOff: 'Regia keeps its own teams.',
+      savedOn: 'Regia follows Orca’s groups. Read-only.',
+      savedOff: 'Regia keeps its own teams.'
+    },
+    empty: {
+      title: 'No bots yet',
+      body: 'Regia shows the bots you create in Orca: what waits on you, who is working on what, and how the work reaches pull requests. Right now Orca lists no bots on this computer.',
+      one: 'Create a bot in Orca.',
+      two: 'It shows up here within a minute. There is nothing to set up first.',
+      again: 'Read Orca again',
+      cli: 'You do have bots? Then Regia is not reaching Orca’s CLI: check “Orca CLI executable” in Regia’s settings.'
+    },
+    first: {
+      title: 'Before your first send',
+      intro: 'This click sends a message.',
+      what: 'Here is what happens:',
+      one: (lettera, etichetta, bot, numero) => `“${lettera} · ${etichetta}” goes to ${bot} as a message from you about item ${numero}.`,
+      two: (bot) => `${bot} records it on the item.`,
+      three: 'Only then does the item change in Orca. Until it does, this row waits under “Sent, waiting for the bot”.',
+      // A row that answers several items at once: how many messages leave, and for which items.
+      introMany: (n) => `This click sends ${n} messages, one for each of these items:`,
+      oneMany: (lettera, etichetta, bot) => `“${lettera} · ${etichetta}” goes to ${bot} as a message from you about each item.`,
+      twoMany: (bot) => `${bot} records it on each item.`,
+      threeMany: 'Only then do the items change in Orca. Until they do, this row waits under “Sent, waiting for the bot”.',
+      changed: 'The title or the question changed while the explanation was open: it closed and nothing was sent. Start again from the option.',
+      send: (bot) => `Send to ${bot}`,
+      dont: 'Don’t send',
+      once: 'Shown once. From the next time a click sends right away.',
+      notSent: 'Nothing was sent. The explanation shows again at your next click.'
+    },
+    hint: {
+      panoramica: 'Who hands work to whom, live: you at the top, then your bots, the agents they started and the pull requests. Click a node to open it in Orca.',
+      coda: 'Everything that waits on you, in one order: the bots’ open items and the agents stopped in a terminal. Under each question a line says what a click on an option does. “board” shows the same queue as columns.',
+      flussi: 'The messages between bots, coordinators and workers, newest first. Read-only.',
+      ufficio: 'Every agent on this computer, by project: what it runs on and what it is doing right now.',
+      incroci: 'Two agents touching the same files. It needs the optional state file: without it this view stays empty, and that is not an error.',
+      gerarchia: 'Your teams and who reports to whom. Drawing them here sends nothing; “Apply to bots” sends each bot its rule, after a confirmation that shows the message.',
+      contesto: 'How full each agent’s context window is. It needs the optional state file.',
+      close: 'Close this hint. It will not show again.',
+      closed: 'Hint closed. You can show the hints again from [ prefs ].'
+    },
+    whatsNew: {
+      lead: 'New in 0.12:',
+      text: 'a short setup list for new installs. You are already set up, so it stays closed. It is in [ prefs ] if you want it.',
+      close: 'Close. It will not show again.'
+    },
+    prefs: {
+      title: 'Setup',
+      line: (fatte, voci) => `Setup list: ${fatte} of ${voci} done.`,
+      nothing: 'Setup list: nothing to set up yet.',
+      show: 'Show it on the Overview',
+      hide: 'Hide it',
+      hints: 'Show the view hints again',
+      where: 'What you closed is remembered in the plugin’s storage on this computer. Nothing leaves it.',
+      unfinished: 'setup not finished',
+      hidden: 'Setup list hidden. Reopen it from [ prefs ].',
+      hintsBack: 'The view hints show again, once each.'
+    }
   },
   // The language of the panel: the «EN / 中文» switch in the top bar (lingua.js).
   lingua: {

@@ -84,11 +84,17 @@ export type Edizione = {
   impostazioni?: (grezze: Record<string, unknown>) => Impostazioni
   mittente?: string
   oggettoScelta?: (numero: number) => string
-  corpoScelta?: (x: { numero: number; titolo: string; chiede: string; indice: number; quante: number; lettera: string; etichetta: string; multi: boolean; ora: string }) => string
+  corpoScelta?: (x: { numero: number; titolo: string; chiede: string; indice: number; quante: number; lettera: string; etichetta: string; nota: string; multi: boolean; ora: string }) => string
   scelteAllaCoda?: boolean
   tuttiIServer?: boolean
+  /** No guided start: no “Set up Regia” list, no confirmation before the first send, no view hints, no “what's new” line, and nothing kept about them. */
+  senzaAvvio?: boolean
   /** Orca's sidebar groups, pins and bot order are always read: no “Follow Orca's groups” switch in [ prefs ]. Without it the switch is there, and off until someone turns it on. */
   gruppiOrca?: boolean
+  /** The board can always ask a bot to move an item: no “Ask the bot to move an item” switch in [ prefs ]. Without it the switch is there, and off until someone turns it on. */
+  chiediAlBot?: boolean
+  /** For an item of a bot on a paired server, the board asks the bot that holds the queue on this computer to pass the move on. Without it such an item cannot be asked for. */
+  mosseTramite?: boolean
   /** A hierarchy saved before the “a bot may ask you directly” rule existed takes it as on. Without: as off, so nothing changes until someone picks it. */
   domandeDirette?: boolean
   mascotteNelPannello?: boolean

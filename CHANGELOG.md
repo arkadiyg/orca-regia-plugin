@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.12.4 — 2026-12-29
+
+The Queue as a board, a guided start for a new install, and asking a bot to move an item. The title of an item is now shown as it is sent.
+
+There were no 0.12.0, 0.12.1, 0.12.2 or 0.12.3 releases: what was prepared under those numbers is all in this version.
+
+It asks for the same capabilities and settings as 0.11.3, so updating needs no new approval. What it does that 0.11.3 did not:
+
+- it runs one new command of the Orca CLI, a read: `bot item list --status done,canceled --limit 20 --bot <id>`, for the items a bot closed lately;
+- it lists the keys of its own storage when it starts, to tell a new install from an update;
+- it writes one of its own settings, "Bot that holds the queue", and only when you click "Use <bot>" or "No coordinator" in the guided start;
+- it can send one new kind of message, off by default: with **Ask the bot to move an item** turned on in **[ prefs ]**, confirming a move on the board runs `orca orchestration send --to bot:<id> --item <number> --type handoff`, once, to the bot that has the item;
+- the messages it already sent for a choice change their text slightly (under "Changed").
+
+### Added
+
+- **The Queue as a board.** A third way to look at the Queue, next to "one queue" and "by project": the same items in columns, one per state the item has in Orca. The list is unchanged.
+  - **Needs you** has the questions, with the options as buttons on the card. **In progress**, **Waiting** and **Planned** say what works on the item, what it waits for, and its pull requests. **Done** has the items closed in the last 7 days, 20 at most, and starts closed.
+  - In each column the first five cards are open; the others are one line and open with a click.
+  - Drag a card up or down inside its column to change its priority (Alt+↑ and Alt+↓ from the keyboard). That sets the priority in Regia, as the P mark does, and sends nothing.
+  - Filters: the strip of bot pictures, a project menu and a computer menu.
+  - In a panel narrower than 520 px one column shows at a time, picked from tabs.
+- **A guided start.** A short "Set up Regia" list on the Overview of a new install, two to five steps: your bots, whether one bot coordinates the others, what a click on an answer does, your paired servers, the groups of Orca's sidebar. Nothing in it is required, every step says what it changes before you turn it on, and you can hide the list and reopen it from **[ prefs ]**.
+  - Regia can suggest the bot that coordinates, with the numbers it used; you decide. "Use <bot>" and "No coordinator" write the one setting named above. Nothing is sent to any bot.
+  - **Before the first choice you send from the Queue, the row explains what is about to happen**, once: the option goes to the bot as a message from you, and the item changes in Orca only when the bot records it. "Send" then sends as before; "Don't send" sends nothing.
+  - One line under the heading of each view the first time you open it, and "No bots yet" on an Overview with no bots.
+  - If you update from an earlier version you see one line, "New in 0.12", once. The list stays closed and is in **[ prefs ]**. If choices are not sent today and you turn sending on later, you see the explanation before the first send too.
+  - What you closed, hid or answered is kept in the plugin's own storage on your computer. Nothing leaves it.
+- **Ask the bot to move an item, from the board.** A switch in **[ prefs ]**, off by default. With it off the columns are read-only: a card dropped on another column goes back and says why. With it on, three moves can be asked of the bot that has the item: **start now** (Planned to In progress), **resume now** (Waiting to In progress) and **put back in Planned** (In progress to Planned). Never into or out of Needs you, never into Done, never into Waiting.
+  - Drag the card to the other column, or click the button on the card. The card opens a confirmation with the whole message and who it goes to. "Send" sends exactly that text, and is off for a moment after the confirmation appears, so a double click sends nothing.
+  - **Regia never changes the item.** One message goes to the bot. The card stays where it is, marked "asked … · not moved yet", and moves when the bot changes the item's state. While a request is open it cannot be asked twice; after ten minutes with no change the button comes back.
+  - The item is read again from Orca a moment before sending: if its state, its title or its bot changed since the preview, nothing is sent.
+  - The message is a handoff, not a status: in Orca a status wakes nobody. The choices of the Queue, "Apply to bots" and "Ask the bots to set it" are still status messages.
+- What did not go is in the plugin's log. When a confirmed move, or a choice clicked in the Queue, is refused by Orca or gets no answer, the plugin writes one line to its log (`orca plugin logs <plugin>`): the bot, the item, the move or the option, Orca's error and the command that was run. The message body is never in it.
+
+### Changed
+
+- **The title you read is the title the bot receives.** Wherever a click can send something (the rows of the Queue, "Decide now", the cards of the board, the confirmations), the title is now the item's whole title as the bot wrote it, on one line, up to 200 characters, with file paths complete. The other tabs, the status bar and the Overview keep the short title.
+  - A choice or a move is sent only if the item's title in Orca is still, character for character, the one that was on screen when you clicked. If it changed, nothing is sent and the row says so.
+  - If an item has no title, or its title is longer than 200 characters, its buttons are off and a line says to answer in the bot's chat.
+- **Characters that are not drawn are removed** from titles, questions, options and notes, on screen and in the message alike. Emoji stay as they were written.
+- **In "Decide now" the question is shown whole**, on as many lines as it needs.
+- **The note of the option you clicked is in the message**, on a line of its own after the choice. An option with no note adds no line.
+- **The message says which of its texts are quoted from the item**: one more line after the first in a choice; in the messages of the board the title follows on its own line.
+- One more read on each round: the closed items of one bot, in turn. The first round after the panel opens, and **[ refresh ]**, read them for every bot.
+
+### Fixed
+
+- **The Overview counted merged and closed pull requests as open** ([#43](https://github.com/cryptosecco/orca-regia-plugin/issues/43)). The "Pull requests" node now counts only the ones still open, and only those can count as failing. On a bot's card and on the cards of the board, the checks of a merged or closed pull request are no longer red; its state stays written next to it. When Orca gives no state (an older CLI) the pull request counts as open, as before.
+
+### Thanks
+
+- **arkadiyg**, for the report about how an item's title is shown.
+- **woollover**, for [#43](https://github.com/cryptosecco/orca-regia-plugin/issues/43), with the cause and the line.
+
+### Limits
+
+What was tried, and what was not:
+
+- **This package itself, installed in Orca, was not tried.** It was run through its tests, with made-up bots and items against a stand-in for Orca and its CLI, and on the demo page at 320, 545 and 1100 px, light and dark, in English and Chinese.
+- **The guided start was never run inside Orca.** Telling a new install from an update, writing the setting and reading the state were tried only against the stand-in, never against a real Orca.
+- **The board was looked at once with real data**, in a development build of its first version, on a page outside Orca's panel; nothing was clicked or dragged there. Dragging was tried on the demo page with a mouse, and with simulated touch only, not on a touch screen.
+- **Asking a bot was tried once for real**, in a development build, before the last changes: a "start now" to a bot on the same computer was sent and arrived, and one to a bot on a paired server was refused by Orca. Since then no message was sent to a real bot: the texts of this version's messages and the line in the log were tried against the stand-in CLI only. Whether a bot of yours acts on the handoff, and how fast, is to be seen.
+- Not tried: a real screen reader, and Windows.
+
+How it works:
+
+- **An item of a bot on a paired server cannot be asked for from the board.** Orca refuses mail to another computer from a plugin. The button is off and the card says to ask in the bot's chat.
+- **Regia cannot tell whether the bot read the message**: it only sees the item's state.
+- **Outside Orca** (a page that shows the panel without the plugin's worker) nothing can be asked: the board is read-only.
+- **Inside a band of the board there is no order by hand**: the order is the queue's.
+- **The project filter needs the title format**: a project is read from a title only when it starts with the priority dot. Other items are under "no project".
+- **Rows are taller where titles are long**, and a title longer than 200 characters turns the buttons of its item off.
+- **A panel page left open from before the update sends nothing** and asks you to reload the panel.
+- **Bots that parse the choice message by position** find one more line near the top, and one more after the choice when the option has a note.
+
 ## 0.11.3 — 2026-12-28
 
 It asks for the same capabilities and settings as 0.11.1, so updating needs no new approval. It runs no new command of the Orca CLI and sends nothing new. It reads one more folder, and only in the case under "Added".

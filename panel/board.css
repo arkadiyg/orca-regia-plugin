@@ -1,0 +1,191 @@
+/* La Queue come board (board.js): colonne per stato, ogni colonna divisa nelle quattro fasce d'urgenza, carte.
+   Solo i token di regia.css (e dei template di colors.css): nessun colore scritto qui, così i quattro template e i
+   due temi valgono anche per la board. Le foto, il segno P, la domanda e i suoi tasti sono quelli della fila. */
+
+/* I due menu accanto al titolo: progetto e computer. */
+.vboard .fila-testa { align-items: center; }
+.kb-filtri { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-left: auto; font-size: 11.5px; color: var(--tenue); }
+.kb-filtro { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.kb-filtro select { appearance: none; -webkit-appearance: none; max-width: 170px; padding: 2px 22px 2px 8px; border: 1px solid var(--riga); border-radius: 0; color: var(--testo); font: inherit;
+  background: var(--sup) linear-gradient(45deg, transparent 50%, var(--tenue) 50%) no-repeat right 9px center / 5px 5px; }
+.kb-filtro select:hover { border-color: var(--menta2); }
+.kb-filtro select.scelto { border-color: var(--menta); color: var(--menta); }
+
+/* Le schede delle colonne: solo a pannello stretto, dove si legge una colonna alla volta. */
+.kb-schede { display: none; }
+
+/* Le colonne */
+.kb { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 34px; gap: 10px; align-items: start; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--riga); }
+.kb.con-fatti { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 0.85fr); }
+/* Una colonna è un bordo, senza un fondo suo: i testi tenui restano sul fondo della pagina, dove si leggono in ogni tema. */
+.kb-col { min-width: 0; border: 1px solid var(--riga2); --c: var(--testo); }
+.kb-col.tu { --c: var(--ambra); } .kb-col.corso { --c: var(--blu); } .kb-col.fatti { --c: var(--verde); } .kb-col.zero { --c: var(--tenue); }
+.kb-t { display: flex; align-items: baseline; gap: 8px; padding: 7px 9px 6px; border-bottom: 1px solid var(--riga2); }
+.kb-t h3 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 11.5px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--c); }
+.kb-n { font-weight: 700; color: var(--c); }
+.kb-dice { margin-left: auto; font-size: 10.5px; color: var(--tenue); white-space: nowrap; }
+.kb-chiudi { margin-left: auto; font-size: 11px; white-space: nowrap; color: var(--menta); }
+.kb-c { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 8px 7px 9px; }
+.kb-c ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.kb-vuoto { padding: 14px 6px; border: 1px dashed var(--riga2); text-align: center; font-size: 11.5px; color: var(--tenue); }
+.kb-sotto { font-size: 11px; padding: 0 2px; }
+.kb-stretta { display: none; }
+
+/* Le fasce d'urgenza dentro una colonna. Una fascia vuota c'è ma non si vede. */
+.kb-banda { min-width: 0; --p: var(--tenue); }
+.kb-banda.f0 { --p: var(--p0); } .kb-banda.f1 { --p: var(--p1); } .kb-banda.f2 { --p: var(--p2); }
+.kb-banda.vuota { display: none; }
+.kb-banda h4 { display: flex; align-items: center; gap: 7px; margin: 0; padding: 0 2px 5px; font-size: 11px; font-weight: 400; line-height: 1.3; color: var(--tenue); }
+.kb-banda h4 i { width: 8px; height: 8px; flex: none; background: var(--p); }
+.kb-banda.f3 h4 i { background: none; border: 1.5px solid var(--tenue); }
+.kb-banda h4 small { font: inherit; color: var(--tenue); }
+.kb-poi { display: flex; align-items: center; gap: 6px; margin: 2px 2px; font-size: 10.5px; color: var(--tenue); }
+.kb-poi::before, .kb-poi::after { content: ""; flex: 1; height: 1px; background: var(--riga2); }
+
+/* I gruppi chiusi in fondo a una colonna: le risposte mandate, gli item rinviati in Orca. */
+.kb-piega { padding-top: 7px; border-top: 1px solid var(--riga2); }
+.kb-piega > button { display: flex; gap: 6px; width: 100%; font-size: 11.5px; color: var(--tenue); }
+.kb-piega > button:hover { color: var(--testo); }
+.kb-piega > ol { margin-top: 7px; }
+
+/* «Done» chiusa: una costa col numero. */
+.kb-col.costa { align-self: stretch; }
+.kb-costa { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; height: 100%; min-height: 220px; padding: 9px 0; color: var(--tenue); }
+.kb-costa:hover { color: var(--testo); background: var(--pan2); }
+.kb-costa .num { font-weight: 700; color: var(--testo2); }
+.kb-v { writing-mode: vertical-rl; font-weight: 700; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--verde); }
+
+/* Le carte */
+.kc { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; padding: 7px 8px 8px; border: 1px solid var(--riga2); background: var(--sup); --p: var(--tenue); }
+.kc.f0 { --p: var(--p0); } .kc.f1 { --p: var(--p1); } .kc.f2 { --p: var(--p2); }
+/* Sul tema chiaro il giallo di P2 scritto su una carta bianca non arriva a 4,5:1: qui è un po' più scuro. La lista non cambia. */
+html.light .vboard .kc.f2 { --p: color-mix(in srgb, var(--p2) 78%, var(--testo)); }
+html.light .vboard .kc .fp.p2, html.light .vboard .kc .fp-s.p2 { --pc: color-mix(in srgb, var(--p2) 78%, var(--testo)); }
+.kc:hover { border-color: var(--riga); }
+.kc-su { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.kc-su .fpfp { width: 26px; height: 26px; }
+.kc-su .fpfp .pfp { --lato: 26px; }
+.kc-su .fpfp .pfp.sigla-q b, .kc-su .fpfp .segno-t b { font-size: 10.5px; }
+.kc-su .fpfp > .su-server { width: 12px; height: 12px; right: -4px; bottom: -4px; }
+.kc-su .non-agg { flex: none; }
+.kc-chi { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); line-height: 1.25; }
+.kc-chi b { font-weight: 600; color: var(--testo2); }
+.kc-chi .srv-nome { font-size: 10px; color: var(--tenue); }
+.kc-su .fp { flex: none; }
+.kc-prog { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 10.5px; color: var(--tenue); }
+.kc-prog .taglia { letter-spacing: 0.04em; text-transform: uppercase; }
+.kc-it { flex: none; color: var(--tenue); }
+/* Su una carta aperta il titolo si legge intero: è quello che parte nel messaggio. Si accorcia solo dove non c'è un tasto che manda. */
+.kc-t { font-weight: 700; line-height: 1.38; color: var(--testo); overflow-wrap: anywhere; }
+.kc.compatta .kc-t, .kc.ferma .kc-t, .kc.agente .kc-t { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.kc-m { display: flex; flex-wrap: wrap; gap: 0 9px; min-width: 0; font-size: 11px; color: var(--tenue); }
+.kc-m > * { min-width: 0; overflow-wrap: anywhere; }
+.kc-m .mot { color: var(--p); }
+.kc-m .dop { color: var(--menta); }
+.kc-annullata { color: var(--ambra); }
+.kc-w { padding-left: 7px; border-left: 2px solid var(--riga); font-size: 11px; color: var(--testo2); overflow-wrap: anywhere; }
+.kc-fino { color: var(--ambra); }
+.kc-l { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; font-size: 10.5px; }
+.kc-l .su-cosa { margin-top: 0; font-size: 10.5px; }
+.kc-chip { display: inline-block; max-width: 100%; min-width: 0; padding: 0 5px; border: 1px solid var(--riga2); line-height: 17px; color: var(--testo2); overflow-wrap: anywhere; }
+.kc-chip.lav { border-color: var(--blu); color: var(--blu); }
+.kc-chip.no { border-style: dashed; color: var(--tenue); }
+.kc-chip.pr { color: var(--menta2); }
+.kc-chip.c-errore .kc-ctl { color: var(--rosso); }
+.kc-q { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 2px; padding-top: 6px; border-top: 1px solid var(--riga2); }
+.kc-q.chiusa { gap: 2px; margin-top: 0; padding-top: 0; border-top: 0; }
+.kc-q .chiede { color: var(--testo); }
+.kc-q.chiusa .chiede { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--testo2); }
+.kc-q .scelta { padding: 4px 8px; }
+.kc-q .va-a, .kc-q > .muto { font-size: 10.5px; }
+.kc-piede { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 11px; }
+.kc-apri { font-size: 11px; }
+.kc.compatta { gap: 2px; }
+.kc.compatta .kc-t { -webkit-line-clamp: 2; font-weight: 600; }
+/* Una carta di una riga, dopo le prime di «In progress», «Waiting» e «Planned»: foto, nome, titolo, P. Un clic la apre. */
+.kc.riga { padding: 4px 8px; }
+.kc-riga-apre { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 7px; padding: 3px 0; text-align: left; color: var(--testo2); }
+.kc-riga-apre b { flex: 0 1 auto; max-width: 34%; font-weight: 400; }
+.kc-riga-apre span { flex: 1; font-weight: 600; color: var(--testo); }
+.kc.riga .kc-su { gap: 6px; }
+.kc.riga .kc-su .fpfp { width: 20px; height: 20px; }
+.kc.riga .kc-su .fpfp .pfp { --lato: 20px; }
+.kc-riga-apre:hover span { color: var(--menta); }
+.kc.ferma .kc-t { font-weight: 600; color: var(--testo2); }
+.kc-ok { font-size: 11px; color: var(--verde); overflow-wrap: anywhere; }
+/* Il menu della priorità, sulla carta: quello della fila, senza il rientro della riga. */
+.kc .fp-menu { padding: 6px 0 0; border-top: 1px solid var(--riga2); margin-top: 2px; }
+.kc .fp-menu .fp-s { flex: 1 1 auto; white-space: normal; }
+
+/* Trascinare una carta su e giù: la presa (col dito si trascina da lì, e lì la pagina non scorre), la copia che segue
+   il puntatore, le fasce della sua colonna che si aprono per riceverla, le altre colonne che si spengono. */
+.kc-presa { flex: none; display: grid; place-items: center; align-self: stretch; width: 14px; margin: -4px -3px -4px -5px; color: var(--spento); font-size: 13px; line-height: 1; letter-spacing: -2px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.kc[data-trascina]:hover .kc-presa { color: var(--tenue); }
+.kc-nota { padding: 4px 7px; border-left: 2px solid var(--ambra); background: var(--avviso-f); font-size: 11px; line-height: 1.4; color: var(--testo); overflow-wrap: anywhere; }
+html.trascina, html.trascina * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.kc.via { opacity: 0.35; }
+.kc-fantasma { position: fixed; z-index: 30; left: 0; top: 0; margin: 0; pointer-events: none; list-style: none; border-color: var(--menta); background: var(--sup); box-shadow: 0 14px 34px var(--ombra, var(--inchiostro)); }
+.kc-fantasma .kc-q, .kc-fantasma .kc-l, .kc-fantasma .kc-w, .kc-fantasma .fp-menu, .kc-fantasma .kc-nota, .kc-fantasma .kc-apri { display: none; }
+.kc-dice { margin-top: 3px; padding: 3px 6px; font-size: 11px; font-weight: 700; background: var(--menta); color: var(--inchiostro); }
+.kc-dice.no { background: var(--tenue); }
+.kb.trascina .kb-col.origine .kb-banda.vuota { display: block; }
+.kb.trascina .kb-col.origine .kb-banda.vuota > ol { min-height: 30px; border: 1px dashed var(--riga); }
+.kb.trascina .kb-col.origine .kb-banda.su > ol { outline: 1px solid var(--menta); outline-offset: 2px; background: color-mix(in srgb, var(--menta) 9%, transparent); }
+.kb.trascina .kb-col.origine .kb-banda.su > h4 { color: var(--menta); }
+.kb.trascina .kb-col:not(.origine) { opacity: 0.45; }
+.kb.trascina .kb-col.su:not(.origine) { border-style: dashed; }
+
+/* «Ask the bot»: il tasto della mossa sulla carta, la conferma col messaggio intero, la riga «asked … · not moved yet»,
+   l'ombra tratteggiata nella colonna d'arrivo, e la colonna della mossa che resta accesa mentre si trascina. */
+.kc-mosse { justify-content: flex-end; }
+.kc-mossa { font-size: 11px; font-weight: 700; }
+.kc-mossa:disabled { color: var(--tenue); cursor: default; text-decoration: none; }
+.kc-no-mossa { font-size: 10.5px; line-height: 1.4; color: var(--tenue); overflow-wrap: anywhere; }
+.kc-fantasma .kc-no-mossa { display: none; }
+.kc-chiesta { padding: 3px 7px; border-left: 2px dashed var(--menta2); font-size: 11px; line-height: 1.4; color: var(--testo2); overflow-wrap: anywhere; }
+.kc-chiesta.ferma { border-left: 2px solid var(--ambra); background: var(--avviso-f); color: var(--testo); }
+.kc.chiede { border-color: var(--menta2); }
+.kc-conferma { display: grid; gap: 5px; margin-top: 2px; padding: 7px 8px; border: 1px solid var(--menta2); font-size: 11.5px; line-height: 1.45; min-width: 0; cursor: default; }
+.kc-conferma .muto { color: var(--testo2); }
+.kc-conferma:focus-visible { outline: 1px solid var(--menta); outline-offset: 1px; }
+.kc-conferma-t { font-weight: 700; color: var(--testo); user-select: none; -webkit-user-select: none; }
+.kc-messaggio-o { color: var(--testo); overflow-wrap: anywhere; }
+.kc-messaggio { margin: 0; padding: 6px 8px; border-left: 2px solid var(--menta2); background: var(--pan2); color: var(--testo); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.kc-conferma-tasti { justify-content: flex-start; align-items: center; gap: 6px 14px; }
+.kc-conferma-tasti .tasto { padding: 3px 12px; font-weight: 700; }
+.kc-conferma-tasti .tasto:disabled { border-color: var(--riga); color: var(--tenue); background: none; cursor: default; }
+.kb-ombre { display: grid; gap: 5px; margin-bottom: 8px; }
+.kc.ombra { gap: 1px; padding: 5px 8px; border-style: dashed; background: none; font-size: 11px; color: var(--tenue); }
+.kc.ombra b { font-weight: 600; color: var(--testo2); }
+.kc-fantasma .kc-conferma, .kc-fantasma .kc-chiesta, .kc-fantasma .kc-mosse { display: none; }
+.kb.trascina .kb-col.ammessa { opacity: 1; border-style: dashed; }
+.kb.trascina .kb-col.ammessa.su { border-color: var(--menta); background: color-mix(in srgb, var(--menta) 7%, transparent); }
+
+/* Tra 520 e 900 px le colonne non ci stanno: scorrono in orizzontale, larghe quanto basta per leggere una carta. */
+@container app (max-width: 900px) {
+  .kb, .kb.con-fatti { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 262px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 8px; }
+  .kb:not(.con-fatti) { grid-template-columns: repeat(4, 262px) 34px; grid-auto-flow: row; }
+  .kb-col { scroll-snap-align: start; }
+}
+/* Sotto i 520 px, il pannello laterale: una colonna alla volta, scelta dalle schede; le foto dei bot su una riga che scorre. */
+@container app (max-width: 520px) {
+  .vboard .fila-bot { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; }
+  .vboard .fb { flex: none; }
+  .kb-filtri { margin-left: 0; flex-basis: 100%; }
+  .kb-filtro select { max-width: 132px; }
+  .kb-schede { display: flex; }
+  .kb, .kb.con-fatti, .kb:not(.con-fatti) { display: block; overflow: visible; margin-top: 10px; padding-top: 0; border-top: 0; }
+  .kb-col { display: none; border: 0; background: none; }
+  .kb-col.attiva { display: block; }
+  .kb-t, .kb-costa { display: none; }
+  .kb-c { padding: 0; }
+  .kb-stretta { display: grid; }
+  .kc-presa { width: 24px; min-height: 28px; margin-left: -8px; font-size: 15px; }
+}
+/* Col dito la presa è più larga: 24 px, la misura minima di un bersaglio. */
+@media (pointer: coarse) {
+  .kc-presa { width: 24px; min-height: 28px; margin-left: -8px; font-size: 15px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kc, .kb-costa { transition: background-color 0.14s ease-out, border-color 0.14s ease-out; }
+}
