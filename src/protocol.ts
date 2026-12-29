@@ -73,6 +73,33 @@ export type Quesito = {
   multi: boolean
 }
 
+/**
+ * Le tre mosse che la board può chiedere al bot che ha l'item, e nessun'altra: `parti` (Planned → In progress),
+ * `riprendi` (Waiting → In progress), `rimetti` (In progress → Planned). Mai verso o da «Needs you», mai verso «Done»
+ * o «Waiting».
+ */
+export type Mossa = 'parti' | 'riprendi' | 'rimetti'
+/** L'anteprima di `regia.sposta`: il messaggio intero che partirebbe, a chi, e l'impronta che la conferma deve riportare. */
+export type AnteprimaSposta = {
+  impronta: string
+  uid: string
+  mossa: Mossa
+  bot: string
+  nome: string
+  numero: number
+  titolo: string
+  oggetto: string
+  corpo: string
+  /** L'item è di un bot di un server abbinato: il messaggio va a questo bot di qui, che coordina, e gli chiede di girare la richiesta. */
+  tramite?: { bot: string; nome: string; server: string }
+}
+/**
+ * Com'è andata la conferma di `regia.sposta`: `inviata` (anche quando una richiesta uguale era già aperta: allora
+ * `gia`, e non è partito niente), `cambiata` (l'item non è più com'era nell'anteprima: non è partito niente), `spento`
+ * (la funzione è spenta) o `errore`.
+ */
+export type EsitoSposta = { stato: 'inviata'; mossa: Mossa; quando: number; gia?: true } | { stato: 'cambiata' | 'errore' | 'spento'; motivo: string }
+
 /** Una scelta mandata con un clic al bot scelto nel menu «Send choices to»: quale opzione, e quando; `server`: l'item è di quel server abbinato. */
 export type SceltaInviata = { o: number; quando: number; server?: string }
 
@@ -96,7 +123,7 @@ export type LinguaScelta = { lingua: 'en' | 'zh-CN'; quando: number }
 export type ServerScelto = { via: string; nome: string }
 
 /** Cosa chiede il pannello al worker quando si preme un'opzione: solo la voce, l'evento della domanda e due numeri. */
-export type RichiestaScelta = { item: string; evento: string; q: number; o: number; /** L'impronta della domanda com'era disegnata sul tasto premuto (`Domanda.impronta`): senza, non parte niente. */ impronta: string }
+export type RichiestaScelta = { item: string; evento: string; q: number; o: number; /** L'impronta della domanda com'era disegnata sul tasto premuto (`Domanda.impronta`): senza, non parte niente. */ impronta: string; /** Dalla 0.12.4: la pagina che manda disegna, accanto ai tasti, il titolo com'è nel messaggio. È solo un segno, non un testo: senza, non parte niente. */ titolo: true }
 
 /**
  * Com'è andata: `inviata` (anche quando era già partita prima: allora `gia`), `cambiata` (la domanda non è
@@ -209,7 +236,14 @@ export type Bot = {
     rinviataA?: number
     /** Cosa aspetta l'item, come lo scrive il bot (`wait.text`), in una riga. Assente: non lo dice. */
     attende?: string
+    /** Le stesse PR di `pr`, con lo stato che Orca ne sa. Assente: nessuna. */
+    prStato?: PrDiVoce[]
   }[]
+  /**
+   * Gli item chiusi (fatti o annullati), dal più recente, come li dà la lettura a parte: al massimo venti. Assente:
+   * quella lettura non è ancora arrivata, o la CLI non la conosce.
+   */
+  chiusi?: { uid: string; numero: number; titolo: string; stato: string; chiusaIl: number | null; nota?: string; pr?: PrDiVoce[] }[]
   worker: Scheda[]
   /**
    * Gli agenti che questo bot ha avviato e che ci sono ancora: prima chi aspetta, poi chi è in errore,
@@ -357,6 +391,18 @@ export type Attesa = {
   apri: Bersaglio | null
 }
 
+/**
+ * Una PR collegata a un item: `ref` com'è scritta da Orca (`owner/repo#12`); `stato` (`open`, `draft`, `merged`, `closed`) e
+ * `controlli` (`success`, `failure`, `pending`, `neutral`) solo quando Orca li sa.
+ */
+export type PrDiVoce = { ref: string; stato?: string; controlli?: string }
+
+/**
+ * Un item chiuso, per la colonna «Done» della board. `uid` porta sempre il bot davanti. `progetto` e `testo`: dal titolo,
+ * come per una voce aperta (vuoto: il titolo non dice il progetto). `chiusaIl`: quando è stato chiuso (ms).
+ */
+export type VoceChiusa = { uid: string; numero: number; titolo: string; progetto: string; testo: string; stato: string; chiusaIl: number; nota?: string; bot: string; botId: string; pr?: PrDiVoce[]; server?: ServerDiBot }
+
 /** Un task nella coda dell'orchestratore: un suo item, e solo suo. */
 export type VoceCoda = {
   uid: string
@@ -411,6 +457,22 @@ export type VoceCoda = {
    * aspettano, col motivo, e coi tasti spenti. Regia non scrive sull'item: «mandata», non «risposta».
    */
   inviata?: { quando: number; fermo?: true }
+  /**
+   * Dalla board è stato chiesto al bot di spostare l'item (`regia.sposta`), e l'item è ancora nella colonna in cui era:
+   * quale mossa, e quando è partito il messaggio. Regia non riscrive l'item: la carta resta dov'è finché il bot non
+   * cambia lo stato, e allora il campo sparisce. `fermo`: sono passati dieci minuti e il bot non l'ha spostato: la
+   * carta lo dice e si può chiedere di nuovo.
+   * `tramite`: la richiesta è passata dal bot che coordina (il suo nome), perché l'item è di un bot di un server abbinato.
+   */
+  chiesta?: { mossa: Mossa; quando: number; fermo?: true; tramite?: string }
+  /** Le PR collegate, con lo stato che Orca ne sa. Assente: nessuna. */
+  pr?: PrDiVoce[]
+  /** Quanti worker collegati all'item stanno lavorando adesso. Assente: nessuno. */
+  lavorano?: number
+  /** Il progetto letto dal titolo, anche quando la corsia (`progetto`) è il bot. Assente: il titolo non lo dice. */
+  progettoTitolo?: string
+  /** Solo per una voce di `rinviateVoci`: fino a quando è rinviata in Orca (ms). */
+  rinviataA?: number
 }
 
 /** La priorità che si mostra (null: nessuna, né scelta né scritta nel titolo), la fascia d'urgenza e i motivi, solo calcolati. */
@@ -424,12 +486,15 @@ export type Precedenza = import('./precedenza').Precedenza
  * `diItem`: solo per un agente che è il worker di una consegna collegata a un item che non aspetta una risposta (in corso,
  * in attesa, previsto) o che è rinviato in Orca: il numero dell'item e, se l'item è nella fila, il suo `uid`.
  * `gemelle`: gli uid delle voci dello stesso bot con la stessa domanda, che nel pannello stanno in questa riga e non ne
- * hanno una loro. `aspetta`: è una riga che aspetta una risposta non ancora mandata, cioè una di quelle che si contano;
- * una voce che sta nella riga di un'altra non lo porta mai.
+ * hanno una loro (la regola è `stessaDomanda` in norma.ts). `aspetta`: è una riga che aspetta una risposta non ancora
+ * mandata, cioè una di quelle che si contano; una voce che sta nella riga di un'altra non lo porta mai.
  */
 export type VoceFila = { uid: string; tipo: 'item' | 'agente'; bot: string; botId: string | null; precedenza: Precedenza; doppioni: string[]; gemelle?: string[]; aspetta?: true; diItem?: { numero: number; uid?: string; rinviato?: true } }
 
-/** Come la vista Queue mostra la coda: la fila unica (il default) o le corsie. */
+/**
+ * Come si contano le cose che aspettano: come la fila unica (anche per la board, che ne disegna le stesse righe in
+ * colonne) o come le corsie. Il pannello ricorda tre modi di guardare la Queue; per contare sono due.
+ */
 export type ModoCoda = 'fila' | 'corsie'
 
 export type Coda = {
@@ -450,13 +515,18 @@ export type Coda = {
   fila: VoceFila[]
   /** Quanti item aperti sono rinviati in Orca (`snoozedUntil` nel futuro): non sono in `voci`, `altre` o `fila`. */
   rinviate: number
+  /** Gli stessi item rinviati, come voci, con `rinviataA`: quello che torna per primo in cima. Non stanno in `voci`, `altre` o `fila`. */
+  rinviateVoci: VoceCoda[]
+  /** Gli item chiusi negli ultimi sette giorni, di tutti i bot, dal più recente: al massimo venti. Vuoto: nessuno, o non ancora letti. */
+  chiuse: VoceChiusa[]
   /** I titoli si leggono nel formato col pallino (l'impostazione «Read priority, project and due date from item titles»). Falso: nessun titolo dà una priorità, e non la si chiede ai bot. */
   titoli: boolean
   /**
    * I numeri della coda per modo, contati una volta sola qui: li leggono la scheda «Queue», la riga in fondo e la barra
-   * di stato. `aspettano`: con la fila le righe con `aspetta`, di tutti i bot più gli agenti fermi; con le corsie le voci
-   * della coda che aspettano, senza il taglio di «Decidi adesso». `oggi`: con la fila, quante di quelle righe sono di
-   * oggi (P0, o la sveglia entro stasera; la priorità scelta nel pannello vince); con le corsie, `oggi` qui sotto.
+   * di stato. `aspettano`: con la fila le righe con `aspetta`, di tutti i bot più gli agenti fermi (le stesse della
+   * colonna «Needs you» della board); con le corsie le voci della coda che aspettano, senza il taglio di «Decidi
+   * adesso». `oggi`: con la fila, quante di quelle righe sono di oggi (P0, o la sveglia entro stasera; la priorità
+   * scelta nel pannello vince); con le corsie, `oggi` qui sotto.
    */
   conti: Record<ModoCoda, { aspettano: number; oggi: number }>
   /** Quanti aspettano una decisione nelle corsie, in tutto. */
@@ -669,6 +739,43 @@ export type ElencoChat = { quando: number; bot: BotConChat[]; progetti: Progetto
  */
 export type FotoMancante = { bot: string; id: string; caricamento: string; server: string | null }
 
+/** Una voce della lista «Set up Regia»: fatta quando la cosa è vera in Regia, o quando chi usa il pannello ha detto «lascia com'è». */
+export type VoceAvvio = { id: 'bot' | 'coordinatore' | 'scelte' | 'server' | 'gruppi'; fatta: boolean }
+
+/**
+ * L'avvio guidato, per il pannello. Tutto quello che ricorda sta nello storage del plugin (`avvio`).
+ * `lista`: la lista si mostra sulla Overview (c'è almeno una voce, non è nascosta, non è stata chiusa da finita).
+ * `nuova`: è un'installazione nuova; chi aggiorna parte con la lista nascosta e le righe d'aiuto chiuse.
+ * `bot`, `computer`: quanti bot dà Orca e su quanti computer si leggono. `coordinatore`: il nome del bot che tiene
+ * la coda, se l'impostazione ne nomina uno dei bot di Orca. `server`: i server abbinati che Orca nomina, se ce ne sono.
+ * `conferma`: prima del primo invio di una scelta va mostrata, una volta, la spiegazione di che cosa parte.
+ * `cenni`: le viste di cui la riga d'aiuto è stata chiusa (`*`: tutte). `novita`: la riga «New in …» per chi aggiorna.
+ */
+/**
+ * Il bot che la Regia propone come quello che coordina gli altri, col motivo. `messaggi`: ha scritto ad `a` altri bot,
+ * e nessun altro a più di `altri`, nei messaggi letti degli ultimi trenta giorni, che vanno indietro di `giorni` giorni
+ * (arrotondati per eccesso, almeno 1; null: non si sa).
+ * `lead`: è il lead scelto del gruppo fissato in Orca. È solo una proposta: l'impostazione cambia con un clic.
+ */
+export type PropostaCoordinatore = { id: string; nome: string; motivo: { da: 'messaggi'; a: number; altri: number; giorni: number | null } | { da: 'lead'; gruppo: string } }
+
+export type Avvio = {
+  lista: boolean
+  nuova: boolean
+  voci: VoceAvvio[]
+  bot: number
+  computer: number
+  coordinatore: string | null
+  /** C'è solo finché nessun bot tiene la coda, e solo se la Regia ha letto abbastanza per proporne uno. */
+  proposta?: PropostaCoordinatore
+  server?: string[]
+  /** La CLI di Orca ha risposto in pieno l'ultima volta che è stata letta: senza, non c'è abbastanza per proporre chi coordina. */
+  letta: boolean
+  conferma: boolean
+  cenni: string[]
+  novita: boolean
+}
+
 export type Quadro = {
   /** Quando è cominciato il giro che ha fatto questo quadro. */
   quando: number
@@ -705,6 +812,13 @@ export type Quadro = {
   serverScelto?: ServerScelto
   /** La lingua scelta per il pannello, se qualcuno l'ha scelta: il pannello la segue quando è più recente della sua. */
   linguaScelta?: LinguaScelta
+  /** L'avvio guidato (0.12.1). Manca dove è spento, e finché lo storage del plugin non ha detto chi arriva. */
+  avvio?: Avvio
+  /**
+   * L'avvio guidato c'è, ma lo storage del plugin non ha ancora detto chi arriva: niente lista e niente righe, e il
+   * pannello, nel dubbio, spiega prima di mandare una scelta come se fosse il primo invio. Manca dove l'avvio è spento.
+   */
+  avvioInAttesa?: true
   /**
    * I team dei bot: la proposta della Regia con sopra le correzioni fatte a mano (salvate nello storage del plugin).
    * Ogni bot è in un team solo. Manca solo in un quadro senza bot.
@@ -717,6 +831,16 @@ export type Quadro = {
   barra?: Barra
   /** Solo dove c'è l'interruttore in [ prefs ]: se i gruppi di Orca si leggono. Senza: si leggono sempre. */
   seguiOrca?: boolean
+  /**
+   * Solo dove c'è l'interruttore «Ask the bot to move an item» in [ prefs ]: se dalla board si può chiedere a un bot di
+   * spostare un item. Senza il campo: si può sempre (dove l'interruttore non c'è).
+   */
+  chiediAlBot?: boolean
+  /**
+   * Per l'item di un bot di un server abbinato la board può chiedere la mossa al bot che coordina su questo computer,
+   * che la gira: il suo nome. Senza il campo: per quegli item la mossa non si può chiedere, e la carta lo dice.
+   */
+  mosseTramite?: string
   /** La gerarchia definita nel costruttore. Manca: non ne è stata definita una. */
   gerarchia?: Gerarchia
   /** Quello che adesso è fuori dalle regole della gerarchia. Manca senza una gerarchia. */
@@ -793,6 +917,18 @@ declare module 'orca' {
      * senza priorità nel titolo. Solo da un clic nel pannello.
      */
     'regia.priorita.chiedi': { input: { conferma?: string }; output: AnteprimaRegole | { esiti: EsitoRegola[] } | { errore: string } }
+    /**
+     * La board, «ask the bot»: chiedere al bot che ha l'item di spostarlo. Senza `conferma`: l'anteprima del messaggio
+     * intero, e niente parte. Con `conferma` (l'impronta dell'anteprima vista): l'item si rilegge da Orca, e se è ancora
+     * com'era parte un solo messaggio a quel bot, legato all'item. Regia non riscrive l'item. Finché la richiesta è
+     * aperta (l'item non ha cambiato colonna, e non sono passati dieci minuti) una seconda non parte. Solo da un clic.
+     */
+    'regia.sposta': { input: { uid: string; mossa: Mossa; conferma?: string }; output: AnteprimaSposta | EsitoSposta }
+    /**
+     * L'interruttore «Ask the bot to move an item» di [ prefs ] (solo dove c'è). Senza `acceso`: com'è adesso. Con
+     * `acceso`: lo salva nello storage del plugin. Non manda niente a nessun bot.
+     */
+    'regia.sposta.acceso': { input: { acceso?: boolean }; output: { chiediAlBot: boolean } | { errore: string } }
     /** I team e la gerarchia di adesso, come nel quadro. Non scrive niente. */
     'regia.gerarchia.leggi': { output: { team: Team[]; gerarchia: Gerarchia | null; violazioni: Violazione[] } }
     /** Salva la gerarchia del costruttore nello storage del plugin (`null`: la toglie). Non manda niente a nessun bot. */
@@ -810,6 +946,21 @@ declare module 'orca' {
      * l'ordine dei bot; spento, non apre quei file per questo.
      */
     'regia.gruppi': { input: { segui?: boolean }; output: { seguiOrca: boolean } | { errore: string } }
+    /**
+     * L'avvio guidato (solo dove c'è): nascondere o mostrare la lista, chiuderla quando è finita, dire «lascia com'è» a
+     * una voce, chiudere la riga d'aiuto di una vista o riaprirle tutte, chiudere la riga delle novità, segnare vista la
+     * conferma del primo invio. Scrive solo nello storage del plugin: non tocca le impostazioni e non manda niente.
+     */
+    'regia.avvio': {
+      input: { fa: 'nascondi' | 'mostra' | 'finita' | 'cenni' | 'novita' | 'primoInvio' } | { fa: 'detto'; voce: 'coordinatore' | 'scelte' | 'server' | 'gruppi' } | { fa: 'cenno'; vista: string }
+      output: { avvio: Avvio } | { errore: string }
+    }
+    /**
+     * «Use <bot>» e «No coordinator» della lista (solo dove c'è l'avvio guidato): `bot` è l'id di uno dei bot di Orca, o
+     * vuoto per nessuno. È l'unica richiesta che scrive un'impostazione, e scrive solo «Bot that holds the queue» del
+     * plugin: il nome del bot (o il suo id, se il nome non lo ritroverebbe), o vuoto. Non manda niente a nessun bot.
+     */
+    'regia.avvio.coordina': { input: { bot: string }; output: { coordinatore: string | null } | { errore: string } }
     /**
      * «Apply to bots». Senza `conferma`: l'anteprima delle regole, una per bot, e niente parte. Con `conferma` (l'impronta
      * dell'anteprima vista): manda a ogni bot la sua regola, una volta sola. Solo da un clic nel pannello.

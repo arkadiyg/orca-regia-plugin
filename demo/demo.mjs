@@ -58,8 +58,12 @@ export function demoCli(now = Date.now()) {
     settledAt: state === 'working' ? null : now - (startedMin - 20) * MIN,
     report
   })
+  const pr = (ref, state, checks = 'neutral') => ({ kind: 'pr', ref, pr: { state, checks } })
   const { atlas, echo: juno, pixel: pico, nova, sage, bolt } = BOTS
   const cmd = (name, bot) => `bot ${name} --bot ${bot.id}`
+  // The items closed in the last days, newest first: the board's «Done» column. A read of its own, as in the worker.
+  const closed = (bot) => `bot item list --status done,canceled --limit 20 --bot ${bot.id}`
+  const done = (number, title, hoursAgo, extra = {}) => item(number, title, 'done', { closedAt: now - hoursAgo * HOUR, lastActivityAt: now - hoursAgo * HOUR, ...extra })
 
   return {
     'bot list': { bots: Object.values(BOTS).map((b) => ({ id: b.id, name: b.name, agent: 'claude', paused: false, specialty: b.specialty })) },
@@ -86,9 +90,22 @@ export function demoCli(now = Date.now()) {
         item(7, `🟡 Field Notes · Release notes for 2.4 · ⏰ ${due(now + 5 * DAY)}`, 'in_progress', {
           links: [link('ctx_demo_7', 'Release notes 2.4', 'completed', 180, { subject: 'Draft ready for review', body: '' })]
         }),
+        item(18, '🟡 Orbit API · Publish the SDK reference', 'waiting', {
+          wait: { text: 'the checks of orbit/api#231' },
+          links: [pr('orbit/api#231', 'open', 'pending')]
+        }),
+        item(19, '⚪ Field Notes · Translate the store page', 'waiting', { snoozedUntil: now + 2 * DAY }),
         item(16, '🟡 Orbit API · Upgrade the test runner', 'planned'),
         item(5, '⚪ Lumen Web · Tidy the icon set', 'planned'),
         item(4, 'Write the onboarding checklist', 'planned')
+      ]
+    },
+    [closed(atlas)]: {
+      counts: {},
+      items: [
+        done(17, '🔴 Lumen Web · Fix the rounding in the cart total', 3, { closeNote: 'Merged, live since 11:20.', links: [pr('lumen/web#208', 'merged', 'success')] }),
+        done(13, '🟠 Orbit API · Rotate the signing keys', 26, { closeNote: 'Rotated on both regions.' }),
+        done(10, '⚪ Field Notes · Old onboarding survey', 70, { status: 'canceled' })
       ]
     },
     [cmd('work list', atlas)]: { items: [], workspaces: [] },
@@ -112,6 +129,7 @@ export function demoCli(now = Date.now()) {
       counts: {},
       items: [item(1, 'Rate limits for the public endpoints', 'in_progress', { links: [link('ctx_demo_n1', 'Rate limits: middleware and tests', 'working', 48)] })]
     },
+    [closed(nova)]: { counts: {}, items: [done(20, 'Nightly backup: move to the new bucket', 50, { links: [pr('orbit/infra#44', 'merged', 'success')] })] },
     [cmd('work list', nova)]: { items: [], workspaces: [{ id: 'w-rate', name: 'rate-limits' }] },
     [cmd('chats', nova)]: { chats: [{ id: 'chat-nova', title: 'Home', lastActivityAt: now - 11 * MIN, lastSaid: 'Nightly backup finished without errors.', lastAsked: 'Add rate limits to the public endpoints' }] },
 

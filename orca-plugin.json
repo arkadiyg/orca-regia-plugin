@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "regia",
   "name": "Regia",
-  "version": "0.11.3-ag.1",
+  "version": "0.12.5-ag.1",
   "description": "A control room for your Orca bots: one queue of what waits on you, teams, who reports to whom and how work flows to pull requests. Context use is optional. Read-only, unless you pick a bot for the answers you click, confirm a message to your bots or confirm closing an agent's terminal. Paired servers start off.",
   "author": {
     "name": "cryptosecco"

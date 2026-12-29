@@ -421,7 +421,7 @@ test('an item answered with a click stops asking in the Chats view at once, as i
     const prima = q.chatInAttesa, voce = q.coda.voci.find((v: any) => v.numero === 12)
     assert.equal(voce.uid, codaBot ? 'demo-12' : `${BOTS.atlas.id}:demo-12`)
     assert.deepEqual([(await prezzi()).stato, (await prezzi()).perche], ['aspetta te', 'item'])
-    assert.equal((await worker.request('regia.scelta', { item: voce.uid, evento: voce.domanda.evento, q: 0, o: 0, impronta: voce.domanda.impronta })).stato, 'inviata')
+    assert.equal((await worker.request('regia.scelta', { item: voce.uid, evento: voce.domanda.evento, q: 0, o: 0, impronta: voce.domanda.impronta, titolo: true })).stato, 'inviata')
     // No round in between: the picture on screen already says it, and so does the row.
     q = await worker.request('regia.quadro')
     assert.equal(q.coda.voci.find((v: any) => v.numero === 12).inviata.fermo, undefined)
@@ -459,7 +459,7 @@ test('a bot that stops on another question after its item was answered has a row
     // While the item waits for an answer, the session of its bot counts with it.
     assert.equal(sue(), 0)
     const v = q.coda.voci.find((x: any) => x.numero === 12)
-    assert.equal((await worker.request('regia.scelta', { item: v.uid, evento: v.domanda.evento, q: 0, o: 0, impronta: v.domanda.impronta })).stato, 'inviata')
+    assert.equal((await worker.request('regia.scelta', { item: v.uid, evento: v.domanda.evento, q: 0, o: 0, impronta: v.domanda.impronta, titolo: true })).stato, 'inviata')
     if (dopo) ferma(NOW + 2000)
     await avanti(f, worker)
     q = await avanti(f, worker)

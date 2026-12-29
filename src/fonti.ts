@@ -33,14 +33,17 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
-import { avatarDi, botUnici, ID_CHAT, idChatNudo, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_PRIORITA, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
+import { avatarDi, botUnici, ID_CHAT, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_PRIORITA, OGGETTO_REGOLA, oggettoScelta, oggettoSposta, oggettoSpostaTramite, unaMossa, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto, idChatNudo } from './norma'
 import { agenteDaChiudere, daLegare, inUnTerminale, leggiLegame, type LegameWorker } from './chat'
-import type { SceltaInviata } from './protocol'
+import type { Mossa, SceltaInviata } from './protocol'
 
 /** Gli unici comandi che il plugin lancia. `{bot}` è l'id di un bot preso da `bot list`: il nome può cambiare e portare un'emoji, l'id no. */
 export const COMANDI = {
   bot: ['bot', 'list'],
   item: ['bot', 'item', 'list', '--bot', '{bot}'],
+  // Gli item chiusi di un bot (fatti o annullati), dal più recente: la colonna «Done» della board. Fuori dalla rotazione:
+  // un bot per giro, a turno (vedi `leggiCliAGiri`). Il bot resta in fondo, come negli altri comandi di un bot.
+  chiusi: ['bot', 'item', 'list', '--status', 'done,canceled', '--limit', '20', '--bot', '{bot}'],
   lavori: ['bot', 'work', 'list', '--bot', '{bot}'],
   chat: ['bot', 'chats', '--bot', '{bot}'],
   // Anche le chat chiuse: al posto di `chat`, solo mentre la vista «Chats» del pannello è aperta.
@@ -82,7 +85,20 @@ export const COMANDI = {
   // dal tasto «Ask the bots to set it» della Queue, dopo l'anteprima e la conferma. Oggetto fisso (`OGGETTO_PRIORITA`),
   // corpo dallo standard input.
   priorita: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', OGGETTO_PRIORITA, '--body-file', '-'],
-  sceltaChat: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-']
+  sceltaChat: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'status', '--subject', '{oggetto}', '--body-file', '-'],
+  // La board, «ask the bot»: chiedere al bot che ha l'item di spostarlo (parti, riprendi, rimetti), solo dopo l'anteprima
+  // e la conferma. È un `handoff` e non uno `status`: in Orca uno stato non sveglia chi lo riceve («Status never wakes»
+  // nell'aiuto di `orchestration send`, CLI 1.4.325), e per far agire un bot serve `handoff` o `question`; una domanda
+  // aspetterebbe una risposta per posta a un mittente che non la legge. `sposta` va nella chat dell'item `{item}`;
+  // `spostaChat` nella chat Home del bot, quando la chat dell'item è di un gruppo di bot. L'oggetto è uno dei tre fissi
+  // (`oggettoSposta`), il corpo arriva sullo standard input. Solo per un bot di questo computer: a un bot di un server
+  // abbinato Orca non lascia scrivere da qui (`--on` chiede che il mittente sia un terminale o un agente di questo Orca:
+  // «Mail to another computer needs a terminal or chat agent on this Orca to receive the replies»).
+  // `spostaTramite`: per l'item di un bot di un server, dove c'è un bot che coordina su questo computer: la richiesta va
+  // a lui, nella sua chat Home, e gli chiede di girarla a quel bot. Oggetto fisso (`oggettoSpostaTramite`).
+  sposta: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--item', '{item}', '--type', 'handoff', '--subject', '{oggetto}', '--body-file', '-'],
+  spostaChat: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'handoff', '--subject', '{oggetto}', '--body-file', '-'],
+  spostaTramite: ['orchestration', 'send', '--from', EDIZIONE.mittente ?? 'regia', '--to', 'bot:{bot}', '--type', 'handoff', '--subject', '{oggetto}', '--body-file', '-']
 } as const
 export type NomeComando = keyof typeof COMANDI
 
@@ -475,7 +491,8 @@ function aServer(comando: string, server?: string): string[] {
 
 export function argomentiDi(comando: NomeComando, bot?: string, server?: string): string[] {
   const modello: readonly string[] = COMANDI[comando]
-  // `item1`, `scelta` e `sceltaChat` hanno i loro controlli: passano solo da `argomentiCon`; `sforzo` da `argomentiSforzo`; `regola` da `argomentiRegola`.
+  // `item1`, `scelta` e `sceltaChat` hanno i loro controlli: passano solo da `argomentiCon`; `sposta` e `spostaChat` da `argomentiSposta`; `sforzo` da `argomentiSforzo`; `regola` da `argomentiRegola`.
+  if (comando === 'sposta' || comando === 'spostaChat' || comando === 'spostaTramite') throw new Error(`${comando} needs argomentiSposta`)
   if (modello.includes('{item}') || modello.includes('{oggetto}')) throw new Error(`${comando} needs argomentiCon`)
   if (comando === 'regola' || comando === 'priorita') throw new Error(`${comando} needs argomentiRegola`)
   if (modello.includes('{compito}')) throw new Error(`${comando} needs argomentiLegame`)
@@ -642,26 +659,96 @@ const motivoCorto = (t: unknown): string => String(t ?? '').replace(/\s+/g, ' ')
  * niente» quando Orca l'ha rifiutata o il comando non è partito, «forse è partita» quando il comando è stato
  * fermato a metà o ha risposto qualcosa che non si legge.
  */
-export async function mandaScelta(dip: Dipendenze, eseguibile: string, x: { bot: string; numero: number; oggetto: string; corpo: string; nellItem?: boolean; server?: string }): Promise<string | null> {
-  return manda(dip, eseguibile, () => argomentiCon(x.nellItem === false ? 'sceltaChat' : 'scelta', { bot: x.bot, item: x.numero, oggetto: x.oggetto, server: x.server }), x.corpo, FORSE)
+export async function mandaScelta(dip: Dipendenze, eseguibile: string, x: { bot: string; numero: number; oggetto: string; corpo: string; nellItem?: boolean; server?: string }, rifiuto?: (r: Rifiuto) => void): Promise<string | null> {
+  return manda(dip, eseguibile, () => argomentiCon(x.nellItem === false ? 'sceltaChat' : 'scelta', { bot: x.bot, item: x.numero, oggetto: x.oggetto, server: x.server }), x.corpo, FORSE, rifiuto)
 }
 
-/** Un messaggio mandato con la CLI, un tentativo solo: null se Orca l'ha preso, altrimenti cosa dire (con `forse` in fondo se può essere arrivato lo stesso). */
-async function manda(dip: Dipendenze, eseguibile: string, argomenti: () => string[], corpo: string, forse: string): Promise<string | null> {
+/**
+ * Com'è andato un invio che Orca non ha preso, per il registro del plugin: il codice e il messaggio d'errore di Orca
+ * (o del sistema, se il comando non è partito) e gli argomenti del comando lanciato. Il corpo del messaggio non c'è:
+ * va sullo standard input, non tra gli argomenti.
+ */
+export type Rifiuto = { codice: string; messaggio: string; argomenti: string[] }
+/** Quanto del messaggio d'errore di Orca entra nel registro. */
+export const TETTO_ERRORE_REGISTRO = 160
+/**
+ * Il messaggio d'errore di Orca per il registro: solo la prima riga, entro `TETTO_ERRORE_REGISTRO`, e tagliata dove
+ * cominciasse a ripetere il corpo del messaggio mandato (`corpo`): se Orca facesse eco di quello che ha ricevuto, nel
+ * registro non ci finisce. Il confronto è sull'inizio di ogni riga del corpo.
+ */
+export function erroreSenzaCorpo(messaggio: unknown, corpo = ''): string {
+  let m = String(messaggio ?? '').split(/[\r\n\u2028\u2029]+/).map((r) => r.trim()).find(Boolean) ?? ''
+  for (const riga of corpo.split('\n').map((r) => r.trim()).filter((r) => r.length >= 12)) {
+    const dove = m.indexOf(riga.slice(0, 16))
+    if (dove >= 0) m = m.slice(0, dove)
+  }
+  return m.replace(/\s+/g, ' ').trim().slice(0, TETTO_ERRORE_REGISTRO)
+}
+/** Una riga per il registro: codice, prima riga del messaggio entro il tetto, e il comando com'è stato lanciato. */
+export const rigaRifiuto = (r: Rifiuto): string => `${String(r.codice || 'error').replace(/\s+/g, ' ').slice(0, 40)}: ${erroreSenzaCorpo(r.messaggio)} · orca ${r.argomenti.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : JSON.stringify(a))).join(' ')}`
+const NIENTE = 'Nothing was sent'
+/** «…. Nothing was sent.» in fondo al motivo, una volta sola: Orca spesso lo dice già da sé. */
+const nientePartito = (t: unknown): string => {
+  const m = motivoCorto(t)
+  return m.endsWith(NIENTE) ? `${m}.` : `${m}. ${NIENTE}.`
+}
+
+/**
+ * Un messaggio mandato con la CLI, un tentativo solo: null se Orca l'ha preso, altrimenti cosa dire (con `forse` in
+ * fondo se può essere arrivato lo stesso). `rifiuto`: chiamata quando non è andato, con quello che serve al registro.
+ */
+async function manda(dip: Dipendenze, eseguibile: string, argomenti: () => string[], corpo: string, forse: string, rifiuto?: (r: Rifiuto) => void): Promise<string | null> {
   let testo: string
+  let lanciati: string[] = []
   try {
-    testo = await dip.lanciaCon(eseguibile, argomenti(), corpo)
+    lanciati = argomenti()
+    testo = await dip.lanciaCon(eseguibile, lanciati, corpo)
   } catch (errore) {
     const e = errore as NodeJS.ErrnoException & { killed?: boolean; signal?: string | null }
-    if (e?.killed || e?.signal) return `Orca did not answer in time. ${forse}`
-    return `${motivoCorto(e?.message ?? errore)}. Nothing was sent.`
+    const fermato = Boolean(e?.killed || e?.signal)
+    rifiuto?.({ codice: fermato ? 'timeout' : String(e?.code ?? 'not_launched'), messaggio: erroreSenzaCorpo(e?.message ?? errore, corpo), argomenti: lanciati })
+    if (fermato) return `Orca did not answer in time. ${forse}`
+    return nientePartito(e?.message ?? errore)
   }
   try {
     const dati = JSON.parse(testo)
-    return dati?.ok ? null : `${motivoCorto(dati?.error?.message ?? dati?.error?.code ?? 'Orca did not take it')}. Nothing was sent.`
+    if (dati?.ok) return null
+    rifiuto?.({ codice: String(dati?.error?.code ?? 'refused'), messaggio: erroreSenzaCorpo(dati?.error?.message ?? 'Orca did not take it', corpo), argomenti: lanciati })
+    return nientePartito(dati?.error?.message ?? dati?.error?.code ?? 'Orca did not take it')
   } catch {
+    rifiuto?.({ codice: 'unreadable', messaggio: erroreSenzaCorpo(testo, corpo), argomenti: lanciati })
     return `Orca answered something unreadable. ${forse}`
   }
+}
+
+/**
+ * Gli argomenti di `sposta`, `spostaChat` e `spostaTramite`: il bot è un UUID, l'item un numero, la mossa una delle tre,
+ * e l'oggetto è quello fisso di quella mossa per quell'item. Nient'altro entra (il corpo va sullo standard input).
+ * `tramite`: il bot è quello che coordina su questo computer, a cui si chiede di girare la richiesta: nella sua chat
+ * Home, senza `--item` (il numero è di un item di un altro computer); l'oggetto nomina il bot e il server a cui va
+ * girata (`tramite.nome`, `tramite.server`: resi una riga senza virgolette da `oggettoSpostaTramite`). Nessuno dei tre va a un server.
+ */
+export function argomentiSposta(x: { bot: string; numero: number; mossa: Mossa; nellItem?: boolean; tramite?: { nome: string; server: string } }): string[] {
+  const comando = x.tramite ? 'spostaTramite' : x.nellItem === false ? 'spostaChat' : 'sposta'
+  const item = String(x.numero)
+  if (!NUMERO_ITEM.test(item)) throw new Error(`invalid item number for ${comando}`)
+  if (!ID_BOT.test(x.bot)) throw new Error(`invalid bot id for ${comando}`)
+  if (!unaMossa(x.mossa)) throw new Error(`invalid move for ${comando}`)
+  if ('server' in x && (x as { server?: unknown }).server) throw new Error(`${comando} does not go to a paired server`)
+  const oggetto = x.tramite ? oggettoSpostaTramite(x.mossa, x.numero, x.tramite.nome, x.tramite.server) : oggettoSposta(x.mossa, x.numero)
+  return [...COMANDI[comando].map((a) => (a === '{item}' ? item : a === 'bot:{bot}' ? `bot:${x.bot}` : a === '{oggetto}' ? oggetto : a)), '--json']
+}
+
+/** Come finisce il motivo di una richiesta di spostare che forse è arrivata lo stesso. */
+export const FORSE_SPOSTA = 'Check the bot\'s chat before asking again: the request may have reached it.'
+
+/**
+ * Chiede al bot che ha l'item di spostarlo (o, con `tramite`, al bot che coordina di girare la richiesta): un solo
+ * tentativo, con un solo eseguibile. `nellItem`: nella chat dell'item (così se non si dice), altrimenti nella sua chat
+ * Home. Null se Orca l'ha presa, altrimenti cosa dire; `rifiuto` riceve quello che serve al registro.
+ */
+export async function mandaSposta(dip: Dipendenze, eseguibile: string, x: { bot: string; numero: number; mossa: Mossa; corpo: string; nellItem?: boolean; tramite?: { nome: string; server: string } }, rifiuto?: (r: Rifiuto) => void): Promise<string | null> {
+  return manda(dip, eseguibile, () => argomentiSposta(x), x.corpo, FORSE_SPOSTA, rifiuto)
 }
 
 /**
@@ -742,6 +829,8 @@ export type MemoriaCli = {
   buono: string | null
   grezza: CliGrezza | null
   turno: number
+  /** A quale bot tocca la lettura degli item chiusi: uno per giro, a turno. */
+  turnoChiusi: number
   /**
    * L'ultima lista di `bot list`, e quando è arrivata. `nuova`: è arrivata in sottofondo e il giro dopo la usa senza chiedere.
    * `fuori`: i server abbinati che quella volta non è riuscito a leggere, e di cui perciò non dà i bot.
@@ -793,7 +882,7 @@ export type MemoriaCli = {
   legamiInVolo: Set<string>
   legamiFalliti: Map<string, number>
 }
-export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, mie: null, muti: {}, zitti: {}, sentiti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map(), legami: new Map(), legamiInVolo: new Set(), legamiFalliti: new Map() })
+export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, turnoChiusi: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, mie: null, muti: {}, zitti: {}, sentiti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map(), legami: new Map(), legamiInVolo: new Set(), legamiFalliti: new Map() })
 
 /** Il nome dell'Orca di questo computer e le sue righe, da una risposta sola di `worktree ps`. */
 const mieDa = (r: any): NonNullable<MemoriaCli['mie']> => ({ installazione: typeof r?.installationId === 'string' ? r.installationId : '', schede: Array.isArray(r?.[CAMPO.schede]) ? r[CAMPO.schede] : [] })
@@ -941,7 +1030,7 @@ export const MASSIMO_SERVER = 8
  * quelli per i server partono a sei per volta, accanto a quelli per questo computer che restano uno dopo
  * l'altro, così un giro resta di pochi secondi.
  */
-export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli, opzioni: { tutto?: boolean; prioritario?: string; tuttiGliItem?: boolean; quanti?: number; scadenzaBotMs?: number; server?: string | null; sforzi?: boolean; chatTutte?: boolean } = {}): Promise<CliGrezza> {
+export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: MemoriaCli, opzioni: { tutto?: boolean; prioritario?: string; tuttiGliItem?: boolean; quanti?: number; scadenzaBotMs?: number; server?: string | null; sforzi?: boolean; chatTutte?: boolean; chiusi?: boolean } = {}): Promise<CliGrezza> {
   const tutti = eseguibiliCli(percorsoOrca, dip.casa, dip.posto)
   // Il primo comando sceglie l'eseguibile buono: gli altri non riprovano quelli che mancano.
   const eseguibili = mem.buono && tutti.includes(mem.buono) ? [mem.buono, ...tutti.filter((e) => e !== mem.buono)] : tutti
@@ -1136,7 +1225,7 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   const conItem: string[] = []
   // Le chat di un bot si leggono una volta per giro: aprendo la vista «Chats» le chiede il giro, e la rotazione le salta.
   const chatLette = new Set<string>()
-  const diBot = (id: string, cosa: 'item' | 'lavori' | 'chat'): Passo => {
+  const diBot = (id: string, cosa: 'item' | 'lavori' | 'chat' | 'chiusi'): Passo => {
     const posto = dove.get(id) || QUI
     return {
       posto,
@@ -1163,7 +1252,11 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   const aTurno = Array.from({ length: quanti }, (_, i) => resto[(mem.turno + i) % resto.length])
   mem.turno = tutto ? 0 : (mem.turno + quanti) % Math.max(1, resto.length)
   const schede: Passo[] = scelta ? [...letti].map((l) => passo(l, 'schede')) : [{ posto: QUI, fai: async () => void (qui = await diPosto(QUI, 'schede')) }]
-  const passi = [...subito, ...aTurno, ...schede, ...luoghi.map((l) => passo(l, 'posta')), ...luoghi.map((l) => passo(l, 'operai'))]
+  // Gli item chiusi cambiano di rado e pesano (venti item con la loro descrizione): un bot per giro, a turno, fuori dalla
+  // rotazione, che così non si allunga. Con 22 bot ognuno è riletto ogni 22 giri. «refresh» li legge tutti; `chiusi: false` nessuno.
+  const perChiusi = opzioni.chiusi === false || !ids.length ? [] : opzioni.tutto ? ids : [ids[mem.turnoChiusi % ids.length]]
+  if (perChiusi.length === 1) mem.turnoChiusi = (mem.turnoChiusi + 1) % ids.length
+  const passi = [...subito, ...aTurno, ...schede, ...luoghi.map((l) => passo(l, 'posta')), ...luoghi.map((l) => passo(l, 'operai')), ...perChiusi.map((id) => diBot(id, 'chiusi'))]
   const per = (remoti: boolean) => passi.filter((p) => Boolean(p.posto) === remoti)
   // Verso i server prima le loro liste: sono quelle che dicono se un server c'è. Uno che non risponde tace dal primo gruppo
   // di comandi, e il resto del giro non lo prova; una lettura lenta di un suo bot, da sola, non lo fa tacere.

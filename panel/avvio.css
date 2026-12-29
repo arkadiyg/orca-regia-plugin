@@ -1,0 +1,98 @@
+/* L'avvio guidato (0.12.1): la lista «Set up Regia», la carta «No bots yet», la riga d'aiuto di una vista, la riga per
+   chi aggiorna, la spiegazione prima del primo invio. Solo i token di regia.css: vale nei quattro template di colore
+   e nel tema chiaro. Un segno e una parola dicono sempre lo stato: mai il solo colore. Nessuna animazione, tranne il
+   passaggio di colore dei tasti, che il sistema («riduci movimento») e l'impostazione «Animations: off» spengono. */
+.av-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.av-due { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.av-resto { min-width: 0; }
+@container app (min-width: 860px) {
+  .av-due { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  .av-due > .av-lista { order: 2; }
+}
+
+.av-lista { border: 1px solid var(--riga); background: var(--pan); min-width: 0; }
+.av-testa { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--riga2); }
+.av-testa h3, .av-vuoto h3, .av-prima h4 { margin: 0; font-size: inherit; }
+.av-testa h3 { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; color: var(--testo); }
+.av-quante { color: var(--tenue); white-space: nowrap; }
+.av-link { color: var(--menta); text-decoration: underline; text-underline-offset: 3px; }
+.av-link:hover { color: var(--testo); }
+.av-metro { display: flex; gap: 3px; padding: 8px 10px 4px; }
+.av-metro i { flex: 1; height: 3px; background: var(--riga2); }
+.av-metro i.f { background: var(--menta); }
+.av-nota, .av-fatto { padding: 6px 10px 2px; color: var(--tenue); font-size: 11.5px; }
+.av-fatto { color: var(--testo2); padding-bottom: 8px; }
+.av-voce { border-top: 1px solid var(--riga2); }
+.av-voce:first-child { border-top: 0; }
+.av-riga { display: flex; width: 100%; gap: 8px; padding: 8px 10px; align-items: flex-start; }
+.av-riga:hover, .av-prossima:hover { background: var(--sopra); }
+.av-segno { flex: none; width: 2.6em; color: var(--tenue); white-space: nowrap; }
+.av-voce.fatta .av-segno { color: var(--verde); }
+.av-nome { flex: 1; min-width: 0; color: var(--testo); }
+.av-voce.fatta .av-nome { color: var(--testo2); }
+.av-esito { display: block; color: var(--tenue); font-size: 11.5px; }
+.av-freccia { flex: none; color: var(--tenue); }
+.av-corpo { padding: 0 10px 12px calc(10px + 2.6em + 8px); color: var(--testo2); }
+.av-corpo p + p { margin-top: 7px; }
+.av-cosa { border: 1px dashed var(--riga); padding: 6px 8px; margin-top: 8px; color: var(--testo); }
+.av-cosa b { color: var(--menta); font-weight: 700; }
+.av-propone { border-left: 2px solid var(--ambra); padding-left: 8px; color: var(--testo); }
+.av-tasti { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.av-tasto { display: inline-block; border: 1px solid var(--riga); padding: 4px 10px; color: var(--testo); background: var(--pan); }
+.av-tasto:hover { border-color: var(--menta2); background: var(--sopra); }
+.av-tasto.primo { border-color: var(--menta); color: var(--inchiostro); background: var(--menta); font-weight: 700; }
+.av-tasto.primo:hover { background: var(--menta2); }
+.av-tasto[disabled], .av-tasto[aria-disabled='true'] { opacity: 0.45; cursor: default; }
+/* Spento ma ancora nell'ordine di Tab: non cambia al passaggio del mouse, e il fuoco si vede. */
+.av-tasto.primo[aria-disabled='true']:hover { background: var(--menta); }
+.av-sel { font: inherit; color: var(--testo); background: var(--pan); border: 1px solid var(--riga); padding: 4px 6px; max-width: 100%; }
+.av-scelte { margin-top: 8px; display: grid; gap: 4px; }
+.av-scelte label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 6px; border: 1px solid var(--riga2); cursor: pointer; color: var(--testo); }
+.av-scelte label:has(input:checked) { border-color: var(--menta); background: var(--sopra); }
+.av-scelte label:has(input:focus-visible) { outline: 1px solid var(--menta); outline-offset: 2px; }
+.av-scelte input { accent-color: var(--menta); margin: 3px 0 0; flex: none; }
+.av-scelte small { display: block; color: var(--tenue); font-size: 11.5px; }
+/* Nella barra laterale la lista parte col titolo e il prossimo passo: la vista resta in vista. */
+.av-prossima { display: none; width: 100%; padding: 8px 10px; gap: 8px; color: var(--testo); }
+.av-prossima span:first-child { flex: 1; min-width: 0; }
+.av-prossima b { color: var(--tenue); font-weight: 400; }
+.av-tutte { color: var(--tenue); white-space: nowrap; }
+@container app (max-width: 859px) {
+  .av-lista.stretta ul, .av-lista.stretta .av-nota { display: none; }
+  .av-lista.stretta .av-prossima { display: flex; }
+}
+@container app (max-width: 420px) { .av-corpo { padding-left: 10px; } }
+
+.av-vuoto { border: 1px dashed var(--riga); padding: 18px 14px; max-width: 640px; margin: 0 auto 16px; color: var(--testo2); }
+.av-vuoto h3 { font-size: 15px; font-weight: 700; color: var(--testo); margin: 0 0 8px; }
+.av-vuoto ol { margin-top: 10px; display: grid; gap: 4px; }
+.av-vuoto ol b, .av-prima ol b { margin-right: 6px; }
+.av-vuoto ol b { color: var(--menta); }
+.av-piccolo { color: var(--tenue); font-size: 11.5px; margin-top: 8px; }
+
+.av-cenno { display: flex; gap: 8px; align-items: flex-start; border-left: 2px solid var(--menta2); background: var(--pan); padding: 6px 8px; margin: 0 0 12px; color: var(--testo2); }
+.av-cenno.nuovo { border-left-color: var(--blu); }
+.av-cenno p { flex: 1; min-width: 0; }
+.av-cenno b { color: var(--testo); }
+.av-cenno button { color: var(--tenue); flex: none; padding: 0 4px; }
+.av-cenno button:hover { color: var(--menta); }
+
+.av-prima { border: 1px solid var(--ambra); background: var(--avviso-f); padding: 9px 10px; margin-top: 8px; display: grid; gap: 6px; color: var(--testo); }
+.av-prima h4 { font-weight: 700; color: var(--ambra); text-transform: uppercase; letter-spacing: 0.06em; }
+.av-prima ol { display: grid; gap: 3px; }
+.av-prima .av-item { display: grid; gap: 2px; padding-left: 8px; border-left: 2px solid var(--ambra); }
+.av-prima .av-item b { color: var(--testo); font-weight: 700; margin-right: 4px; }
+.av-prima:focus-visible { outline: 2px solid var(--menta); outline-offset: 2px; }
+.av-prima ol b { color: var(--ambra); }
+.av-prima .av-tasti { margin-top: 2px; }
+.av-prima .av-piccolo { margin-top: 0; }
+/* L'opzione premuta resta segnata finché la spiegazione è aperta: un bordo doppio, non solo un colore. */
+.scelta.premuta.conferma { outline: 2px solid var(--menta); outline-offset: 1px; }
+
+/* Il tasto «[ prefs ]» con la lista nascosta e non finita: un pallino dopo la parola (il titolo lo dice a parole). */
+#prefs.da-finire::after { content: ' ●'; color: var(--ambra); }
+.pref .av-tasti { margin: 6px 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.fermo) .av-tasto, html:not(.fermo) .av-riga { transition: background-color 0.12s, border-color 0.12s; }
+}
