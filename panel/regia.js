@@ -7,7 +7,7 @@ import { T } from './testi.js'
 import { avviaColori, sezioneColori } from './colors.js'
 import { sezioneModelli, PREF_MODELLI } from './models.js'
 import { montaPrefs, sezioneGruppi, sezioneSposta } from './prefs.js'
-import { avviaLingua, interruttore } from './lingua.js'
+import { avviaLingua, sezioneLingua } from './lingua.js'
 
 // L'avvio guidato (avvio.js) arriva da viste.js, che lo usa già: così qui non c'è un import in più da ordinare.
 const AV = V.AVVIO
@@ -29,7 +29,7 @@ function animazioni(q) {
 let quadro = null
 // La carta della board che si sta trascinando (più giù: «la board: trascinare»). Finché è in mano, `disegna` aspetta.
 let trascino = null
-// Il riquadro «[ prefs ]» (montato in fondo): un cambio di preferenza può arrivare prima che sia montato.
+// Il riquadro «preferences» (montato in fondo): un cambio di preferenza può arrivare prima che sia montato.
 let prefs = null
 let vista = 'panoramica'
 // `aperte`: le voci della coda con la domanda aperta (per uid), così un ridisegno non le richiude.
@@ -254,7 +254,7 @@ function disegnaQuadro(quadro, ora) {
   }
   // L'avvio guidato (avvio.js) sta attorno alla vista: dove il worker non lo dà, la vista è quella di sempre.
   $('prefs')?.classList.toggle('da-finire', AV.daFinire(quadro))
-  if ($('prefs')) $('prefs').title = AV.daFinire(quadro) ? `${T.prefs.title} · ${T.avvio.prefs.unfinished}` : T.prefs.title
+  if ($('prefs')) $('prefs').title = AV.daFinire(quadro) ? `${T.prefs.button} · ${T.avvio.prefs.unfinished}` : T.prefs.button
   // Il pallino è solo un segno: a chi usa un lettore di schermo lo dice il nome del tasto.
   $('prefs')?.setAttribute('aria-label', AV.daFinire(quadro) ? `${T.prefs.button} ${T.avvio.prefs.unfinished}` : T.prefs.button)
   metti($('vista'), AV.attorno(vista, q, VISTE[vista](q, ora, { ...scelte, puoPriorita: puo('regia.priorita'), puoSposta: puo('regia.sposta'), nati: [...mosse.nati.keys()], spenti: [...mosse.spenti.keys()], usciti: mosse.usciti, entrati: [...mosse.entrati.keys()], partiti: mosse.partiti, passati: [...mosse.passati.keys()] })), 'vista')
@@ -1257,8 +1257,6 @@ document.addEventListener('click', async (evento) => {
     tab.fisso = tab.fisso === d.tab ? '' : d.tab
     tab.sopra = ''
     disegna()
-  } else if ('lingua' in d) {
-    await cambiaLingua(d.lingua)
   } else if (el.id === 'aggiorna') {
     el.disabled = true
     await carica('regia.aggiorna')
@@ -1535,9 +1533,8 @@ orologio()
 if (!nascosta) avviaTimer()
 document.documentElement.classList.toggle('nascosta', nascosta)
 
-// ---------- la lingua: l'interruttore «EN / 中文» della barra ----------
-// Le parole fisse della pagina (index.html le ha in inglese) e l'interruttore si riscrivono a ogni cambio di lingua; il
-// resto lo ridisegna `disegna`, che prende tutto da `T`.
+// ---------- la lingua: si sceglie nel riquadro «preferences» ----------
+// Le parole fisse della pagina (index.html le ha in inglese) si riscrivono a ogni cambio di lingua; il resto lo ridisegna `disegna`, che prende tutto da `T`.
 function vestiPagina() {
   const scrivi = (id, testo) => { const el = $(id); if (el && el.textContent !== testo) el.textContent = testo }
   const titolo = document.querySelector('.barra h1')
@@ -1548,19 +1545,8 @@ function vestiPagina() {
   $('tabellone')?.setAttribute('aria-label', T.pannello.glance)
   for (const el of document.querySelectorAll('.scheletro')) el.textContent = T.pannello.reading
   if (!quadro) scrivi('scr', T.pannello.loading)
-  const sede = $('lingue')
-  if (sede) {
-    sede.setAttribute('aria-label', T.lingua.label)
-    const html = interruttore(lingue ? lingue.attuale() : document.documentElement.lang, T.lingua)
-    if (sede.innerHTML !== html) {
-      // Il fuoco resta sul tasto appena premuto, che viene ridisegnato.
-      const fuoco = sede.contains(document.activeElement) ? document.activeElement.dataset.lingua : ''
-      sede.innerHTML = html
-      if (fuoco) [...sede.querySelectorAll('[data-lingua]')].find((x) => x.dataset.lingua === fuoco)?.focus({ preventScroll: true })
-    }
-  }
 }
-/** La lingua è cambiata: la pagina, il riquadro «[ prefs ]» e la vista si riscrivono, senza ricaricare. */
+/** La lingua è cambiata: la pagina, il riquadro «preferences» e la vista si riscrivono, senza ricaricare. */
 function linguaCambiata() {
   nascondiFumetto()
   vestiPagina()
@@ -1575,11 +1561,14 @@ async function cambiaLingua(scelta) {
   const salva = lingue.scegli(scelta)
   linguaCambiata()
   const r = await salva
-  if (!r.ok) avviso(T.lingua.failed(r.errore || T.pannello.errorWord))
+  if (r.ok) return
+  // Non salvata: è tornata quella di prima, e lo si dice con le sue parole.
+  linguaCambiata()
+  avviso(T.lingua.failed(r.errore || T.pannello.errorWord))
 }
 
 // Il template di colore: si legge prima del primo disegno, così il pannello parte coi colori giusti. Una scelta fatta
-// altrove (un'altra finestra del pannello) arriva da sola: il CSS cambia subito e, se il riquadro «[ prefs ]» è aperto,
+// altrove (un'altra finestra del pannello) arriva da sola: il CSS cambia subito e, se il riquadro «preferences» è aperto,
 // la sezione «colors» si ridisegna col radio giusto. Uno storage lento non tiene fermo il primo disegno più di 400 ms.
 const colori = avviaColori(api, { cambiato: () => prefs?.ridisegna() })
 // Lo stesso per la lingua scelta: se il worker tarda, si parte da quella del browser o del sistema, e la sua arriva dopo.
@@ -1606,9 +1595,18 @@ try {
   // Lo storage non risponde: nessun filtro, «Done» chiusa.
 }
 
-// Il tasto «[ prefs ]» della barra: una sezione per argomento (prefs.js), ognuna con le sue preferenze salvate.
-const sezModelli = await sezioneModelli({ storage: api.storage, cambiate: (p, daFuori) => { prefModelli = p; disegna(); if (daFuori) prefs?.ridisegna() } })
+// Il tasto «preferences» della barra: una sezione per argomento (prefs.js), ognuna con le sue preferenze salvate.
+const sezModelli = await sezioneModelli({ storage: api.storage, cambiate: (p, daFuori) => { prefModelli = p; disegna(); if (daFuori) prefs?.ridisegna() }, fallita: (perche) => avviso(T.prefs.failed(perche || T.pannello.errorWord)) })
 prefModelli = sezModelli.pref
+// La lingua, la prima: `cambiaLingua` riscrive tutto, riquadro compreso.
+const linguaPref = {
+  id: 'lingua',
+  disegna: () => sezioneLingua(lingue.attuale(), T.lingua),
+  cambia: (el) => {
+    if (el.dataset.pref === 'lingua') void cambiaLingua(el.value)
+    return false
+  }
+}
 // La sezione «colors»: il template si vede subito (scegli lo mette su <html> prima di salvarlo), quindi il riquadro si
 // ridisegna col radio nuovo; se il salvataggio non riesce torna quello di prima, il riquadro si rimette a posto e lo
 // si dice.
@@ -1642,7 +1640,7 @@ const gruppiPref = {
       }
       if (r && typeof r.seguiOrca === 'boolean') {
         if (quadro) quadro = { ...quadro, seguiOrca: r.seguiOrca }
-      } else avviso(T.prefs.groupsFailed(r?.errore || T.pannello.errorWord))
+      } else avviso(T.prefs.failed(r?.errore || T.pannello.errorWord))
       prefs?.ridisegna()
     })()
     return false
@@ -1667,7 +1665,7 @@ const spostaPref = {
         if (quadro) quadro = { ...quadro, chiediAlBot: r.chiediAlBot }
         if (!r.chiediAlBot) scelte.sposta = null
         disegna()
-      } else avviso(T.prefs.askFailed(r?.errore || T.pannello.errorWord))
+      } else avviso(T.prefs.failed(r?.errore || T.pannello.errorWord))
       prefs?.ridisegna()
     })()
     return false
@@ -1675,8 +1673,15 @@ const spostaPref = {
 }
 // La sezione «Setup»: la lista dell'avvio guidato si riapre o si nasconde da qui, e le righe d'aiuto tornano. Dove
 // l'avvio non c'è la sezione non compare.
-const avvioPref = { id: 'avvio', disegna: () => AV.sezioneAvvio(quadro) }
-prefs = montaPrefs({ tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [sezModelli.sezione, coloriPref, gruppiPref, spostaPref, avvioPref] })
+const avvioPref = {
+  id: 'avvio',
+  disegna: () => AV.sezioneAvvio(quadro),
+  cambia: (el) => {
+    if (el.dataset.pref === 'avvio') void AV.gesto({ avvio: el.checked ? 'mostra' : 'nascondi:pref' }, dipAvvio)
+    return false
+  }
+}
+prefs = montaPrefs({ tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [linguaPref, sezModelli.sezione, coloriPref, gruppiPref, spostaPref, avvioPref] })
 
 // ---------- l'avvio guidato (avvio.js): i suoi clic, tutti qui ----------
 // Ogni tasto dell'avvio porta `data-avvio`: il gesto sta in avvio.js, e qui ha solo i mezzi per chiedere al worker,
@@ -1689,7 +1694,6 @@ const dipAvvio = {
   ricarica: (nome) => carica(nome),
   dice: (testo) => avviso(testo),
   disegna: () => { disegna(); prefs?.ridisegna() },
-  vai: (v) => { vista = v; prefs?.chiudi() },
   fuoco: (k) => (k === 'prefs' ? $('prefs') : conChiave(k))?.focus({ preventScroll: true })
 }
 /**
@@ -1764,7 +1768,7 @@ async function clicAvvio(evento) {
   await AV.gesto(d, dipAvvio)
 }
 document.addEventListener('click', clicAvvio)
-// Il riquadro «[ prefs ]» ferma i suoi clic: la sezione «Setup» li sente qui.
+// Il riquadro «preferences» ferma i suoi clic: la sezione «Setup» li sente qui.
 $('pref-riquadro')?.addEventListener('click', clicAvvio)
 document.addEventListener('change', (evento) => {
   const el = evento.target

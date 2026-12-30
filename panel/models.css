@@ -1,4 +1,4 @@
-/* Piattaforma e modello di un agente (models.js). Il riquadro del tasto «[ prefs ]» sta in prefs.css.
+/* Piattaforma e modello di un agente (models.js). Il riquadro del tasto «preferences» sta in prefs.css.
    Solo i token di regia.css: segue il tema chiaro e quello scuro come il resto del pannello. */
 
 /* «Claude · Opus 5.5», o «Claude» se il modello non si sa: una piccola etichetta col bordo sotto lo stato, larga quanto

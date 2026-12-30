@@ -85,7 +85,7 @@ export type ServerDiBot = { nome: string; via: string | null; vecchio?: boolean 
  */
 export type ServerNelQuadro = { via: string; nome: string; letto: boolean; ok: boolean; zittoDa?: number }
 /**
- * La lingua del pannello scelta con l'interruttore «EN / 中文», e quando: la più recente vale per ogni pannello aperto
+ * La lingua del pannello scelta nelle preferenze, e quando: la più recente vale per ogni pannello aperto
  * (in Orca e fuori). Senza: nessuno ha scelto, e ogni pannello parte dalla lingua del sistema.
  */
 export type LinguaScelta = { lingua: 'en' | 'zh-CN'; quando: number }
@@ -737,10 +737,10 @@ export type Quadro = {
    * già in quell'ordine. Un bot sciolto non sta in nessun team: non ha un lead e risponde a chi usa il pannello.
    */
   barra?: Barra
-  /** Solo dove c'è l'interruttore in [ prefs ]: se i gruppi di Orca si leggono. Senza: si leggono sempre. */
+  /** Solo dove c'è l'interruttore in «preferences»: se i gruppi di Orca si leggono. Senza: si leggono sempre. */
   seguiOrca?: boolean
   /**
-   * Solo dove c'è l'interruttore «Ask the bot to move an item» in [ prefs ]: se dalla board si può chiedere a un bot di
+   * Solo dove c'è l'interruttore «Ask the bot to move an item» in «preferences»: se dalla board si può chiedere a un bot di
    * spostare un item. Senza il campo: si può sempre (dove l'interruttore non c'è).
    */
   chiediAlBot?: boolean
@@ -820,7 +820,7 @@ declare module 'orca' {
      */
     'regia.sposta': { input: { uid: string; mossa: Mossa; conferma?: string }; output: AnteprimaSposta | EsitoSposta }
     /**
-     * L'interruttore «Ask the bot to move an item» di [ prefs ] (solo dove c'è). Senza `acceso`: com'è adesso. Con
+     * L'interruttore «Ask the bot to move an item» di «preferences» (solo dove c'è). Senza `acceso`: com'è adesso. Con
      * `acceso`: lo salva nello storage del plugin. Non manda niente a nessun bot.
      */
     'regia.sposta.acceso': { input: { acceso?: boolean }; output: { chiediAlBot: boolean } | { errore: string } }
@@ -836,7 +836,7 @@ declare module 'orca' {
      */
     'regia.gruppo.lead': { input: { team: string; bot: string | null }; output: { team: Team[]; gerarchia: Gerarchia | null; violazioni: Violazione[] } | { errore: string } }
     /**
-     * L'interruttore «Follow Orca's groups» di [ prefs ] (solo dove c'è). Senza `segui`: com'è adesso. Con `segui`: lo
+     * L'interruttore «Follow Orca's groups» di «preferences» (solo dove c'è). Senza `segui`: com'è adesso. Con `segui`: lo
      * salva nello storage del plugin. Acceso, la Regia legge dal `localStorage` dell'app di Orca i gruppi, i pin e
      * l'ordine dei bot; spento, non apre quei file per questo.
      */

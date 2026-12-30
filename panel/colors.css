@@ -1,5 +1,5 @@
-/* I template di colore del pannello. Classic è il design system di regia.css e resta lì; qui gli altri
-   template ridefiniscono gli stessi token. colors.js mette quello scelto su <html> come `data-colori`, e il
+/* I template di colore del pannello. Quello di serie è Orca. Classic è il design system di regia.css e resta lì; qui gli
+   altri template ridefiniscono gli stessi token. colors.js mette quello scelto su <html> come `data-colori`, e il
    cambio si vede subito, senza ricaricare.
 
    `:root[data-colori=…]` pesa più di `html.light` di regia.css, quindi un template vince sulla carta chiara
@@ -12,9 +12,10 @@
    ambra in attesa, verde finito, rosso in errore) di Terminal e High contrast restano distinti anche con
    protanopia, deuteranopia e tritanopia. */
 
-/* Finché colors.js non ha letto la scelta vale Classic, e la pagina non si nasconde: chi resta su Classic (il
-   default) non vede cambiare niente all'apertura. regia.js aspetta la scelta prima del primo disegno (400 ms al
-   massimo), quindi con un altro template si vede in Classic, per un attimo, solo la barra vuota. */
+/* Finché colors.js non ha letto la scelta vale Orca: `data-colori="orca"` è scritto su <html> nella pagina, quindi il
+   primo disegno è già suo, senza un lampo di Classic. La pagina non si nasconde: regia.js aspetta la scelta prima del
+   primo disegno delle viste (400 ms al massimo), quindi chi ha scelto un altro template vede in Orca, per un attimo,
+   solo la barra vuota. */
 
 /* Orca: i colori dell'app intorno al pannello. La cornice dei pannelli di Orca passa il suo tema come variabili
    --orca-* (`orca-design-tokens`, aggiornate al volo col tema); ognuna ha un ripiego, il valore del tema di
@@ -46,6 +47,10 @@
   --mono: var(--orca-font-mono, ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas), "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
   --ombra: #000000b3; --scansione: transparent; --tinta: transparent; --inverti: none;
   --sem1: #ff6568; --sem2: #eab308; --sem3: #86efac;
+  /* Gli interruttori: il verde è fisso, così resta verde con qualunque accento di un tema di Orca; il grigio segue il testo. */
+  --acceso: #22c55e; --acceso-i: #0a0a0a;
+  --leva: color-mix(in srgb, var(--orca-foreground, #f0f0f0) 62%, var(--orca-background, #0a0a0a));
+  --leva-f: color-mix(in srgb, var(--orca-foreground, #f0f0f0) 16%, var(--orca-background, #0a0a0a));
   color-scheme: dark;
 }
 :root[data-colori="orca"].light {
@@ -70,6 +75,9 @@
   --p0: #8f0014; --p1: #b13a0b; --p2: #9a5b00;
   --ombra: #0000002e; --inverti: invert(1);
   --sem1: #e40014; --sem2: #ca8a04; --sem3: #147638;
+  --acceso: #15803d; --acceso-i: #ffffff;
+  --leva: color-mix(in srgb, var(--orca-foreground, #0a0a0a) 58%, var(--orca-background, #ffffff));
+  --leva-f: color-mix(in srgb, var(--orca-foreground, #0a0a0a) 12%, var(--orca-background, #ffffff));
   color-scheme: light;
 }
 
@@ -87,6 +95,7 @@
   --mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
   --ombra: #000000cc; --scansione: #0000005c; --tinta: #2bff88; --inverti: none;
   --sem1: #ff5c5c; --sem2: #ff9f1a; --sem3: #2bff88;
+  --acceso: #2bff88; --acceso-i: #030805; --leva: #9a9a9a; --leva-f: #262626;
   color-scheme: dark;
 }
 
@@ -104,6 +113,7 @@
   --guasto-f: #9b000014; --avviso-f: #a3520014; --alone1: transparent; --alone2: transparent;
   --ombra: #00000059; --scansione: transparent; --tinta: transparent; --inverti: invert(1);
   --sem1: #9b0000; --sem2: #a35200; --sem3: #00703c;
+  --acceso: #00703c; --acceso-i: #ffffff; --leva: #404040; --leva-f: #ffffff;
   color-scheme: light;
 }
 :root[data-colori="contrast"].dark {
@@ -117,5 +127,6 @@
   --guasto-f: #ff8a8a1f; --avviso-f: #ffc2331a;
   --ombra: #000000; --inverti: none;
   --sem1: #ff8a8a; --sem2: #ffc233; --sem3: #5cff8a;
+  --acceso: #5cff8a; --acceso-i: #000000; --leva: #d0d0d0; --leva-f: #000000;
   color-scheme: dark;
 }

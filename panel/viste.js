@@ -2529,7 +2529,7 @@ function menuServer(q) {
 
 /**
  * Dall'alto: il diagramma, poi le schede dei bot. La coda in breve sta nella scheda del bot che la tiene (se non c'è, o è di tutti, in fondo); intera, nella vista «Coda».
- * In fondo il menu «Paired servers», se ci sono server abbinati. (Il template di colore si sceglie nel riquadro «[ prefs ]».)
+ * In fondo il menu «Paired servers», se ci sono server abbinati. (Il template di colore si sceglie nel riquadro «preferences».)
  */
 export function panoramica(q, ora, vista = {}) {
   return `<h2>${T.who} <small>${T.panoramica.between(q.coda.diTutti ? '' : `${e(q.coda.bot)}, `)}</small></h2>

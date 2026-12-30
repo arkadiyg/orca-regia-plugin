@@ -1,20 +1,43 @@
-/* Il tasto «[ prefs ]» della barra e il suo riquadro (prefs.js): una sezione per argomento.
+/* Il tasto «preferences» della barra (un ingranaggio) e il suo riquadro (prefs.js): una sezione per argomento.
    Solo i token di regia.css (e --ombra dei template di colors.css): segue il tema chiaro e quello scuro e il
    template scelto, come il resto del pannello. */
 
 .barra { position: relative; }
-.pref-riquadro { position: absolute; z-index: 30; top: calc(100% + 4px); right: 8px; width: min(300px, calc(100vw - 16px)); display: grid; gap: 8px; padding: 10px 12px; background: var(--fumetto); border: 1px solid var(--menta2); box-shadow: 0 6px 22px var(--ombra, #0008); color: var(--testo); font-size: 11.5px; text-align: left; }
-.pref-riquadro .pref { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 6px; }
-.pref-riquadro .pref-t { padding: 0; color: var(--menta); letter-spacing: 0.03em; }
-.pref-riquadro .pref-forma { display: grid; gap: 4px; padding-left: 20px; }
-/* I template di colore (colors.js): un radio per riga, come le forme dell'etichetta ma senza rientro. */
-.pref-riquadro .pref-colori { display: grid; gap: 4px; }
-.pref-riquadro .pref-r { display: flex; align-items: baseline; gap: 7px; cursor: pointer; min-width: 0; }
-.pref-riquadro .pref-r span { min-width: 0; overflow-wrap: anywhere; }
-.pref-riquadro input { accent-color: var(--menta); margin: 0; flex: none; }
-.pref-riquadro input:disabled + span { opacity: 0.5; }
+/* L'ingranaggio: 30 px da premere, ma la barra resta alta com'era (i margini negativi). Aperto: acceso e riquadrato. */
+.ingranaggio { position: relative; display: grid; place-items: center; width: 30px; height: 30px; margin: -7px 0; }
+.ingranaggio svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: square; stroke-linejoin: miter; }
+#prefs[aria-expanded="true"] { color: var(--menta); background: var(--sopra); box-shadow: inset 0 0 0 1px var(--menta2); }
+
+/* Sta sempre dentro la finestra: più alto di così, scorre lui e non la pagina sotto. */
+.pref-riquadro { position: absolute; z-index: 30; top: calc(100% + 4px); right: 8px; width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 48px); overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; padding: 10px 12px; background: var(--fumetto); border: 1px solid var(--menta2); box-shadow: 0 6px 22px var(--ombra, #0008); color: var(--testo); font-size: 11.5px; text-align: left; }
+.pref-riquadro .pref { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 4px; }
+.pref-riquadro .pref-t { padding: 0; margin-bottom: 4px; color: var(--menta); letter-spacing: 0.03em; }
+.pref-riquadro .pref-gruppo { display: grid; gap: 2px; min-width: 0; }
+/* Le forme dell'etichetta stanno sotto «show»: rientra il testo, non l'interruttore. */
+.pref-riquadro .pref-forma .pref-r span { padding-left: 14px; }
+.pref-riquadro .pref-forma .pref-r span span { padding-left: 0; }
+/* Una riga: le parole a sinistra, l'interruttore a destra, tutti sulla stessa colonna. Si clicca tutta. */
+.pref-riquadro .pref-r { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 0 -6px; padding: 4px 6px; cursor: pointer; }
+.pref-riquadro .pref-r:hover { background: var(--sopra); }
+.pref-riquadro .pref-r > span { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
+.pref-riquadro .pref-r:has(input:disabled) { cursor: default; background: none; }
+.pref-riquadro input:disabled, .pref-riquadro input:disabled + span { opacity: 0.5; }
+/* L'interruttore a scorrimento: sotto è una casella (role=switch) o un radio, quindi tastiera e lettori di schermo sono i
+   loro. Lo stato si legge dal colore e da dove sta il cursore. I colori sono token di ogni template. */
+.pref-riquadro .pref-r > input { grid-area: 1 / 2; appearance: none; position: relative; box-sizing: border-box; flex: none; width: 32px; height: 18px; margin: 0; border: 1.5px solid var(--leva); border-radius: 9px; background: var(--leva-f); cursor: inherit; forced-color-adjust: none; }
+.pref-riquadro .pref-r > input::before { content: ""; position: absolute; left: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--leva); }
+.pref-riquadro .pref-r > input:checked { background: var(--acceso); border-color: var(--acceso); }
+.pref-riquadro .pref-r > input:checked::before { background: var(--acceso-i); transform: translateX(14px); }
+.pref-riquadro .pref-r > input:focus-visible { outline: 2px solid var(--testo); outline-offset: 2px; }
 .pref-riquadro .pref-n { font-size: 10.5px; border-top: 1px dashed var(--riga2); padding-top: 6px; margin: 0; }
 /* Una sezione per argomento (prefs.js): tra l'una e l'altra una riga. */
 .pref-riquadro .pref-sezione { display: grid; gap: 8px; min-width: 0; }
 .pref-riquadro .pref-sezione + .pref-sezione { border-top: 1px solid var(--riga2); padding-top: 10px; }
-#prefs[aria-expanded="true"] { color: var(--menta); }
+
+/* Col riquadro aperto la riga di stato («The choice was not saved…») starebbe sotto di lui: passa in primo piano, in basso. */
+body:has(#pref-riquadro:not([hidden])) #avviso { position: fixed; z-index: 40; right: 8px; bottom: 8px; width: min(320px, calc(100vw - 16px)); margin: 0; background: color-mix(in srgb, var(--ambra) 10%, var(--bg)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.fermo) .pref-riquadro .pref-r > input { transition: background-color 0.14s, border-color 0.14s; }
+  html:not(.fermo) .pref-riquadro .pref-r > input::before { transition: transform 0.14s ease-out, background-color 0.14s; }
+}

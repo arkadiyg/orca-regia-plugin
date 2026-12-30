@@ -89,8 +89,8 @@
 /* L'opzione premuta resta segnata finché la spiegazione è aperta: un bordo doppio, non solo un colore. */
 .scelta.premuta.conferma { outline: 2px solid var(--menta); outline-offset: 1px; }
 
-/* Il tasto «[ prefs ]» con la lista nascosta e non finita: un pallino dopo la parola (il titolo lo dice a parole). */
-#prefs.da-finire::after { content: ' ●'; color: var(--ambra); }
+/* L'ingranaggio con la lista nascosta e non finita: un pallino sull'angolo (il titolo lo dice a parole). */
+#prefs.da-finire::after { content: ""; position: absolute; top: 4px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--ambra); }
 .pref .av-tasti { margin: 6px 0; }
 
 @media (prefers-reduced-motion: no-preference) {

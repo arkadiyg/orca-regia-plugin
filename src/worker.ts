@@ -80,12 +80,12 @@ const CHIAVE_BOT = 'scelte.bot'
  */
 const CHIAVE_SERVER = 'server.scelto'
 /**
- * La lingua del pannello scelta con l'interruttore «EN / 中文», nello storage del plugin: `{ lingua, quando }`. Non è
+ * La lingua del pannello scelta nelle preferenze, nello storage del plugin: `{ lingua, quando }`. Non è
  * un'impostazione del manifest: una in più sarebbe un accesso nuovo da far approvare a chi aggiorna.
  */
 const CHIAVE_LINGUA = 'lingua'
 /**
- * Le preferenze di «platform and model» del riquadro «[ prefs ]», nello storage del plugin: le scrive il pannello
+ * Le preferenze di «platform and model» del riquadro «preferences», nello storage del plugin: le scrive il pannello
  * (panel/models.js, `CHIAVE_MODELLI`). Il worker ci legge solo se le etichette sono nascoste.
  */
 const CHIAVE_MODELLI = 'modelli.preferenze'
@@ -108,7 +108,7 @@ const CHIAVE_REGOLE = 'gerarchia.inviate'
 const CHIAVE_VIOLAZIONI = 'gerarchia.avvisate'
 /**
  * I gruppi di Orca: il lead scelto per ogni gruppo; gli ultimi gruppi letti (restano, con «not updated», se Orca
- * smette di darli); l'interruttore di [ prefs ], dove c'è; e com'erano fatti team e lead l'ultima volta, per non
+ * smette di darli); l'interruttore di «preferences», dove c'è; e com'erano fatti team e lead l'ultima volta, per non
  * avvisare di quello che cambia solo perché i team sono cambiati.
  */
 const CHIAVE_LEAD = 'gruppi.lead'
@@ -131,7 +131,7 @@ const CHIAVE_MODO = 'coda.modo'
 const CHIAVE_RICHIESTE = 'coda.richieste'
 /**
  * La board, «ask the bot»: le mosse chieste ai bot (per bot e uid dell'item: quale, e quando è partito il messaggio),
- * finché l'item resta nella colonna di partenza; e l'interruttore di [ prefs ], dove c'è.
+ * finché l'item resta nella colonna di partenza; e l'interruttore di «preferences», dove c'è.
  */
 const CHIAVE_CHIESTE = 'coda.chieste'
 const CHIAVE_SPOSTA = 'coda.sposta'
@@ -228,7 +228,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   let viste: Record<string, number> | null = null
   let priorita: Record<string, PrioritaScelta> | null = null
   // Le mosse chieste ai bot dalla board, dallo storage del plugin (null finché non si sono lette); quelle che stanno
-  // partendo adesso, per item: due clic insieme fanno un invio solo; e l'interruttore di [ prefs ], dove c'è.
+  // partendo adesso, per item: due clic insieme fanno un invio solo; e l'interruttore di «preferences», dove c'è.
   let chieste: Record<string, MossaChiesta> | null = null
   const spostaInVolo = new Map<string, Promise<EsitoSposta>>()
   let chiediAlBot: boolean | undefined
@@ -734,7 +734,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     return chiediAlBot
   }
 
-  /** L'interruttore di [ prefs ]: si salva nello storage del plugin, e il quadro lo porta subito. Non manda niente. */
+  /** L'interruttore di «preferences»: si salva nello storage del plugin, e il quadro lo porta subito. Non manda niente. */
   async function sceglieSposta(chiesta: unknown): Promise<{ chiediAlBot: boolean } | { errore: string }> {
     const acceso = chiesta && typeof chiesta === 'object' ? (chiesta as { acceso?: unknown }).acceso : undefined
     if (acceso === undefined) return { chiediAlBot: await puoChiedere() }
@@ -869,7 +869,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   }
 
   /**
-   * Piattaforma e modello si vedono sulle schede? Sì, finché nel riquadro «[ prefs ]» non si toglie la spunta: solo
+   * Piattaforma e modello si vedono sulle schede? Sì, finché nel riquadro «preferences» non si toglie la spunta: solo
    * allora `worker-show` non si lancia. Lo storage si legge una volta, poi a ogni giro completo (`rileggi`: il primo e
    * «refresh») e quando Orca dice che quella chiave è cambiata, se lo dice. Uno storage che non risponde vale sì, come
    * nel pannello.
@@ -960,7 +960,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   }
 
   /**
-   * L'interruttore «EN / 中文» del pannello. Senza `lingua` dice solo quella scelta finora. Con `lingua` la salva (nello
+   * La lingua del pannello, scelta nelle preferenze. Senza `lingua` dice solo quella scelta finora. Con `lingua` la salva (nello
    * storage del plugin e, dove c'è, nel file condiviso: basta che uno dei due la tenga) e vale da subito per ogni
    * pannello aperto, che la trova nel quadro. Non manda niente a nessun bot.
    */
@@ -1827,7 +1827,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     return statoSquadre(q)
   }
 
-  /** L'interruttore «Follow Orca's groups» di [ prefs ]: si salva nello storage del plugin e vale dal giro che parte subito. */
+  /** L'interruttore «Follow Orca's groups» di «preferences»: si salva nello storage del plugin e vale dal giro che parte subito. */
   async function sceglieGruppi(chiesta: unknown): Promise<{ seguiOrca: boolean } | { errore: string }> {
     const segui = chiesta && typeof chiesta === 'object' ? (chiesta as { segui?: unknown }).segui : undefined
     if (segui === undefined) return { seguiOrca: await segueOrca() }
@@ -2231,7 +2231,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   if (!EDIZIONE.chiediAlBot) orca.panels.handle('regia.sposta.acceso', (chiesta) => sceglieSposta(chiesta))
   // Il menu «Send choices to» della Queue: quale bot riceve le scelte. Non manda niente.
   if (!EDIZIONE.scelteAllaCoda) orca.panels.handle('regia.botScelte', (chiesta) => sceglieBot(chiesta))
-  // L'interruttore «EN / 中文»: la lingua del pannello. Non manda niente.
+  // La lingua del pannello, scelta nelle preferenze. Non manda niente.
   orca.panels.handle('regia.lingua', (chiesta) => sceglieLingua(chiesta))
   // Il menu «Paired servers»: quali server abbinati leggere. Non manda niente.
   if (!EDIZIONE.tuttiIServer) orca.panels.handle('regia.server', (chiesta) => sceglieServer(chiesta))

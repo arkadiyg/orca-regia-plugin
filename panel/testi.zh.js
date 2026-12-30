@@ -571,8 +571,8 @@ export const ZH = {
   colori: {
     label: '配色',
     head: '配色',
-    nomi: { classic: '经典', orca: 'Orca', terminal: '终端', contrast: '高对比度' },
-    brevi: { classic: '默认', orca: '跟随 Orca 的主题', terminal: '深色屏幕上的绿色', contrast: '黑白，适合强光环境' },
+    nomi: { orca: 'Orca', classic: '经典', terminal: '终端', contrast: '高对比度' },
+    brevi: { orca: '默认，跟随 Orca 的主题', classic: '0.13 之前的外观', terminal: '深色屏幕上的绿色', contrast: '黑白，适合强光环境' },
     hint: '此面板的配色。“Orca”跟随 Orca 的浅色或深色主题，“高对比度”也是；“终端”始终是深色。',
     failed: (reason) => `配色没有更改：${reason}`
   },
@@ -941,19 +941,18 @@ export const ZH = {
   },
 
   prefs: {
-    button: '[ 偏好 ]',
+    button: '偏好设置',
     title: '面板偏好设置',
     // Orca 侧边栏分组的开关：只在不是始终读取的版本里出现。
     groupsTitle: 'Orca 分组',
     groupsFollow: '跟随 Orca 的分组',
     groupsNote: '从本机 Orca 的本地存储读取侧边栏分组、置顶和 Bot 的顺序。只读。',
-    groupsFailed: (motivo) => `选择未保存：${motivo}`,
+    failed: (motivo) => `选择未保存：${motivo}`,
     askTitle: '看板',
     askSwitch: '请 Bot 移动事项',
-    askNote: '在看板上，可以请拥有事项的 Bot 做三种移动：从“已计划”或“等待中”到“进行中”，以及从“进行中”放回“已计划”。你会先看到完整的消息并确认，然后只给那个 Bot 发送一条消息。Regia 从不修改事项。关闭时：各列只读。',
-    askFailed: (motivo) => `选择未保存：${motivo}`
+    askNote: '在看板上，可以请拥有事项的 Bot 做三种移动：从“已计划”或“等待中”到“进行中”，以及从“进行中”放回“已计划”。你会先看到完整的消息并确认，然后只给那个 Bot 发送一条消息。Regia 从不修改事项。关闭时：各列只读。'
   },
-  // 引导启动（avvio.js）：总览里的“设置 Regia”清单、第一次发送前的确认、每个视图的一行提示、给更新用户的一行说明，以及 [ prefs ] 里的“设置”部分。
+  // 引导启动（avvio.js）：总览里的“设置 Regia”清单、第一次发送前的确认、每个视图的一行提示、给更新用户的一行说明，以及偏好设置里的“设置”部分。
   avvio: {
     title: '设置 Regia',
     done: (fatte, voci) => `已完成 ${fatte} / ${voci}`,
@@ -961,7 +960,7 @@ export const ZH = {
     note: '这里没有必须做的事：Regia 已经可以只读地工作。每一步在你开启之前都会说明它会改变什么。',
     next: '下一步：',
     all: (n) => `全部 ${n} 项`,
-    allSet: '全部设置完成。你可以随时关闭这个清单：它保留在 [ prefs ] 里，可以在那里重新打开。',
+    allSet: '全部设置完成。你可以随时关闭这个清单：它保留在偏好设置（右上角的齿轮）里，可以在那里重新打开。',
     close: '关闭',
     stateDone: '已完成：',
     stateTodo: '待处理：',
@@ -1067,28 +1066,28 @@ export const ZH = {
       gerarchia: '你的团队，以及谁向谁汇报。在这里绘制不会发送任何内容；“Apply to bots”会在显示消息的确认之后，把规则发送给每个 Bot。',
       contesto: '每个智能体的上下文窗口用了多少。需要可选的状态文件。',
       close: '关闭这条提示。它不会再显示。',
-      closed: '提示已关闭。你可以在 [ prefs ] 里重新显示提示。'
+      closed: '提示已关闭。你可以在偏好设置（右上角的齿轮）里重新显示提示。'
     },
     whatsNew: {
       lead: '0.12 新增：',
-      text: '为新安装准备的简短设置清单。你已经设置好了，所以它保持关闭。需要的话可以在 [ prefs ] 里找到它。',
+      text: '为新安装准备的简短设置清单。你已经设置好了，所以它保持关闭。需要的话可以在偏好设置（右上角的齿轮）里找到它。',
       close: '关闭。它不会再显示。'
     },
     prefs: {
       title: '设置清单',
       line: (fatte, voci) => `设置清单：已完成 ${fatte} / ${voci}。`,
       nothing: '设置清单：还没有需要设置的内容。',
-      show: '在总览里显示',
-      hide: '隐藏',
+      show: '在总览里显示清单',
       hints: '重新显示视图提示',
       where: '你关闭过的内容记在这台电脑上插件的存储里。没有任何数据离开这台电脑。',
       unfinished: '设置尚未完成',
-      hidden: '设置清单已隐藏。可以在 [ prefs ] 里重新打开。',
+      hidden: '设置清单已隐藏。可以在偏好设置（右上角的齿轮）里重新显示。',
+      shown: '设置清单已显示在总览里。',
       hintsBack: '视图提示会重新显示，每条一次。'
     }
   },
   lingua: {
-    label: '语言',
+    head: 'language · 语言',
     names: { en: 'English（英文）', 'zh-CN': '简体中文' },
     failed: (reason) => `语言没有保存：${reason}`
   },

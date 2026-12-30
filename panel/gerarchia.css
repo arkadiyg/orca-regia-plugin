@@ -128,6 +128,9 @@
 .albero .zona svg.su-server { color: var(--testo); }
 .albero .zona.zitto > rect, .albero .zona.spento > rect { stroke: var(--ambra); stroke-dasharray: 4 3; }
 .albero .zona.zitto .zona-n, .albero .zona.spento .zona-n { fill: var(--ambra); }
+/* Sulla fascia grigia di un tema chiaro l'ambra da sola sta sotto 4.5:1. Classic resta com'è. */
+html.light:not([data-colori="classic"]) .albero .zona:is(.zitto, .spento) .zona-n { fill: color-mix(in srgb, var(--ambra) 78%, var(--testo)); }
+html.light:not([data-colori="classic"]) .zona-testa .zona-stato { color: color-mix(in srgb, var(--ambra) 78%, var(--testo)); }
 .albero .zona.vuota .zona-nome { fill: var(--tenue); }
 .albero .nodo.rimando { --c: var(--tenue); }
 .albero .nodo.rimando > rect:first-child { fill: none; stroke: var(--tenue); stroke-width: 1; stroke-dasharray: 3 3; }

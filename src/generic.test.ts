@@ -3093,7 +3093,7 @@ test('worker-show is asked for the most recent dispatches only: a long history d
   assert.deepEqual(mostrati(f.lanci), tante.slice(0, MASSIMO_SFORZI).map((w) => w.dispatchId))
 })
 
-test('with platform and model hidden in [ prefs ], no worker-show is launched; shown again, it is asked at the next full round', async () => {
+test('with platform and model hidden in the preferences, no worker-show is launched; shown again, it is asked at the next full round', async () => {
   const f = finte()
   const { worker, host } = await monta(f, {}, { 'modelli.preferenze': { vedi: false, lunga: false } })
   await worker.request('regia.aggiorna')

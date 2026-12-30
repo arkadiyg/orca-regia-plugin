@@ -62,7 +62,7 @@ export const mossaTra = (da, a) => Object.keys(MOSSE).find((m) => MOSSE[m].da ==
 export const mossaDa = (colonna) => Object.keys(MOSSE).find((m) => MOSSE[m].da === colonna) || null
 /**
  * «Ask the bot» è acceso? Dove è tenuto sempre acceso (`sempre.chiediAlBot`), sì; altrove solo se il quadro lo dice
- * (l'interruttore di [ prefs ], che parte spento). `puo`: il pannello può fare la richiesta `regia.sposta` (fuori da Orca no).
+ * (l'interruttore di «preferences», che parte spento). `puo`: il pannello può fare la richiesta `regia.sposta` (fuori da Orca no).
  */
 export const puoChiedere = (q, puo = true, sempre = EDIZIONE) => puo !== false && Boolean(q) && (sempre.chiediAlBot === true || q.chiediAlBot === true)
 /** La richiesta fatta al bot per questa riga, se c'è; `aperta`: il bot ha ancora tempo, e non se ne manda un'altra. */

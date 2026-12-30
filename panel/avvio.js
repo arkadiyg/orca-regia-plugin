@@ -1,6 +1,6 @@
 // The guided start (0.12.1), panel side: the “Set up Regia” list on the Overview, the “No bots yet” card, the one-line
 // hint of each view, the single line for whoever updates, the explanation before the first choice is sent, and the
-// «Setup» section of [ prefs ]. Drawing only: every function gives HTML from the picture (`q.avvio`, written by the
+// «Setup» section of the preferences. Drawing only: every function gives HTML from the picture (`q.avvio`, written by the
 // worker from the real state) and from `ui`, what is open in this panel. Nothing here sends or saves anything:
 // `gesto` turns a click into a request to the worker, and regia.js gives it the means.
 //
@@ -176,22 +176,22 @@ export function conferma({ v, q, o, opzione, bot, dove, gemelle = [], quando = 0
  */
 export const daConfermare = (q, d) => Boolean(q && (q.avvio ? q.avvio.conferma : q.avvioInAttesa === true)) && !('confermata' in d)
 
-/** The «Setup» section of [ prefs ]: the list can be shown again, or hidden, and the hints can come back. */
+/** The «Setup» section of the preferences: a switch shows or hides the list, and a button brings the hints back. */
 export function sezioneAvvio(q) {
   const a = q && q.avvio
   if (!a) return ''
   const { voci, fatte } = conti(q)
-  return `<fieldset class="pref"><legend class="pref-t">${e(T.avvio.prefs.title)}</legend><p class="pref-n">${e(voci ? T.avvio.prefs.line(fatte, voci) : T.avvio.prefs.nothing)}</p><div class="av-tasti">${a.lista ? tasto('nascondi', T.avvio.prefs.hide) : tasto('mostra', T.avvio.prefs.show, true, voci ? '' : ' disabled')}${tasto('cenni', T.avvio.prefs.hints, false, a.cenni.length ? '' : ' disabled')}</div><p class="muto pref-n">${e(T.avvio.prefs.where)}</p></fieldset>`
+  return `<fieldset class="pref"><legend class="pref-t">${e(T.avvio.prefs.title)}</legend><p class="pref-n">${e(voci ? T.avvio.prefs.line(fatte, voci) : T.avvio.prefs.nothing)}</p><label class="pref-r"><input type="checkbox" role="switch" data-pref="avvio"${a.lista ? ' checked' : ''}${a.lista || voci ? '' : ' disabled'} /><span>${e(T.avvio.prefs.show)}</span></label><div class="av-tasti">${tasto('cenni', T.avvio.prefs.hints, false, a.cenni.length ? '' : ' disabled')}</div><p class="muto pref-n">${e(T.avvio.prefs.where)}</p></fieldset>`
 }
 
-/** The mark on the [ prefs ] button: a new install with the list hidden and something still to answer. */
+/** The mark on the gear of the preferences: a new install with the list hidden and something still to answer. */
 export const daFinire = (q) => Boolean(q && q.avvio && q.avvio.nuova && !q.avvio.lista && conti(q).fatte < conti(q).voci)
 
 /**
  * A click of the guided start. `d` is the dataset of the button; `dip` is what regia.js gives:
  * `chiedi(nome, dati)` (a request to the worker), `quadro()` (the picture now), `avvio(a)` (puts the new guided start
  * in the picture), `ricarica(nome)` (reads the picture again), `dice(testo)` (the status line), `disegna()`,
- * `vai(vista)`, `fuoco(chiave)`. Every change goes through the worker; nothing is sent to any bot from here.
+ * `fuoco(chiave)`. Every change goes through the worker; nothing is sent to any bot from here.
  */
 export async function gesto(d, dip) {
   const [nome, arg = ''] = String(d.avvio || '').split(':')
@@ -248,12 +248,12 @@ export async function gesto(d, dip) {
   } else if (nome === 'nascondi') {
     if (await ricorda({ fa: 'nascondi' })) dip.dice(T.avvio.prefs.hidden)
     dip.disegna()
-    dip.fuoco('prefs')
+    // Dal suo interruttore, nel riquadro delle preferenze, il fuoco resta dov'è.
+    if (arg !== 'pref') dip.fuoco('prefs')
   } else if (nome === 'mostra') {
     ui.tutta = true
-    if (await ricorda({ fa: 'mostra' })) dip.vai('panoramica')
+    if (await ricorda({ fa: 'mostra' })) dip.dice(T.avvio.prefs.shown)
     dip.disegna()
-    dip.fuoco('avvio:nascondi')
   } else if (nome === 'finita') {
     await ricorda({ fa: 'finita' })
     dip.disegna()

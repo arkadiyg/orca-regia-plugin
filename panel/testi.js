@@ -607,12 +607,12 @@ const TESTI = {
     legend: 'one group on two machines',
     help: ' The bots are grouped by machine first: one zone for this computer and one for each paired Orca server, with the server mark and its name on top; a bot on a server keeps only the mark on its card. A group with bots on two machines shows in both zones with the same name and colour: the part without the lead carries a small card of the lead that says where it lives, and a line ties it to the lead’s own card. A server that is not answering keeps its zone, which says so.'
   },
-  // The «colors» section of the «[ prefs ]» box: the colour templates of this panel (colors.js).
+  // The «colors» section of the preferences box: the colour templates of this panel (colors.js).
   colori: {
     label: 'Colors',
     head: 'colors',
-    nomi: { classic: 'Classic', orca: 'Orca', terminal: 'Terminal', contrast: 'High contrast' },
-    brevi: { classic: 'the default', orca: "follows Orca's theme", terminal: 'green on a dark screen', contrast: 'black and white, for bright light' },
+    nomi: { orca: 'Orca', classic: 'Classic', terminal: 'Terminal', contrast: 'High contrast' },
+    brevi: { orca: "the default, follows Orca's theme", classic: "Regia's look before 0.13", terminal: 'green on a dark screen', contrast: 'black and white, for bright light' },
     hint: 'The colours of this panel. Orca follows the light or dark theme of Orca, High contrast too; Terminal stays dark.',
     failed: (reason) => `The colours did not change: ${reason}`
   },
@@ -997,23 +997,22 @@ const TESTI = {
   },
 
   // What an agent runs on: platform and model (models.js), and the panel preferences for it.
-  // The «[ prefs ]» button in the top bar and its box (prefs.js): one section per subject.
+  // The gear in the top bar and its box of preferences (prefs.js): one section per subject. `button` is its tooltip and name.
   prefs: {
-    button: '[ prefs ]',
+    button: 'preferences',
     title: 'Panel preferences',
     // The switch for Orca's sidebar groups: only where they are not always read.
     groupsTitle: 'Orca groups',
     groupsFollow: 'Follow Orca’s groups',
     groupsNote: 'Reads the sidebar groups, the pins and the order of the bots from Orca’s local storage on this computer. Read-only.',
-    groupsFailed: (motivo) => `The choice was not saved: ${motivo}`,
+    failed: (motivo) => `The choice was not saved: ${motivo}`,
     // The «Board» section: the switch that lets the board ask a bot to move an item. Only where the switch exists.
     askTitle: 'Board',
     askSwitch: 'Ask the bot to move an item',
-    askNote: 'On the board, three moves can be asked of the bot that has the item: from Planned or Waiting to In progress, and from In progress back to Planned. You see the whole message and confirm it; then one message goes to that bot. Regia never changes the item. Off: the columns are read-only.',
-    askFailed: (motivo) => `The choice was not saved: ${motivo}`
+    askNote: 'On the board, three moves can be asked of the bot that has the item: from Planned or Waiting to In progress, and from In progress back to Planned. You see the whole message and confirm it; then one message goes to that bot. Regia never changes the item. Off: the columns are read-only.'
   },
   // The guided start (avvio.js): the “Set up Regia” list on the Overview, the one-time confirmation before the first
-  // choice is sent, the one-line hint of each view, the single line for whoever updates, and the «Setup» section of [ prefs ].
+  // choice is sent, the one-line hint of each view, the single line for whoever updates, and the «Setup» section of the preferences.
   avvio: {
     title: 'Set up Regia',
     done: (fatte, voci) => `${fatte} of ${voci} done`,
@@ -1021,7 +1020,7 @@ const TESTI = {
     note: 'Nothing here is required: Regia already works, read-only. Each step says what it changes before you turn it on.',
     next: 'Next:',
     all: (n) => `all ${n}`,
-    allSet: 'All set. Close this list when you like: it stays in [ prefs ], where you can reopen it.',
+    allSet: 'All set. Close this list when you like: it stays in the preferences (the gear at the top right), where you can reopen it.',
     close: 'close',
     stateDone: 'Done: ',
     stateTodo: 'To do: ',
@@ -1129,29 +1128,29 @@ const TESTI = {
       gerarchia: 'Your teams and who reports to whom. Drawing them here sends nothing; “Apply to bots” sends each bot its rule, after a confirmation that shows the message.',
       contesto: 'How full each agent’s context window is. It needs the optional state file.',
       close: 'Close this hint. It will not show again.',
-      closed: 'Hint closed. You can show the hints again from [ prefs ].'
+      closed: 'Hint closed. You can show the hints again from the preferences (the gear at the top right).'
     },
     whatsNew: {
       lead: 'New in 0.12:',
-      text: 'a short setup list for new installs. You are already set up, so it stays closed. It is in [ prefs ] if you want it.',
+      text: 'a short setup list for new installs. You are already set up, so it stays closed. It is in the preferences (the gear at the top right) if you want it.',
       close: 'Close. It will not show again.'
     },
     prefs: {
       title: 'Setup',
       line: (fatte, voci) => `Setup list: ${fatte} of ${voci} done.`,
       nothing: 'Setup list: nothing to set up yet.',
-      show: 'Show it on the Overview',
-      hide: 'Hide it',
+      show: 'Show the list on the Overview',
       hints: 'Show the view hints again',
       where: 'What you closed is remembered in the plugin’s storage on this computer. Nothing leaves it.',
       unfinished: 'setup not finished',
-      hidden: 'Setup list hidden. Reopen it from [ prefs ].',
+      hidden: 'Setup list hidden. Show it again from the preferences (the gear at the top right).',
+      shown: 'The setup list is on the Overview.',
       hintsBack: 'The view hints show again, once each.'
     }
   },
-  // The language of the panel: the «EN / 中文» switch in the top bar (lingua.js).
+  // The language of the panel: the first section of the preferences (lingua.js). Its title is in both languages, in both tables.
   lingua: {
-    label: 'Language',
+    head: 'language · 语言',
     names: { en: 'English', 'zh-CN': '简体中文 (Simplified Chinese)' },
     failed: (reason) => `The language was not saved: ${reason}`
   },
@@ -1180,10 +1179,8 @@ const TESTI = {
   }
 }
 
-/** The languages of the panel, in the order of the switch. The first one is the base, complete language. */
+/** The languages of the panel, in the order of the preferences. The first one is the base, complete language. */
 export const LINGUE = ['en', 'zh-CN']
-/** What the switch shows for each one. */
-export const SIGLE = { en: 'EN', 'zh-CN': '中文' }
 export const linguaValida = (l) => typeof l === 'string' && LINGUE.includes(l)
 /** The tables as they are written, before the fallback and the overrides: the tests compare them. */
 export const TABELLE = { en: TESTI, 'zh-CN': ZH }

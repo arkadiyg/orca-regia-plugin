@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.13.0 — 2026-12-30
+
+The panel opens in Orca's own colours, and its preferences are behind a gear, with slide switches. It asks for the same capabilities and settings as 0.12.6, so updating needs no new approval; it runs no new command and sends nothing new.
+
+### Changed
+
+- **Orca is the default colour template.** Until now it was Classic, the mint green one. Orca takes the colours of the app around the panel and follows its light or dark theme, live.
+  - **To go back to Classic**: press the gear at the top right and turn on Classic under "colors". It is one click, it shows at once, and it is kept.
+  - If you had already picked a template, Classic included, nothing changes for you. If you never picked one you had Classic, and you now see Orca.
+  - The panel is drawn in Orca's colours from the first moment. With another template picked, the empty top bar shows in Orca's colours for an instant while your choice is read.
+- **A gear at the top right opens the preferences**, in place of the "[ prefs ]" button.
+- **The language of the panel is chosen there**, in the first section, in place of the "EN / 中文" switch of the top bar. Its title is always in both languages, "language · 语言". The language you had picked stays.
+- **Every option in the preferences is a slide switch**, green when it is on and grey when it is off, in every colour template and with a customised Orca theme. The whole row can be clicked. In the language, the label and the colors one option is on at a time.
+- **A choice that cannot be saved goes back, and the panel says so**, for the language and for platform and model too: until now the language stayed changed on screen, and platform and model said nothing.
+- Under "colors" Orca comes first, and says it is the default; Classic says it is the look from before 0.13.
+- The pictures of the README and of the store show the new default.
+
+### Limits
+
+- **Classic by habit looks like no choice.** The plugin only knows what was picked. If you liked Classic and never touched the colours, or clicked Classic while it was already selected, nothing was saved, and you see Orca after the update.
+- 0.13.0 was loaded in the real Orca panel with a customised dark theme: the panel took its colours, with no errors. The light theme was tried only on the demo page, with invented data.
+
 ## 0.12.6 — 2026-12-29
 
 GitLab merge requests count in the Overview. It asks for the same capabilities and settings as 0.12.5, so updating needs no new approval; it runs no new command and sends nothing new.

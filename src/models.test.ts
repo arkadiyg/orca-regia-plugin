@@ -239,7 +239,7 @@ test('the effort shows in the long label, in titles and in tooltips; the short l
   assert.ok(!viste({ ...q, prefModelli: { vedi: false, lunga: true } }).includes('effort xhigh'), 'hidden')
 })
 
-test('[ prefs ] is made of sections: in the order given, each in its own box, and one that breaks leaves the others', async () => {
+test('the preferences is made of sections: in the order given, each in its own box, and one that breaks leaves the others', async () => {
   const P = await import('../panel/prefs.js')
   const html = P.riquadroPrefs([
     { id: 'modelli', disegna: () => '<fieldset>a</fieldset>' },
@@ -270,6 +270,19 @@ test('[ prefs ] is made of sections: in the order given, each in its own box, an
   const rotto = await M.sezioneModelli({ storage: { get: async () => Promise.reject(new Error('no')), set: () => Promise.reject(new Error('no')) }, cambiate: () => {} })
   assert.deepEqual(rotto.pref, M.PREF_MODELLI)
   assert.equal(rotto.sezione.cambia({ dataset: { pref: 'vedi' }, checked: false }), true)
+  // A choice that cannot be saved goes back to the last one saved, and says so.
+  let guasto = false
+  const dette: string[] = [], viste: any[] = []
+  const m = await M.sezioneModelli({ storage: { get: async () => null, set: async () => { if (guasto) throw new Error('disk full') } }, cambiate: (p: any, daFuori?: boolean) => viste.push([p.vedi, p.lunga, Boolean(daFuori)]), fallita: (x: string) => dette.push(x) })
+  const attesa = () => new Promise((r) => setTimeout(r, 5))
+  m.sezione.cambia({ dataset: { pref: 'forma' }, value: 'lunga' })
+  await attesa()
+  guasto = true
+  m.sezione.cambia({ dataset: { pref: 'vedi' }, checked: false })
+  await attesa()
+  assert.deepEqual(viste, [[true, true, false], [false, true, false], [true, true, true]])
+  assert.deepEqual(dette, ['disk full'])
+  assert.ok(/value="lunga" checked/.test(m.sezione.disegna()) && /role="switch" checked/.test(m.sezione.disegna()))
 })
 
 test('a dispatch that reuses a running worker has the effort the worker was started with, on the same terminal only', () => {
