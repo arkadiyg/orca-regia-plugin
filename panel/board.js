@@ -31,7 +31,7 @@ const GIORNI_FATTI = 7
 
 // ---------- i gesti: da un clic o da un menu a quello che cambia nel pannello ----------
 
-/** Quello che della board si ricorda nello storage del pannello: i due menu e la colonna «Done» aperta. La foto scelta no, come nella fila. */
+/** Quello che della board si ricorda qui: i due menu e la colonna «Done» aperta. La foto scelta e la colonna aperta, che ha in comune con la fila, le ricorda filtri.js (dalla 0.13.2). */
 export const daRicordare = (scelte) => ({ progetto: scelte.progettoBoard || '', computer: scelte.computerBoard || '', fatti: scelte.fattiAperta === true })
 /** Quello che lo storage ridà, ripulito: un valore che non è un testo corto (o non è un oggetto) non filtra niente. */
 export function ricordate(x) {
@@ -488,14 +488,18 @@ function striscia(q, righe, filtri) {
     .join('')}</div>`
 }
 
-/** I due menu accanto al titolo: il progetto (solo se i titoli ne dicono almeno uno) e il computer (solo con un server abbinato). */
-function menuFiltri(righe, filtri) {
+/**
+ * I due menu accanto al titolo: il progetto (solo se i titoli ne dicono almeno uno) e il computer (solo con un server
+ * abbinato). Con un filtro acceso, «clear filters» e quante domande nasconde (`nascoste`): il posto di quel numero resta
+ * occupato anche a zero e non cambia misura (board.css), perché sotto ci sono i tasti che mandano una risposta.
+ */
+function menuFiltri(righe, filtri, nascoste = 0) {
   const s = scelteFiltri(righe)
   const menu = (nome, quale, valore, voci) =>
     `<label class="kb-filtro"><span>${e(nome)}</span><select data-board-filtro="${quale}" data-k="kb-filtro:${quale}"${valore ? ' class="scelto"' : ''}>${voci.map(([v, dice]) => `<option value="${e(v)}"${v === valore ? ' selected' : ''}>${e(dice)}</option>`).join('')}</select></label>`
   const progetti = s.progetti.length ? menu(T.board.project, 'progetto', filtri.progetto, [['', T.board.allProjects], ...s.progetti.map((p) => [p, p]), ...(s.senzaProgetto ? [[SENZA_PROGETTO, T.board.noProject]] : [])]) : ''
   const computer = s.computer.length ? menu(T.board.computer, 'computer', filtri.computer, [['', T.board.allComputers], [QUI, T.board.thisComputer], ...s.computer.map((c) => [c, c])]) : ''
-  const togli = filtri.bot || filtri.progetto || filtri.computer ? `<button type="button" class="collega" data-board-togli data-k="kb-togli">${e(T.board.clear)}</button>` : ''
+  const togli = filtri.bot || filtri.progetto || filtri.computer ? `<button type="button" class="collega" data-board-togli data-k="kb-togli" data-fuoco="kb-bot:tutti">${e(T.board.clear)}</button><span class="kb-nascoste c-aspetta${nascoste ? '' : ' vuota'}">${e(T.board.hiddenYou(nascoste))}</span>` : ''
   return progetti || computer || togli ? `<div class="kb-filtri">${progetti}${computer}${togli}</div>` : ''
 }
 
@@ -521,7 +525,7 @@ export function board(q, ora, vista = {}) {
   const chiedi = typeof vista.chiedi === 'boolean' ? vista.chiedi : puoChiedere(q, vista.puoSposta !== false)
   const dentro = { ...vista, scheda, conFiltri, chiedi, tramite: tramiteDi(q) }
   return `<section class="vfila vboard" id="decidi" tabindex="-1" aria-label="${e(T.board.label)}">
-    <div class="fila-testa"><h2>${T.fila.heading}</h2><p class="muto">${T.fila.everyone(computer)}</p>${menuFiltri(tutte, filtri)}</div>
+    <div class="fila-testa"><h2>${T.fila.heading}</h2><p class="muto">${T.fila.everyone(computer)}</p>${menuFiltri(tutte, filtri, inColonna(tutte, 'tu').length - perColonna.tu.length)}</div>
     ${striscia(q, tutte, filtri)}
     <div class="fila-schede kb-schede" role="group" aria-label="${e(T.board.colsLabel)}">${schede}</div>
     <div class="kb${vista.fattiAperta ? ' con-fatti' : ''}" data-board>${COLONNE.map((k) => colonna(k, perColonna[k], viste, ora, q, dentro, esiti)).join('')}</div>

@@ -29,6 +29,7 @@ const due = (n) => [n, n]
 export const ZH = {
   click: CLICK,
   openInOrca: '在 Orca 中打开',
+  showAll: '显示全部',
   who: '谁把工作交给谁',
   howToRead: '如何阅读',
 
@@ -382,6 +383,7 @@ export const ZH = {
     allComputers: '所有电脑',
     thisComputer: '这台电脑',
     clear: '清除筛选',
+    hiddenYou: (n) => `隐藏了 ${n} 项等你处理的事项`,
     // Dragging a card up or down, inside its column, changes its priority in Regia. Columns are read-only.
     drag: {
       grip: '上下拖动以修改优先级，或按 Alt+↑ 和 Alt+↓',
@@ -508,6 +510,7 @@ export const ZH = {
     nothingForBot: '这个 Bot 在这里没有内容。',
     nothingHere: { corso: '现在没有进行中的事项。', attesa: '没有在等待其他事情的事项。', previsti: '没有已计划的事项。' },
     showEveryone: '显示全部',
+    othersHidden: { tu: (n) => `另有 ${n} 项等你处理`, altro: (n) => `这里另有 ${n} 项` },
     notUpdated: '未更新',
     noPriority: (n) => `${n} 个事项没有优先级。`,
     askBots: '请 Bot 来设定…',
@@ -640,6 +643,7 @@ export const ZH = {
     showLast8: '只显示最近 8 条',
     showAll: (n) => `显示全部 ${n} 条`,
     noMessages: 'Bot、协调者和 Worker 之间没有消息。',
+    allHidden: (filtro, n) => `筛选“${filtro}”没有匹配的最近消息，隐藏了 ${n} 条。`,
     cliSilent: '消息来自 Orca CLI，它现在没有响应。',
     note: '消息只显示主题和第一行。名字是推断出来的：Orca 的邮件只记录终端和会话。'
   },
@@ -655,6 +659,7 @@ export const ZH = {
     onlyProvider: (nome) => `仅 ${nome} ✕`,
     clearProvider: '清除提供商筛选',
     noAgents: '没有可显示的智能体。',
+    allHidden: (filtro, n) => `筛选“${filtro}”现在没有匹配的智能体，隐藏了 ${n} 个。`,
     emptyRooms: '空房间',
     clickDesk: '点击一张桌子，Orca 会跳到那个智能体。',
     onlyAria: (nome) => `仅 ${nome}：清除筛选`,

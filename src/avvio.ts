@@ -56,10 +56,11 @@ export function avvioSalvatoDa(x: unknown): AvvioSalvato | null {
 }
 
 /**
- * The keys the panel writes since 0.13.1 (the last view, the Office as a map or a list): no earlier version had them, so
- * they never say that someone was already using Regia. A new install writes them at the first click on a view.
+ * The keys the panel writes since 0.13.1 (the last view, the Office as a map or a list) and since 0.13.2 (the filters of
+ * the Office, of Flows and of the Queue, with its open tab): no earlier version had them, so they never say that someone
+ * was already using Regia. A new install writes them at the first click on a view or on a filter.
  */
-const NATE_CON_LA_VISTA: readonly string[] = ['vista', 'ufficio.modo']
+const NATE_CON_LA_VISTA: readonly string[] = ['vista', 'ufficio.modo', 'ufficio.filtro', 'flussi.tipo', 'coda.filtri']
 
 /**
  * Who arrives, from the keys of the plugin's storage the first time this version runs: with nothing in it, it is a

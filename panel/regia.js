@@ -3,6 +3,7 @@
 import * as V from './viste.js'
 import * as GER from './gerarchia.js'
 import * as BOARD from './board.js'
+import { RICORDATI, impronta } from './filtri.js'
 import { T } from './testi.js'
 import { avviaColori, sezioneColori } from './colors.js'
 import { sezioneModelli, PREF_MODELLI } from './models.js'
@@ -35,6 +36,8 @@ let vista = 'panoramica'
 // `aperte`: le voci della coda con la domanda aperta (per uid), così un ridisegno non le richiude.
 // Della coda: `filtro` («oggi», «decidere», «corso»), `progetto` (una corsia sola; undefined: tutte) e
 // `chiuse`, le corsie richiuse, che restano nello storage del plugin (storage:own) tra una volta e l'altra.
+// I filtri delle viste (`stato` e `fornitore` dell'Office, `tipo` di Flows, `scheda`, `botFila`, `filtro` e `progetto` della
+// Queue) si ritrovano quando il pannello si ricarica: `ricorda`, e filtri.js dice come.
 // Dell'Office: `lista` (l'elenco di schede al posto della mappa; resta nello storage del pannello) e `scelto` (l'avatar con la scheda aperta).
 // Della sandbox: `prova`, l'id della prova di cui è aperta la scheda (da qualsiasi vista).
 // Della coda anche `esiti`: le scelte premute in questo pannello (copiate, in invio, non riuscite, cambiate), per
@@ -56,6 +59,8 @@ const CHIAVE_CHIUSE = 'coda.corsieChiuse'
 const CHIAVE_MODO = 'coda.modo'
 const CHIAVE_BOARD = 'coda.board'
 const CHIAVE_VISTA = 'vista'
+/** Quello che dà `ricordato` se lo storage non ha risposto: diverso da una chiave che manca. */
+const NON_LETTO = Symbol('non letto')
 const CHIAVE_UFFICIO = 'ufficio.modo'
 // L'ultima vista scelta, com'è nello storage: undefined finché non si è letta e nessuno ha scelto.
 let vistaSalvata
@@ -76,6 +81,45 @@ function apriVista(v) {
   // Non salvata: la vista vale finché il pannello resta aperto, e la prossima scelta ci riprova.
   void api.storage?.set(CHIAVE_VISTA, vista).catch(() => { vistaSalvata = undefined })
 }
+// I filtri come sono nello storage, per chiave (i campi di `scelte`, ripuliti da filtri.js). Manca: la chiave non si è letta.
+const salvati = new Map()
+// I campi scelti qui e non ancora salvati, per chiave.
+const daSalvare = new Map()
+// Vero dopo le letture dell'apertura (in fondo): prima, un clic aspetta loro.
+let filtriLetti = false
+const segna = (chiave, campi) => daSalvare.set(chiave, new Set([...(daSalvare.get(chiave) ?? []), ...campi]))
+/**
+ * Un filtro o una scheda interna (`campi` di `scelte`) sono cambiati per un clic: si ricordano, come la vista. Si scrive solo
+ * la chiave della vista in cui si è scelto, e solo se è diversa da quella salvata; mai a un ridisegno. Una chiave tiene più
+ * scelte insieme: si cambiano quelle di questo clic, e le altre restano come sono nello storage. Se la chiave non si è letta
+ * non si scrive alla cieca: prima si legge.
+ */
+function ricorda(chiave, ...campi) {
+  segna(chiave, campi)
+  if (salvati.has(chiave)) scriviFiltri(chiave)
+  else if (filtriLetti) void rileggi(chiave).then(() => scriviFiltri(chiave))
+}
+function scriviFiltri(chiave) {
+  const campi = daSalvare.get(chiave), prima = salvati.get(chiave)
+  if (!prima || !campi) return
+  daSalvare.delete(chiave)
+  const dopo = { ...prima, ...Object.fromEntries([...campi].map((c) => [c, scelte[c]])) }
+  if (impronta(chiave, dopo) === impronta(chiave, prima)) return
+  salvati.set(chiave, dopo)
+  // Non salvato: vale finché il pannello resta aperto, e la prossima scelta ci riprova.
+  void api.storage?.set(chiave, RICORDATI[chiave].daSalvare(dopo)).catch(() => {
+    if (salvati.get(chiave) === dopo) salvati.set(chiave, prima)
+    segna(chiave, campi)
+  })
+}
+/** Com'è adesso una chiave nello storage. Quello che è a schermo non si muove. Se non si legge, non si sa più com'è. */
+async function rileggi(chiave) {
+  const era = salvati.get(chiave), letto = await ricordato(chiave)
+  // Se intanto si è scelto qui, vale quella scelta: per lei arriva un altro avviso.
+  if (salvati.get(chiave) !== era) return
+  if (letto === NON_LETTO) salvati.delete(chiave)
+  else salvati.set(chiave, RICORDATI[chiave].lette(letto))
+}
 // La barra di stato e il numero sulla scheda contano come la vista: la board conta le righe della fila unica.
 const modoConti = () => (scelte.modo === 'corsie' ? 'corsie' : 'fila')
 /** I filtri della board e la colonna «Done» aperta si ricordano. Se lo storage non risponde, valgono finché il pannello resta aperto. */
@@ -87,6 +131,8 @@ function gestoBoard(d, valore) {
   Object.assign(scelte, g.cambia)
   disegna()
   if (g.ricorda) ricordaBoard()
+  // «clear filters» toglie anche la foto scelta, che la board ha in comune con la fila.
+  if ('botFila' in g.cambia) ricorda('coda.filtri', 'botFila')
   return true
 }
 // Fuori da Orca (la pagina dal vivo) qualche richiesta non c'è: lì la priorità si legge e basta.
@@ -443,6 +489,7 @@ function vai(dove) {
     scelte.scheda = 'tu'
     scelte.botFila = ''
     scelte.menuP = ''
+    ricorda('coda.filtri', 'scheda', 'botFila', 'filtro', 'progetto')
     disegna()
     scrollTo({ top: 0, behavior: fermo ? 'auto' : 'smooth' })
     const cima = $('decidi')
@@ -755,6 +802,7 @@ function vaiARiga(uid) {
   scelte.menuP = ''
   scelte.richiuse = scelte.richiuse.filter((u) => u !== uid)
   if (!scelte.aperte.includes(uid)) scelte.aperte = [...scelte.aperte, uid]
+  ricorda('coda.filtri', 'scheda', 'botFila')
   disegna()
   const riga = [...document.querySelectorAll('[data-riga]')].find((x) => x.dataset.riga === uid)
   if (!riga) return
@@ -1237,7 +1285,10 @@ document.addEventListener('click', async (evento) => {
     // Una conferma di «ask the bot» rimasta aperta sulla board non resta in sospeso quando si passa a un altro modo.
     if (scelte.modo !== 'board' && scelte.sposta && !scelte.sposta.invio) scelte.sposta = null
     // La scheda «Done» c'è solo nella board: tornando alla lista si riparte dalla prima.
-    if (scelte.modo !== 'board' && scelte.scheda === 'fatti') scelte.scheda = 'tu'
+    if (scelte.modo !== 'board' && scelte.scheda === 'fatti') {
+      scelte.scheda = 'tu'
+      ricorda('coda.filtri', 'scheda')
+    }
     scelte.menuP = ''
     disegna()
     void api.storage?.set(CHIAVE_MODO, scelte.modo).catch(() => {})
@@ -1245,11 +1296,13 @@ document.addEventListener('click', async (evento) => {
     scelte.scheda = d.filaScheda
     scelte.menuP = ''
     disegna()
+    ricorda('coda.filtri', 'scheda')
   } else if ('filaBot' in d) {
     // Un clic su una foto restringe la fila a quel bot; un altro sulla stessa, o su «everyone», la riapre.
     scelte.botFila = scelte.botFila === d.filaBot ? '' : d.filaBot
     scelte.menuP = ''
     disegna()
+    ricorda('coda.filtri', 'botFila')
   } else if ('filaRiga' in d) {
     // Le prime due righe partono aperte: aprire e chiudere a mano si ricorda per riga, finché il pannello resta aperto.
     const aperta = el.getAttribute('aria-expanded') === 'true'
@@ -1292,6 +1345,7 @@ document.addEventListener('click', async (evento) => {
       scelte.stato = d.stato
       // Dal tabellone anche per fornitore; da ogni altro punto il filtro del fornitore si toglie.
       scelte.fornitore = d.fornitore || ''
+      ricorda('ufficio.filtro', 'stato', 'fornitore')
     }
     disegna()
     scrollTo(0, 0)
@@ -1313,6 +1367,7 @@ document.addEventListener('click', async (evento) => {
     scelte.filtro = d.filtroCoda
     if (!d.filtroCoda) scelte.progetto = undefined
     disegna()
+    ricorda('coda.filtri', 'filtro', ...(d.filtroCoda ? [] : ['progetto']))
   } else if ('corsia' in d) {
     scelte.chiuse = scelte.chiuse.includes(d.corsia) ? scelte.chiuse.filter((p) => p !== d.corsia) : [...scelte.chiuse, d.corsia]
     disegna()
@@ -1324,16 +1379,21 @@ document.addEventListener('click', async (evento) => {
   } else if ('filtroTipo' in d) {
     scelte.tipo = d.filtroTipo
     disegna()
+    ricorda('flussi.tipo', 'tipo')
   } else if ('tutti' in d) {
     scelte.tutti = Boolean(d.tutti)
     disegna()
   } else if ('filtroStato' in d) {
     scelte.stato = d.filtroStato
     disegna()
+    ricorda('ufficio.filtro', 'stato')
   } else if (d.apri) {
     disegna()
     await apriInOrca(d)
   }
+  // «show all», «show everyone», «clear filters» se ne vanno insieme al filtro: chi li ha premuti da tastiera si ritrova sul
+  // tasto che dice «tutti», non in cima alla pagina.
+  if (d.fuoco && (!document.activeElement || document.activeElement === document.body)) conChiave(d.fuoco)?.focus({ preventScroll: true })
 })
 
 // Col mouse basta passare sopra un numero del tabellone; l'elenco resta finché il mouse è sul tabellone.
@@ -1381,6 +1441,7 @@ document.addEventListener('change', (evento) => {
   if (!el) return
   scelte.progetto = el.value === '·tutti' ? undefined : el.value
   disegna()
+  ricorda('coda.filtri', 'progetto')
 })
 
 // Il menu «Paired servers» in fondo alla Overview: quali server abbinati leggere, salvato dal worker nello storage
@@ -1601,15 +1662,16 @@ const colori = avviaColori(api, { cambiato: () => prefs?.ridisegna() })
 await Promise.race([Promise.all([colori.pronto, lingue.pronto]), new Promise((fatto) => setTimeout(fatto, 400))])
 
 // Quello che il pannello ricorda, prima del primo disegno: così la Overview non lampeggia. Si legge tutto insieme, perché con
-// uno storage lento le attese non si sommino. Una lettura che non riesce vale come una chiave che manca, e non toglie le altre.
+// uno storage lento le attese non si sommino. Una lettura che non riesce non toglie le altre: per la
+// vista e i modi vale come una chiave che manca; per i filtri si rilegge prima di scriverci sopra.
 const ricordato = async (chiave) => {
   try {
     return await api.storage?.get(chiave)
   } catch {
-    return null
+    return NON_LETTO
   }
 }
-const [salvata, ufficio, chiuse, modo, board] = await Promise.all([CHIAVE_VISTA, CHIAVE_UFFICIO, CHIAVE_CHIUSE, CHIAVE_MODO, CHIAVE_BOARD].map(ricordato))
+const [salvata, ufficio, chiuse, modo, board, ...filtri] = await Promise.all([CHIAVE_VISTA, CHIAVE_UFFICIO, CHIAVE_CHIUSE, CHIAVE_MODO, CHIAVE_BOARD, ...Object.keys(RICORDATI)].map(ricordato))
 // L'ultima vista guardata. Una scelta fatta intanto vince; una che non è una vista di questo pannello non conta.
 if (vistaSalvata === undefined && typeof salvata === 'string' && Object.hasOwn(VISTE, salvata)) vista = vistaSalvata = daRimettere = salvata
 // L'Office come lo si è lasciato: la mappa (il default) o l'elenco.
@@ -1620,10 +1682,22 @@ if (Array.isArray(chiuse)) scelte.chiuse = chiuse.filter((p) => typeof p === 'st
 scelte.modo = V.modoCoda(modo)
 // I filtri della board e la colonna «Done», come li si è lasciati. Quello che non è un testo corto si scarta.
 Object.assign(scelte, BOARD.ricordate(board))
+// I filtri delle viste e la scheda aperta della Queue. Un valore che il pannello non conosce vale «all». Quello che si è
+// scelto intanto vince, e si unisce al resto: il bot e il progetto salvati non si perdono perché si è premuta una scheda.
+Object.keys(RICORDATI).forEach((chiave, i) => {
+  if (filtri[i] === NON_LETTO) return
+  const lette = RICORDATI[chiave].lette(filtri[i])
+  salvati.set(chiave, lette)
+  for (const campo of Object.keys(lette)) if (!daSalvare.get(chiave)?.has(campo)) scelte[campo] = lette[campo]
+  scriviFiltri(chiave)
+})
+filtriLetti = true
 // Un altro pannello con lo stesso storage ha scelto una vista: questo resta dov'è, ma sa che quella ricordata è cambiata, e
-// ripremere qui la scheda aperta la salva di nuovo. Orca avvisa anche chi ha scritto: per questo si rilegge.
+// ripremere qui la scheda aperta la salva di nuovo. Lo stesso per i filtri: quelli a schermo non si muovono. Orca avvisa
+// anche chi ha scritto: per questo si rilegge.
 api.storage?.onDidChange?.((cambio) => {
-  if (cambio?.key === CHIAVE_VISTA) void ricordato(CHIAVE_VISTA).then((v) => { vistaSalvata = v ?? undefined })
+  if (cambio?.key === CHIAVE_VISTA) void ricordato(CHIAVE_VISTA).then((v) => { vistaSalvata = v === NON_LETTO ? undefined : v ?? undefined })
+  else if (Object.hasOwn(RICORDATI, cambio?.key)) void rileggi(cambio.key)
 })
 
 // Il tasto «preferences» della barra: una sezione per argomento (prefs.js), ognuna con le sue preferenze salvate.

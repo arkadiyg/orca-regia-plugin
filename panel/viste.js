@@ -1277,9 +1277,9 @@ function disegno(f, largo, vista = {}) {
     const vaiUfficio = azVista('ufficio', 'aspetta te') + info(T.hover.officeToYou, T.hover.agentsWaitingTerminals(plurale(u.aspettano, ...T.n.agentIs)), T.hover.officeViewWaiting)
     archi.push(arco(`M${xu - 22} ${yLead} L${xt + 22} ${yTu + 2}`, 'aspetta', u.aspettano, vaiUfficio))
     scritte.push({ gruppo: 'alto', x: (xu + xt) / 2 + 8, y: (yLead + yTu) / 2 + 3, t: T.diagramma.nInTerminals(u.aspettano), classe: 'aspetta', ancora: 'start', extra: vaiUfficio })
-  } else archi.push(arco(`M${xt + 22} ${yTu} L${xu - 22} ${yLead - 2}`, 'fermo', 0, azVista('ufficio', '') + info(T.hover.youToOffice, T.hover.agentsWorking(plurale(u.agenti, ...T.n.agent), u.lavoro), T.hover.noOneWaitingTerminals, T.hover.officeView)))
+  } else archi.push(arco(`M${xt + 22} ${yTu} L${xu - 22} ${yLead - 2}`, 'fermo', 0, azVista('ufficio') + info(T.hover.youToOffice, T.hover.agentsWorking(plurale(u.agenti, ...T.n.agent), u.lavoro), T.hover.noOneWaitingTerminals, T.hover.officeView)))
   // Un bot che tiene la coda tiene anche d'occhio l'ufficio; la coda di tutti no.
-  if (!f.diTutti) archi.push(arco(`M${xh + wh / 2} ${Y.lead} L${xu - wu / 2 - 2} ${Y.lead}`, 'fermo tratto', 0, azVista('ufficio', '') + info(T.hover.leadOffice(f.lead), T.hover.leadWatches(f.lead), T.hover.officeView)))
+  if (!f.diTutti) archi.push(arco(`M${xh + wh / 2} ${Y.lead} L${xu - wu / 2 - 2} ${Y.lead}`, 'fermo tratto', 0, azVista('ufficio') + info(T.hover.leadOffice(f.lead), T.hover.leadWatches(f.lead), T.hover.officeView)))
   if (largo && !f.diTutti) scritte.push({ gruppo: 'alto', x: (xh + wh / 2 + xu - wu / 2) / 2, y: Y.lead - 6, t: T.diagramma.watches, classe: 'muto', ancora: 'middle', extra: '' })
   nodi.push({ x: xt, y: Y.tu, w: wt, h: A.tu, forma: 'riga', ico: '·tu', ...(TU() ? { umano: largo ? 256 : 128, nome: TU().nome, righe: TU().righe } : { nome: T.diagramma.you, righe: [] }), classe: 'tu', dice: [TU() ? TU().dice : T.diagramma.you, o ? (o.aspettano ? T.hover.tasksWaitingIn(plurale(o.aspettano, ...T.n.taskIs), o.snodo ? T.coda.theQueue : T.coda.botQueue(o.nome)) : T.hover.nothingWaitingIn(o.snodo ? T.coda.theQueue : T.coda.botQueue(o.nome))) : '', u.aspettano ? T.hover.agentsWaitingTerminals(plurale(u.aspettano, ...T.n.agentIs)) : T.hover.noAgentWaitingTerminals] })
   nodi.push(
@@ -1288,7 +1288,7 @@ function disegno(f, largo, vista = {}) {
       : { x: xh, y: Y.lead, w: wh, h: A.lead, k: 'previsto', forma: 'riga', ico: f.lead, nome: f.lead, righe: [T.diagramma.orchestrator, T.diagramma.notBotYet], classe: 'previsto', dice: [T.hover.orchestrator(f.lead), T.hover.notOrcaBot, T.hover.checkSetting] }
   )
   const statoUfficio = u.aspettano ? `${u.aspettano} ${T.stato.waitingOnYou}` : u.errori ? `${u.errori} ${T.stato.failing}` : T.diagramma.noOneWaiting
-  nodi.push({ x: xu, y: Y.lead, w: wu, h: A.lead, k: u.aspettano ? 'aspetta' : u.errori ? 'errore' : u.lavoro ? 'lavoro' : 'fermo', forma: 'riga', ico: '·ufficio', nome: T.diagramma.office, righe: [T.diagramma.ofWorking(u.lavoro, u.agenti), statoUfficio], azione: azVista('ufficio', ''), dice: [T.hover.officeNode, T.hover.agentsWorking(plurale(u.agenti, ...T.n.agent), u.lavoro), statoUfficio, u.incroci ? plurale(u.incroci, ...T.n.overlap) : '', T.hover.officeView] })
+  nodi.push({ x: xu, y: Y.lead, w: wu, h: A.lead, k: u.aspettano ? 'aspetta' : u.errori ? 'errore' : u.lavoro ? 'lavoro' : 'fermo', forma: 'riga', ico: '·ufficio', nome: T.diagramma.office, righe: [T.diagramma.ofWorking(u.lavoro, u.agenti), statoUfficio], azione: azVista('ufficio'), dice: [T.hover.officeNode, T.hover.agentsWorking(plurale(u.agenti, ...T.n.agent), u.lavoro), statoUfficio, u.incroci ? plurale(u.incroci, ...T.n.overlap) : '', T.hover.officeView] })
 
   // 2. I bot a cui passa il lavoro: quelli veri e quelli in arrivo, tratteggiati.
   // Fino a `perRiga` stanno su una riga, come sempre. Di più, vanno su più righe in una griglia, e il
@@ -1911,6 +1911,8 @@ function voceCorsia(v, ora, aperta, verso, esiti, bot, lavora = '') {
 /** Una voce con tutte le scelte mandate, che il bot ha ancora tempo di raccogliere: non è più da decidere. */
 const voceMandata = (v) => Boolean(v.inviata && !v.inviata.fermo)
 const FILTRI = { oggi: (v) => v.oggi && !voceMandata(v), decidere: (v) => v.stato === 'needs_you' && !voceMandata(v), corso: (v) => v.stato === 'in_progress' }
+/** I filtri delle corsie, per chi li ricorda (filtri.js). */
+export const FILTRI_CORSIE = Object.keys(FILTRI)
 const NIENTE = T.coda.nothing
 
 /**
@@ -1965,7 +1967,7 @@ export function coda(q, ora, vista = {}) {
       <p class="sola-lettura muto">${q.invioScelte && q.invioScelte.suo && !EDIZIONE.scelteAllaCoda ? T.coda.choicesGoOwner : bot ? T.coda.choicesGo(e(bot)) : q.invioScelte && q.invioScelte.manca ? T.coda.choicesBotMissing(e(q.invioScelte.manca)) : T.coda.readOnly(c.diTutti ? T.coda.theBot : e(c.bot))}${c.aspettano > prime.length ? T.coda.otherWait(c.aspettano - prime.length) : ''}</p>`
     : `<div class="quieto"><b>${T.coda.nothingToDecideToday}</b><span>${T.coda.whenChoice(c.diTutti ? T.coda.itShowsUp : T.coda.botPutsIt(e(c.bot)))}</span></div>`
 
-  const tasto = (id, nome, n) => `<button type="button" data-filtro-coda="${id}" data-k="filtro:${id || 'tutto'}" aria-pressed="${filtro === id && (id || progetto === undefined)}">${nome} <b class="num">${n}</b></button>`
+  const tasto = (id, nome, n) => `<button type="button" data-filtro-coda="${id}" data-k="filtro:${id || 'tutto'}" aria-pressed="${filtro === id && (id !== '' || progetto === undefined)}">${nome} <b class="num">${n}</b></button>`
   const scelta = `<label class="scegli"><span class="suono">${c.diTutti ? T.coda.labelBot : T.coda.labelProject}</span><select data-filtro-progetto data-k="filtro:progetto"${progetto === undefined ? '' : ' class="scelto"'}><option value="·tutti"${progetto === undefined ? ' selected' : ''}>${T.coda.allOf(cosa)}</option>${c.progetti.map((p) => `<option value="${e(p)}"${p === progetto ? ' selected' : ''}>${e(nomeCorsia(p))} (${c.voci.filter((v) => v.progetto === p).length})</option>`).join('')}</select></label>`
   const filtri = `<div class="filtri-coda" role="group" aria-label="${T.coda.filtersLabel}">${tasto('', T.coda.all, c.voci.length)}${tasto('decidere', T.coda.toDecide, c.aspettano)}${scelta}</div>`
 
@@ -2003,7 +2005,7 @@ export function coda(q, ora, vista = {}) {
 
 /** Le voci su cui si può scegliere: quelle della coda e quelle degli altri bot, che stanno nella fila. Per uid. */
 export const vociPerUid = (c) => new Map([...(c.voci || []), ...(c.altre || [])].map((v) => [v.uid, v]))
-const SCHEDE_FILA = ['tu', 'corso', 'attesa', 'previsti']
+export const SCHEDE_FILA = ['tu', 'corso', 'attesa', 'previsti']
 // `working` è come Orca chiama dentro di sé quello che la CLI stampa `in_progress`.
 const schedaDi = (stato) => (stato === 'needs_you' ? 'tu' : stato === 'in_progress' || stato === 'working' ? 'corso' : stato === 'waiting' ? 'attesa' : 'previsti')
 /** Un testo per il confronto: com'è, tolti solo gli spazi in testa e in coda e pareggiata la forma Unicode (una «è» scritta in due modi). */
@@ -2286,6 +2288,11 @@ export function fila(q, ora, vista = {}) {
     ? `<section class="fascia inviate"><h3><button type="button" class="fi-apre" data-fila-inviate data-k="fila-inviate" aria-expanded="${Boolean(vista.inviateAperte)}" aria-controls="fila-inviate"><span class="apre" aria-hidden="true">${vista.inviateAperte ? '▾' : '▸'}</span>${T.fila.sentGroup(mandate.length)}</button></h3><p class="fi-nota muto">${T.fila.sentHint}</p><ol class="fila-piana" id="fila-inviate"${vista.inviateAperte ? '' : ' hidden'}>${mandate.map((r) => rigaInviata(r, ora, q, esiti)).join('')}</ol></section>`
     : ''
   const inVista = dellaScheda.filter((r) => !scelto || r.f.botId === scelto)
+  // Con una foto scelta le righe degli altri non si vedono: si dice quante sono, perché una domanda nuova non resti nascosta.
+  // Sta sopra i tasti che mandano una risposta: finché la foto è scelta la riga c'è sempre, alta uguale (una riga sola, il
+  // numero nascosto quando è zero). Se comparisse da sola, sotto un puntatore fermo su «B» finirebbe «A».
+  const altrove = dellaScheda.length - inVista.length
+  const rigaAltrove = scelto ? `\n    <p class="fila-altrove${scheda === 'tu' ? ' c-aspetta' : ''}"><button type="button" class="collega" data-fila-bot="" data-k="fila-bot:mostra" data-fuoco="fila-bot:tutti">${T.fila.showEveryone}</button><span${altrove ? '' : ' class="vuota"'}>${T.fila.othersHidden[scheda === 'tu' ? 'tu' : 'altro'](altrove)}</span></p>` : ''
   // Questo computer, più i server abbinati su cui vive almeno un bot.
   const computer = 1 + new Set(q.bot.map((b) => nomeServer(b)).filter(Boolean)).size
 
@@ -2304,7 +2311,7 @@ export function fila(q, ora, vista = {}) {
   let corpo
   if (!inVista.length) {
     corpo = scelto
-      ? `<p class="fila-vuoto">${T.fila.nothingForBot} <button type="button" class="collega" data-fila-bot="" data-k="fila-bot:mostra">${T.fila.showEveryone}</button></p>`
+      ? `<p class="fila-vuoto">${T.fila.nothingForBot}</p>`
       : scheda === 'tu'
         ? `<div class="quieto"><b>${c.rinviate ? T.fila.allSnoozed(c.rinviate) : T.fila.nothingToDecide}</b><span>${c.rinviate ? T.fila.snoozedHint : T.fila.nothingToDecideSub}</span></div>`
         : `<p class="fila-vuoto">${T.fila.nothingHere[scheda]}</p>`
@@ -2324,7 +2331,7 @@ export function fila(q, ora, vista = {}) {
   return `<section class="vfila" id="decidi" tabindex="-1" aria-label="${T.fila.heading}">
     <div class="fila-testa"><h2>${T.fila.heading}</h2><p class="muto">${T.fila.everyone(computer)}</p></div>
     <div class="fila-schede" role="group" aria-label="${T.fila.tabsLabel}">${tasti}</div>
-    ${striscia}
+    ${striscia}${rigaAltrove}
     <div class="fila-corpo" role="region" aria-label="${T.fila.tabs[scheda]}">${corpo}${gruppo}</div>
     ${rinviate}
     ${menuScelte(q)}
@@ -2550,6 +2557,9 @@ export const TIPI = vive(() => ({
   escalation: [T.flussi.type.escalation, 'errore', SEGNI.errore]
 }))
 
+/** Un filtro acceso che nasconde tutto: quale, quanto nasconde, e il tasto che lo toglie (`azione`: i suoi attributi; `data-fuoco` dice dove va il fuoco, perché il tasto se ne va col filtro). */
+const filtroVuoto = (testo, azione) => `<p class="niente filtro-vuoto">${e(testo)} <button type="button" class="tasto" ${azione}>${T.showAll}</button></p>`
+
 export function flussi(q, ora, vista = {}) {
   const tipo = vista.tipo || ''
   const scelti = q.messaggi.filter((m) => !tipo || m.tipo === tipo)
@@ -2561,12 +2571,12 @@ export function flussi(q, ora, vista = {}) {
       <span class="chi taglia c-${k}">${e(m.da.nome)}<span class="freccia">→</span>${e(m.a.nome)}</span><span class="ora">${giornoOra(m.quando, ora)}</span>
       <span class="testo">${oggetto ? `<b>${e(oggetto)}.</b> ` : ''}${e(m.primaRiga)}</span></li>`
   }
-  const filtri = Object.keys(TIPI).map((t) => [t, q.messaggi.filter((m) => m.tipo === t).length]).filter(([, n]) => n)
+  const filtri = Object.keys(TIPI).map((t) => [t, q.messaggi.filter((m) => m.tipo === t).length]).filter(([t, n]) => n || t === tipo)
   return `<h2>${T.who}</h2>
     ${diagramma(q, ora, vista)}
     <h2>${T.flussi.recent} <small class="num">${q.messaggi.length}</small></h2>
-    ${q.messaggi.length ? `<div class="filtri legenda"><button type="button" data-filtro-tipo="" aria-pressed="${!tipo}"><i></i>${T.flussi.all} <b>${q.messaggi.length}</b></button>${filtri.map(([t, n]) => `<button type="button" class="c-${TIPI[t][1]}" data-filtro-tipo="${t}" aria-pressed="${tipo === t}"><i></i>${TIPI[t][0]} <b>${n}</b></button>`).join('')}</div>
-    <ul class="posta">${mostrati.map(riga).join('')}</ul>
+    ${q.messaggi.length ? `<div class="filtri legenda"><button type="button" data-filtro-tipo="" data-k="tipo:tutti" aria-pressed="${!tipo}"><i></i>${T.flussi.all} <b>${q.messaggi.length}</b></button>${filtri.map(([t, n]) => `<button type="button" class="c-${TIPI[t][1]}" data-filtro-tipo="${t}" aria-pressed="${tipo === t}"><i></i>${TIPI[t][0]} <b>${n}</b></button>`).join('')}</div>
+    ${scelti.length ? `<ul class="posta">${mostrati.map(riga).join('')}</ul>` : filtroVuoto(T.flussi.allHidden((TIPI[tipo] || [tipo])[0], q.messaggi.length), 'data-filtro-tipo="" data-k="flussi:tutti" data-fuoco="tipo:tutti"')}
     ${scelti.length > 8 ? `<button class="piu tasto" type="button" data-tutti="${vista.tutti ? '' : '1'}">${vista.tutti ? T.flussi.showLast8 : T.flussi.showAll(scelti.length)}</button>` : ''}` : `<p class="niente">${q.fonti.cli.ok ? T.flussi.noMessages : T.flussi.cliSilent}</p>`}
     ${comeSiLegge(T.flussi.note)}`
 }
@@ -2593,6 +2603,8 @@ export function stanzePerTeam(q) {
   })
 }
 const PESO = { 'aspetta te': 0, errore: 1, 'al lavoro': 2, finito: 3, fermo: 4 }
+/** Gli stati per cui si filtra l'Office, nell'ordine dei tasti. */
+export const STATI_UFFICIO = ['al lavoro', 'aspetta te', 'errore', 'finito', 'fermo']
 /** La scheda di un agente: foto profilo, chi è e cosa fa, poi le statistiche. Chi è fermo l'ha più stretta. */
 function scrivania(a, ora, n = 0, fotoBot = new Map(), q = null, prove = null) {
   const k = a.insieme ? 'aspetta' : chiave(a.stato)
@@ -2628,7 +2640,8 @@ export function ufficio(q, ora, vista = {}) {
   const tutti = q.progetti.flatMap((p) => p.agenti).filter((a) => !fornitore || fornitoreDi(a) === fornitore)
   const nomeFornitore = !fornitore ? '' : fornitore === 'altri' ? NOME_FORNITORE.altri : nomeCli(fornitore, tutti, conLoghi(q))
   const conta = (s) => tutti.filter((a) => a.stato === s).length
-  const stati = ['al lavoro', 'aspetta te', 'errore', 'finito', 'fermo'].filter(conta)
+  // Il tasto del filtro acceso resta anche a zero: se no il filtro c'è e non si vede.
+  const stati = STATI_UFFICIO.filter((s) => conta(s) || s === filtro)
   const ordine = (x, y) => (PESO[x.stato] ?? 9) - (PESO[y.stato] ?? 9) || (x.daSecondi ?? 0) - (y.daSecondi ?? 0)
   const progetti = stanzePerTeam(q)
   const piene = progetti
@@ -2636,17 +2649,21 @@ export function ufficio(q, ora, vista = {}) {
     .filter((p) => p.agenti.length)
     .sort((x, y) => ordine(x.agenti[0], y.agenti[0]))
   const vuote = progetti.filter((p) => !p.agenti.length)
+  // Il filtro nasconde tutti: si dice quale filtro è e quanti ne nasconde, con un tasto solo che toglie stato e fornitore.
+  // Un filtro ricordato non deve sembrare un ufficio vuoto.
+  const nascosti = piene.length ? 0 : progetti.reduce((n, p) => n + p.agenti.length, 0)
+  const tuttiNascosti = nascosti ? filtroVuoto(T.ufficio.allHidden([nomeFornitore, filtro ? dici(filtro) : ''].filter(Boolean).join(' · '), nascosti), `data-vista="ufficio" data-stato="" data-fornitore="" data-k="ufficio:tutti" data-fuoco="stato:tutti"`) : ''
   const fotoBot = new Map(q.bot.map((b) => [b.nome.toLowerCase(), { ico: chiaveIcona(b), foto: b.foto, sua: suaDi(b), emoji: b.emoji ?? null }]))
   const nota = q.fonti.motore.spento
     ? T.ufficio.notes.cliOff[q.fonti.ufficioDa] || ''
     : q.fonti.ufficioDa === 'cli' && q.fonti.motore.ultimi ? T.ufficio.notes.cliWithLast : (T.ufficio.notes.full[q.fonti.ufficioDa] || '') + (q.fonti.ufficioDa === 'motore' && CTX.presente(q) ? T.contesto.officeNote : '')
-  const filtri = `<div class="filtri legenda"><button type="button" data-filtro-stato="" aria-pressed="${!filtro}"><i></i>${T.coda.all} <b>${tutti.length}</b></button>${fornitore ? `<button type="button" class="c-menta" data-vista="ufficio" data-stato="${e(filtro)}" data-fornitore="" aria-pressed="true" aria-label="${e(T.ufficio.onlyAria(nomeFornitore))}">${marchio(fornitore, { loghi: conLoghi(q), dice: nomeFornitore })}${T.ufficio.only}</button>` : ''}${stati.map((s) => `<button type="button" class="c-${chiave(s)}" data-filtro-stato="${s}" aria-pressed="${filtro === s}"><i></i>${dici(s)} <b>${conta(s)}</b></button>`).join('')}</div>`
+  const filtri = `<div class="filtri legenda"><button type="button" data-filtro-stato="" data-k="stato:tutti" aria-pressed="${!filtro}"><i></i>${T.coda.all} <b>${tutti.length}</b></button>${fornitore ? `<button type="button" class="c-menta" data-vista="ufficio" data-stato="${e(filtro)}" data-fornitore="" aria-pressed="true" aria-label="${e(T.ufficio.onlyAria(nomeFornitore))}">${marchio(fornitore, { loghi: conLoghi(q), dice: nomeFornitore })}${T.ufficio.only}</button>` : ''}${stati.map((s) => `<button type="button" class="c-${chiave(s)}" data-filtro-stato="${s}" aria-pressed="${filtro === s}"><i></i>${dici(s)} <b>${conta(s)}</b></button>`).join('')}</div>`
   const modo = `<div class="modo-ufficio" role="group" aria-label="${T.ufficio.howToShow}"><button type="button" data-ufficio-lista="" data-k="modo:mappa" aria-pressed="${!vista.lista}">${T.ufficio.map}</button><button type="button" data-ufficio-lista="1" data-k="modo:lista" aria-pressed="${Boolean(vista.lista)}">${T.ufficio.list}</button></div>`
   const sbx = inSandbox(q), conSandbox = sbx.presente && (sbx.vive.length || sbx.finite.length)
   const vuoteHtml = `${vuote.length ? `<h2>${T.ufficio.emptyRooms} <small class="num">${vuote.length}</small></h2><div class="vuote">${vuote.map((p) => `<span class="etichetta">${e(p.nome)} · ${plurale(p.schede.length, ...T.n.tab)}</span>`).join('')}</div>` : ''}`
   if (vista.lista) {
-    return `${filtri}${modo}
-    <div class="uffici">${conSandbox ? `<fieldset class="stanza recinto"><legend><span class="t">${lucchetto()}${T.sandbox.room}</span> <span>${sbx.vive.length ? T.sandbox.nRunning(sbx.vive.length) : T.sandbox.nobody}${sbx.bloccati ? `, ${T.sandbox.blockedN(sbx.bloccati)}` : ''}</span></legend><ul class="prove">${[...sbx.vive, ...sbx.finite].map((p) => rigaProva(p, ora, vista.prova)).join('')}</ul></fieldset>` : ''}${piene.map((p, i) => `<fieldset class="stanza"><legend><span class="t">${nn(i)} ${e(p.nome)}</span> <span>${plurale(p.tutti, ...T.n.agent)}, ${plurale(p.schede.length, ...T.n.tab)}</span></legend><ul class="scrivanie">${p.agenti.map((a, j) => scrivania(a, ora, j, fotoBot, q, sbx.perAgente.get(a.chiave))).join('')}</ul></fieldset>`).join('') || (conSandbox ? '' : `<p class="niente">${T.ufficio.noAgents}</p>`)}</div>
+    return `${filtri}${modo}${tuttiNascosti}
+    <div class="uffici">${conSandbox ? `<fieldset class="stanza recinto"><legend><span class="t">${lucchetto()}${T.sandbox.room}</span> <span>${sbx.vive.length ? T.sandbox.nRunning(sbx.vive.length) : T.sandbox.nobody}${sbx.bloccati ? `, ${T.sandbox.blockedN(sbx.bloccati)}` : ''}</span></legend><ul class="prove">${[...sbx.vive, ...sbx.finite].map((p) => rigaProva(p, ora, vista.prova)).join('')}</ul></fieldset>` : ''}${piene.map((p, i) => `<fieldset class="stanza"><legend><span class="t">${nn(i)} ${e(p.nome)}</span> <span>${plurale(p.tutti, ...T.n.agent)}, ${plurale(p.schede.length, ...T.n.tab)}</span></legend><ul class="scrivanie">${p.agenti.map((a, j) => scrivania(a, ora, j, fotoBot, q, sbx.perAgente.get(a.chiave))).join('')}</ul></fieldset>`).join('') || (conSandbox || nascosti ? '' : `<p class="niente">${T.ufficio.noAgents}</p>`)}</div>
     ${vuoteHtml}
     ${comeSiLegge(`${nota} ${T.ufficio.clickDesk}`)}`
   }
@@ -2681,10 +2698,10 @@ export function ufficio(q, ora, vista = {}) {
     for (const p of sbx.sciolte) dentro.push({ nome: p.bot || NOME_PROGRAMMA[p.agente] || p.agente || p.nome, bot: false, stato: 'al lavoro', dettaglio: p.comando, daSecondi: p.secondi, agente: NOME_PROGRAMMA[p.agente] || p.agente, terminale: null, cartella: '', subAttivi: 0, chiave: 'prova:' + p.id, ospite: true, sbx: [p] })
     stanze.unshift({ nome: T.sandbox.room, recinto: true, schede: 0, agenti: dentro, vive: sbx.vive, finite: sbx.finite.slice(0, 2) })
   }
-  if (!stanze.length) return `${filtri}${modo}<p class="niente">${T.ufficio.noAgents}</p>${vuoteHtml}`
+  if (!stanze.length) return `${filtri}${modo}${tuttiNascosti || `<p class="niente">${T.ufficio.noAgents}</p>`}${vuoteHtml}`
   const scelto = vista.scelto ? stanze.flatMap((x) => x.agenti.map((a) => ({ a, stanza: x.recinto ? a.casaSua : x.nome }))).find((x) => x.a.chiave === vista.scelto && !x.a.esce && !x.a.ospite) : null
   const dati = { q, ora, fotoBot, entrati: vista.entrati || [], passati: vista.passati || [], scelto: scelto ? scelto.a.chiave : '', prova: vista.prova || '' }
-  return `${filtri}${modo}
+  return `${filtri}${modo}${tuttiNascosti}
     <figure class="mappa">${mappa(stanze, false, dati)}${mappa(stanze, true, dati)}</figure>
     <div class="legenda mappa-legenda">
       <span class="c-lavoro"><i class="pip-l"></i>${T.ufficio.legend.working}</span>

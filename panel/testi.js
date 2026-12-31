@@ -17,6 +17,8 @@ const CLICK = 'click: '
 const TESTI = {
   click: CLICK,
   openInOrca: 'Open in Orca',
+  // The button that takes a filter off, where the filter hides everything.
+  showAll: 'show all',
   who: 'Who hands work to whom',
   howToRead: 'how to read this',
 
@@ -438,6 +440,8 @@ const TESTI = {
     nothingForBot: 'Nothing here for this bot.',
     nothingHere: { corso: 'Nothing in progress right now.', attesa: 'Nothing is waiting on something else.', previsti: 'Nothing planned.' },
     showEveryone: 'show everyone',
+    // With one bot picked: the rows of the open tab that belong to someone else. After «show everyone», on one line: keep it short.
+    othersHidden: { tu: (n) => `${n} more waiting on you`, altro: (n) => `${n} more here` },
     notUpdated: 'not updated',
     // Asking the bots to write the priority in the title of their items.
     noPriority: (n) => `${n} ${n === 1 ? 'item has' : 'items have'} no priority.`,
@@ -504,6 +508,7 @@ const TESTI = {
     allComputers: 'all computers',
     thisComputer: 'this computer',
     clear: 'clear filters',
+    hiddenYou: (n) => `${n} waiting on you hidden`,
     // Dragging a card up or down, inside its column, changes its priority in Regia. Columns are read-only.
     drag: {
       grip: 'Drag up or down to change the priority, or press Alt+↑ and Alt+↓',
@@ -685,6 +690,7 @@ const TESTI = {
     showLast8: 'Show only the last 8',
     showAll: (n) => `Show all ${n}`,
     noMessages: 'No messages between bots, coordinators and workers.',
+    allHidden: (filtro, n) => `The filter “${filtro}” matches no recent message and hides ${n}.`,
     cliSilent: 'Messages come from the Orca CLI, which is not answering right now.',
     note: 'Messages show subject and first line. Names are inferred: Orca\'s mail only records terminals and sessions.'
   },
@@ -701,6 +707,8 @@ const TESTI = {
     onlyProvider: (nome) => `${nome} only ✕`,
     clearProvider: 'Clear the provider filter',
     noAgents: 'No agents to show.',
+    // `filtro` is the state, the provider, or both: «Codex · working».
+    allHidden: (filtro, n) => `The filter “${filtro}” matches nobody right now and hides ${n} ${n === 1 ? 'agent' : 'agents'}.`,
     emptyRooms: 'Empty rooms',
     clickDesk: 'Clicking a desk takes Orca to that agent.',
     onlyAria: (nome) => `${nome} only: clear the filter`,

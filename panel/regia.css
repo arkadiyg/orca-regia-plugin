@@ -68,7 +68,8 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: i
 .viste button[aria-selected="true"] { color: var(--menta); border-color: var(--menta); }
 .viste button.amb[aria-selected="true"] { color: var(--ambra); border-color: var(--ambra); }
 .viste .conta { margin-left: 6px; color: var(--testo); font-variant-numeric: tabular-nums; }
-.viste button.amb .conta { color: inherit; }
+.viste button.amb .conta { color: inherit; display: inline-block; min-width: calc(2ch + 0.1em); text-align: left; }
+/* Posto per due cifre: da 9 a 10 domande la barra (e le schede della fila) non va a capo da sola, spostando i tasti sotto. */
 .viste .p { color: var(--spento); }
 
 /* Il tabellone, dal totale al dettaglio: quanti lavorano adesso (grande), poi un simbolo per ogni fornitore
@@ -585,7 +586,7 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 /* Le quattro schede: il numero accanto al nome; quella aperta ha il fondo e la riga sotto, non solo il colore. */
 .fila-schede { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--riga); }
 .fila-schede button { position: relative; padding: 7px 12px 8px; color: var(--tenue); white-space: nowrap; }
-.fila-schede button b { font-weight: 700; margin-left: 6px; color: var(--testo2); }
+.fila-schede button b { display: inline-block; min-width: 2ch; text-align: left; font-weight: 700; margin-left: 6px; color: var(--testo2); }
 .fila-schede button:hover { color: var(--testo); }
 .fila-schede button[aria-pressed="true"] { color: var(--testo); background: var(--pan2); }
 .fila-schede button[aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--menta); }
@@ -677,6 +678,16 @@ button.fp:hover, button.fp[aria-expanded="true"] { outline: 1px solid var(--ment
 .va-a { font-size: 11px; }
 .fila-vuoto { padding: 24px 0; color: var(--tenue); }
 .fila-corpo .quieto { margin-top: 14px; }
+/* Con una foto scelta: il tasto che rimette tutti, e quante righe degli altri non si vedono. Una riga sola, alta uguale con ogni
+   numero e in ogni lingua, anche a zero: sotto ci sono i tasti che mandano una risposta, e non si devono muovere da soli. */
+.fila-altrove { display: flex; gap: 10px; height: 18px; line-height: 18px; margin: 8px 0 0; font-size: 11.5px; color: var(--tenue); white-space: nowrap; }
+.fila-altrove .collega { flex: none; line-height: inherit; }
+.fila-altrove span { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fila-altrove .vuota, .kb-nascoste.vuota { visibility: hidden; }
+.fila-altrove.c-aspetta { color: var(--ambra); }
+.fila-altrove .collega { text-decoration: underline; text-underline-offset: 2px; }
+.niente.filtro-vuoto { margin-bottom: 14px; overflow-wrap: anywhere; }
+.filtro-vuoto .tasto { margin-left: 6px; }
 .fila-rinviate { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--riga2); font-size: 11px; }
 .vfila .invio-scelte { margin-top: 14px; }
 /* «N items have no priority. Ask the bots to set it…» e l'anteprima del messaggio. */
@@ -1178,7 +1189,7 @@ html.light .scheda-prova.acceso { box-shadow: 0 0 0 1px var(--menta) inset, 0 -8
 }
 @container app (max-width: 350px) {
   .viste button:not(.amb) .conta { display: none; }
-  .viste { letter-spacing: 0.02em; gap: 3px; font-size: 11px; }
+  .viste { letter-spacing: 0; gap: 2px; font-size: 11px; }
   .conto-coda b { font-size: 22px; } .conto-coda { padding: 8px 8px 7px; }
   .pfp { --lato: 48px; } .bot-testa .pfp { --lato: 52px; }
   .stat .lungo { display: none; }
