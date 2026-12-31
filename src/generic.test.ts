@@ -3654,3 +3654,32 @@ test('the same-question rule is written twice, in the worker and in the panel: b
   assert.deepEqual([stessaDomanda(v(buona), v(buona)), V.stessaDomanda(v(buona), v(buona))], [true, true])
 })
 
+// Public pull request 45, by justmcl: Orca lists every chat of a bot's home, and the first one can be long finished.
+test('a bot whose first listed chat is finished shows the one at work, in the Overview as in the Office', async () => {
+  const V = await import('../panel/viste.js')
+  const session = (id: string, state: string, minutes: number, extra = {}) => ({ agentType: 'claude', state, conversationName: id, stateStartedAt: NOW - minutes * 60_000, address: `term_demo_${id}`, ...extra })
+  const board = (agents: unknown[]) => {
+    const home = { workspaceKind: 'folder-workspace', repo: 'Bots', displayName: 'Sage', bot: 'Sage', path: `${HOME}/.orca/bots/sage`, agents }
+    const cli = normaCli({ bots: [{ id: BOTS.sage.id, name: 'Sage', agent: 'claude' }], perBot: {}, schede: [home], automazioni: [], posta: [] }, HOME)
+    return componi({ adesso: NOW, cli: { parte: cli, quando: NOW, errore: null }, motore: { parte: null, errore: null }, motoreSpento: true, api: { workspaces: null }, botInArrivo: [], casa: HOME, opzioni: con({}) })
+  }
+  const card = (q: any): string => { const h = V.tabelle(q, NOW, {}); return h.slice(h.indexOf('data-bot="Sage"')) }
+
+  const live = board([session('old', 'done', 120), session('live', 'working', 5)])
+  assert.equal(live.bot[0].sessione?.terminale, 'term_demo_live')
+  assert.ok(card(live).includes('stato lavoro') && card(live).includes('answering for 5 min'))
+
+  // One chat waits on you and two others work: the most recent of those counts.
+  const both = board([session('ask', 'waiting', 2), session('long', 'working', 90), session('fresh', 'working', 5)])
+  assert.deepEqual([both.bot[0].sessione?.terminale, both.bot[0].sessioneLavoro], ['term_demo_ask', { da: NOW - 5 * 60_000 }])
+  assert.ok(card(both).includes('stato lavoro') && card(both).includes('answering for 5 min'))
+
+  // A worker in the bot's home is not the bot's own chat.
+  const helped = board([session('task', 'working', 1, { taskTitle: 'Demo task' }), session('home', 'done', 30)])
+  assert.equal(helped.bot[0].sessione?.terminale, 'term_demo_home')
+  assert.ok(card(helped).includes('workers busy') && !card(helped).includes('answering'))
+
+  // Nothing at work: listening, and the field is not in the data at all (Orca refuses an `undefined`).
+  const idle = board([session('a', 'done', 9), session('b', 'done', 1)])
+  assert.ok(card(idle).includes('stato fermo') && !('sessioneLavoro' in idle.bot[0]))
+})

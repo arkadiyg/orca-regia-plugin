@@ -722,15 +722,17 @@ export function statistiche(a, ora, prima = '') {
 }
 
 // ---------- lo stato di un bot, uguale nel diagramma e nelle tabelle ----------
+/** La chat del bot che ha un turno in corso: quella che vale per lui (`sessione`), o un'altra della sua casa. Null: nessuna. */
+const chatAlLavoro = (b) => (b.sessione && b.sessione.stato === 'al lavoro' ? b.sessione : b.sessioneLavoro && !b.sessioneLavoro.worker ? b.sessioneLavoro : null)
 /**
- * Lavora adesso, e come si dice: la sua chat ha un turno in corso («working»); oppure un agente lavora in un suo
- * spazio, o una sua consegna è in corso («workers busy»: il worker può stare in una cartella che non è tra i suoi
- * spazi, e allora di lui si vede solo la consegna). Vuoto: no.
+ * Lavora adesso, e come si dice: una sua chat ha un turno in corso («working»); oppure un agente lavora in un suo
+ * spazio o un worker nella sua casa, o una sua consegna è in corso («workers busy»: il worker può stare in una cartella
+ * che non è tra i suoi spazi, e allora di lui si vede solo la consegna). Vuoto: no.
  */
 const lavoroBot = (b) =>
-  b.sessione && b.sessione.stato === 'al lavoro'
+  chatAlLavoro(b)
     ? T.stato.working
-    : b.worker.some((w) => w.agenti.some((g) => g.stato === 'al lavoro')) || b.item.some((i) => i.consegne.some((x) => x.stato === 'working'))
+    : b.sessioneLavoro || b.worker.some((w) => w.agenti.some((g) => g.stato === 'al lavoro')) || b.item.some((i) => i.consegne.some((x) => x.stato === 'working'))
       ? T.stato.workersBusy
       : ''
 /**
@@ -2416,7 +2418,8 @@ function tabellaBot(b, ora, n, q, vista) {
   const inCorso = b.item.find((i) => i.stato === 'in_progress')
   const attivo = consegna ? T.bot.followingWorker(e(consegna.titolo), consegna.inizio ? durata((ora - consegna.inizio) / 1000) : '') : inCorso ? T.bot.inProgressTitle(e(titoloPulito(q, b, inCorso))) : ''
   const richiesta = chat && chat.ultimaRichiesta ? `${T.bot.lastRequest(chat.ultimaAttivita ? fa(chat.ultimaAttivita, ora) : '')} ${e(chat.ultimaRichiesta)}` : ''
-  const adesso = [b.sessione && b.sessione.stato === 'al lavoro' ? `<span class="c-lavoro vivo">${T.bot.answering(b.sessione.da ? durata((ora - b.sessione.da) / 1000) : '')}</span>` : '', attivo, richiesta].filter(Boolean).map((t) => `<span class="pezzo">${t}</span>`).join('') || `<span class="muto">${T.bot.listeningNoRequest}</span>`
+  const suaChat = chatAlLavoro(b)
+  const adesso = [suaChat ? `<span class="c-lavoro vivo">${T.bot.answering(suaChat.da ? durata((ora - suaChat.da) / 1000) : '')}</span>` : '', attivo, richiesta].filter(Boolean).map((t) => `<span class="pezzo">${t}</span>`).join('') || `<span class="muto">${T.bot.listeningNoRequest}</span>`
 
   // Item aperti: i numeri; i titoli solo per chi non è l'orchestratore (i suoi sono la coda, nella stessa scheda).
   const conta = (s) => b.item.filter((i) => i.stato === s).length
