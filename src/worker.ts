@@ -724,14 +724,18 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   /** Sale a ogni cambio delle caselle che Orca racconta. */
   let giroCampi = 0
   /**
-   * Le caselle di adesso. Le due chiavi si leggono insieme, e se una cambia intanto si rileggono: una spenta a metà lettura non
-   * passa per accesa. Se cambiano senza sosta valgono tutte spente.
+   * Le caselle di adesso. Una accesa vale solo se due letture di fila dicono lo stesso, e se intanto Orca non ha raccontato un
+   * cambio: così una spenta a metà lettura non passa per accesa, anche dove Orca i cambi non li racconta. Tutte spente valgono
+   * subito. Se cambiano senza sosta valgono spente.
    */
   async function campiAdesso() {
-    for (let volte = 0; volte < 5; volte++) {
+    let prima = ''
+    for (let volte = 0; volte < 6; volte++) {
       const giro = giroCampi
       const [campi, agenti] = await Promise.all([CHIAVE_CAMPI, CHIAVE_AGENTI].map((k) => orca.storage.get(k).catch(() => null)))
-      if (giro === giroCampi) return { ...campiDa(campi), conto: campiAgentiDa(agenti).conto }
+      const lette = { ...campiDa(campi), conto: campiAgentiDa(agenti).conto }, ora = JSON.stringify(lette)
+      if (giro === giroCampi && (ora === prima || !Object.values(lette).some(Boolean))) return lette
+      prima = giro === giroCampi ? ora : ''
     }
     return { ...campiDa(null), conto: false }
   }

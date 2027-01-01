@@ -62,14 +62,14 @@ afterEach(async () => {
   await attivo?.deactivate()
   attivo = undefined
 })
-async function monta(f: Finte, storage: Record<string, any> = {}, risultati: Record<string, unknown> = {}, settings: Record<string, unknown> = {}) {
+async function monta(f: Finte, storage: Record<string, any> = {}, risultati: Record<string, unknown> = {}, settings: Record<string, unknown> = {}, racconta = true) {
   const casa = (f.cli['worktree ps --limit 300'].worktrees as any[]).map((w) => ({ id: w.worktreeId, kind: w.repo === 'Bots' ? 'folder' : 'worktree', name: w.displayName, path: w.path, branch: null, hostId: 'local' }))
   const host = mockHost({
     results: { 'workspace.list': { workspaces: casa, truncated: false }, 'terminal.focus': { focused: true }, 'workspace.open': { opened: true }, 'commands.run': { ran: true }, 'notifications.show': { delivered: true }, 'statusBar.update': { ok: true }, ...risultati },
     settings,
     storage
   })
-  const worker = await mountWorker({ default: (orca) => avvia(orca, f.dip), deactivate }, { host, events: ['agent.status.changed', 'workspace.changed', 'workspace.created', 'workspace.removed'], commands: ['show'] })
+  const worker = await mountWorker({ default: (orca) => avvia(racconta ? orca : ({ ...orca, storage: { ...orca.storage, onDidChange: undefined } } as any), f.dip), deactivate }, { host, events: ['agent.status.changed', 'workspace.changed', 'workspace.created', 'workspace.removed'], commands: ['show'] })
   attivo = worker
   // Orca refuses a whole reply that has one `undefined` in it: every reply goes through its own check.
   const diretta = worker.request
@@ -1838,23 +1838,23 @@ test('a box turned off while a reply is being prepared is off in that reply', as
   assert.equal(/"anteprima"|"token"|"conto"|SAID by/.test(dopo), false)
 })
 
-test('a box turned off between the reads of the two preferences is off in that reply', async () => {
-  for (const altri of [{}, { token: true }]) {
+test('a box turned off between the reads of the two preferences is off in that reply, also where Orca tells of no change', async () => {
+  // `quale`: after which read of the second preference the first one, already answered «on», goes off.
+  for (const [racconta, altri, quale] of [[true, {}, 1], [true, {}, 2], [true, { token: true }, 3], [true, { token: true }, 4], [false, {}, 1], [false, { token: true }, 3]] as const) {
     const f = finte()
     for (const w of f.cli['worktree ps --limit 300'].worktrees) for (const a of w.agents) a.lastAssistantMessage = 'SAID by an agent'
-    const { host, worker } = await monta(f, { [CHIAVE_CAMPI]: { anteprima: true, ...altri } }, { 'agent.listSessions': demoSessioni(NOW) })
+    const { host, worker } = await monta(f, { [CHIAVE_CAMPI]: { anteprima: true, ...altri } }, { 'agent.listSessions': demoSessioni(NOW) }, {}, racconta)
     assert.ok(JSON.stringify(await aperta(f, worker)).includes('SAID by'))
-    // The last read of the second preference: the first one has been answered «on», and goes off now.
-    const chiama = host.worker.call, ultima = 'token' in altri ? 2 : 1
+    const chiama = host.worker.call
     let lette = 0
     ;(host.worker as any).call = async (m: any, p: any) => {
       const v = await chiama.call(host.worker, m, p)
-      if (m === 'storage.get' && p.key === CHIAVE_AGENTI && ++lette === ultima) await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: {} })
+      if (m === 'storage.get' && p.key === CHIAVE_AGENTI && ++lette === quale) await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: {} })
       return v
     }
     const dopo = JSON.stringify(await worker.request('regia.chat'))
-    assert.ok(lette > ultima)
-    assert.equal(/"anteprima"|"token"|SAID by/.test(dopo), false)
+    assert.ok(lette > quale)
+    assert.equal(/"anteprima"|"token"|SAID by/.test(dopo), false, `${racconta} ${quale}`)
   }
 })
 
