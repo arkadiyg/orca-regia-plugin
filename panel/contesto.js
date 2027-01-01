@@ -15,7 +15,7 @@ export function usa(attrezzi) {
 }
 const ALTRO = EDIZIONE.contesto || {}
 
-// ---------- le preferenze, spente in partenza (la sezione «agents» del riquadro «[ prefs ]») ----------
+// ---------- le preferenze, spente in partenza (la sezione «agents» del riquadro «preferences») ----------
 /** La chiave nello storage del plugin: la scrive il pannello, e il worker legge la cronologia e le trascrizioni solo se una è accesa (src/campi.ts). */
 export const CHIAVE_AGENTI = 'agenti.campi'
 export const campiAgentiDa = (x) => ({ contesto: x?.contesto === true, conto: x?.conto === true })

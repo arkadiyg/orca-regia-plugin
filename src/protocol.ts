@@ -58,7 +58,8 @@ export type Scheda = {
   bot: string | null
   terminali: number
   ultimaAttivita: number | null
-  pr: { numero: number | null; titolo: string; stato: string; controlli: string } | null
+  /** La PR della scheda. `gitlab`: è una merge request di GitLab, di cui Orca dà solo il numero (si scrive «MR !22»). */
+  pr: { numero: number | null; titolo: string; stato: string; controlli: string; gitlab?: true } | null
   agenti: AgenteScheda[]
 }
 
@@ -114,7 +115,7 @@ export type ServerDiBot = { nome: string; via: string | null; vecchio?: boolean 
  */
 export type ServerNelQuadro = { via: string; nome: string; letto: boolean; ok: boolean; zittoDa?: number }
 /**
- * La lingua del pannello scelta con l'interruttore «EN / 中文», e quando: la più recente vale per ogni pannello aperto
+ * La lingua del pannello scelta nelle preferenze, e quando: la più recente vale per ogni pannello aperto
  * (in Orca e fuori). Senza: nessuno ha scelto, e ogni pannello parte dalla lingua del sistema.
  */
 export type LinguaScelta = { lingua: 'en' | 'zh-CN'; quando: number }
@@ -198,8 +199,13 @@ export type Bot = {
   /** Il tipo di agente del bot, in parole («Claude Code»). Vuoto: non si sa. */
   agente: string
   specialita: string
-  /** La sessione del bot nella sua casa, se Orca la elenca: dice se sta lavorando adesso. */
+  /** La sessione del bot nella sua casa, se Orca la elenca: di più chat quella che vale anche per l'Office (`scegliSessione`). */
   sessione: { stato: string; da: number | null; percorso: string; terminale: string | null } | null
+  /**
+   * `sessione` non sta lavorando, ma nella casa del bot qualcun altro sì: un'altra sua chat (la più recente) o, con
+   * `worker`, un worker. Manca: nessun altro lavora, o il quadro è di una versione prima della 0.13.1.
+   */
+  sessioneLavoro?: { da: number | null; worker?: true }
   /**
    * La Home Chat del bot come la dà `bot chats`: il suo id; se è ancora vuota (né una richiesta né una risposta); la sua
    * ultima attività (ms; null se la CLI non la dà); e quando la si è letta (manca: non si sa). Manca del tutto se la CLI
@@ -717,7 +723,7 @@ export type RigaChat = {
   progetto: string
   scheda: string
   server?: string
-  /** I campi in più, solo se accesi in «[ prefs ]» e solo se si sanno: l'id del modello, e i token usati in tutto. */
+  /** I campi in più, solo se accesi in «preferences» e solo se si sanno: l'id del modello, e i token usati in tutto. */
   modello?: string
   token?: number
   /** Anche questo solo se acceso: l'inizio dell'ultima risposta o, in una chat di un bot che non ne ha, dell'ultima richiesta. */
@@ -829,10 +835,10 @@ export type Quadro = {
    * già in quell'ordine. Un bot sciolto non sta in nessun team: non ha un lead e risponde a chi usa il pannello.
    */
   barra?: Barra
-  /** Solo dove c'è l'interruttore in [ prefs ]: se i gruppi di Orca si leggono. Senza: si leggono sempre. */
+  /** Solo dove c'è l'interruttore in «preferences»: se i gruppi di Orca si leggono. Senza: si leggono sempre. */
   seguiOrca?: boolean
   /**
-   * Solo dove c'è l'interruttore «Ask the bot to move an item» in [ prefs ]: se dalla board si può chiedere a un bot di
+   * Solo dove c'è l'interruttore «Ask the bot to move an item» in «preferences»: se dalla board si può chiedere a un bot di
    * spostare un item. Senza il campo: si può sempre (dove l'interruttore non c'è).
    */
   chiediAlBot?: boolean
@@ -925,7 +931,7 @@ declare module 'orca' {
      */
     'regia.sposta': { input: { uid: string; mossa: Mossa; conferma?: string }; output: AnteprimaSposta | EsitoSposta }
     /**
-     * L'interruttore «Ask the bot to move an item» di [ prefs ] (solo dove c'è). Senza `acceso`: com'è adesso. Con
+     * L'interruttore «Ask the bot to move an item» di «preferences» (solo dove c'è). Senza `acceso`: com'è adesso. Con
      * `acceso`: lo salva nello storage del plugin. Non manda niente a nessun bot.
      */
     'regia.sposta.acceso': { input: { acceso?: boolean }; output: { chiediAlBot: boolean } | { errore: string } }
@@ -941,7 +947,7 @@ declare module 'orca' {
      */
     'regia.gruppo.lead': { input: { team: string; bot: string | null }; output: { team: Team[]; gerarchia: Gerarchia | null; violazioni: Violazione[] } | { errore: string } }
     /**
-     * L'interruttore «Follow Orca's groups» di [ prefs ] (solo dove c'è). Senza `segui`: com'è adesso. Con `segui`: lo
+     * L'interruttore «Follow Orca's groups» di «preferences» (solo dove c'è). Senza `segui`: com'è adesso. Con `segui`: lo
      * salva nello storage del plugin. Acceso, la Regia legge dal `localStorage` dell'app di Orca i gruppi, i pin e
      * l'ordine dei bot; spento, non apre quei file per questo.
      */

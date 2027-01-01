@@ -1078,7 +1078,7 @@ test('worker: with no click nothing is opened and nothing is sent, at rest and w
     await evento()
   }
   // What a once-a-minute round still calls when nothing changed: every setting, the list of workspaces, and the two boxes of
-  // [ prefs ] that turn on more data (an unticked one counts at once). Plus the CLI reads, below.
+  // the preferences that turn on more data (an unticked one counts at once). Plus the CLI reads, below.
   assert.deepEqual([...new Set(last)].sort(), ['settings.get', 'storage.get', 'workspace.list'])
   assert.deepEqual(host.callsOf('storage.get').slice(-2).map((c: any) => /(agenti|chat)\.campi/.exec(JSON.stringify(c))?.[0]).sort(), ['agenti.campi', 'chat.campi'])
   assert.equal(last.filter((m) => m === 'storage.get').length, 2)
@@ -3138,7 +3138,7 @@ test('worker-show is asked for the most recent dispatches only: a long history d
   assert.deepEqual(mostrati(f.lanci), tante.slice(0, MASSIMO_SFORZI).map((w) => w.dispatchId))
 })
 
-test('with platform and model hidden in [ prefs ], no worker-show is launched; shown again, it is asked at the next full round', async () => {
+test('with platform and model hidden in the preferences, no worker-show is launched; shown again, it is asked at the next full round', async () => {
   const f = finte()
   const { worker, host } = await monta(f, {}, { 'modelli.preferenze': { vedi: false, lunga: false } })
   await worker.request('regia.aggiorna')
@@ -3750,6 +3750,36 @@ test('the same-question rule is written twice, in the worker and in the panel: b
     assert.deepEqual([stessaDomanda(v(rotta), v(rotta)), V.stessaDomanda(v(rotta), v(rotta)), stessaDomanda(v(buona), v(rotta)), V.stessaDomanda(v(buona), v(rotta))], [false, false, false, false], caso)
   }
   assert.deepEqual([stessaDomanda(v(buona), v(buona)), V.stessaDomanda(v(buona), v(buona))], [true, true])
+})
+
+// Public pull request 45, by justmcl: Orca lists every chat of a bot's home, and the first one can be long finished.
+test('a bot whose first listed chat is finished shows the one at work, in the Overview as in the Office', async () => {
+  const V = await import('../panel/viste.js')
+  const session = (id: string, state: string, minutes: number, extra = {}) => ({ agentType: 'claude', state, conversationName: id, stateStartedAt: NOW - minutes * 60_000, address: `term_demo_${id}`, ...extra })
+  const board = (agents: unknown[]) => {
+    const home = { workspaceKind: 'folder-workspace', repo: 'Bots', displayName: 'Sage', bot: 'Sage', path: `${HOME}/.orca/bots/sage`, agents }
+    const cli = normaCli({ bots: [{ id: BOTS.sage.id, name: 'Sage', agent: 'claude' }], perBot: {}, schede: [home], automazioni: [], posta: [] }, HOME)
+    return componi({ adesso: NOW, cli: { parte: cli, quando: NOW, errore: null }, motore: { parte: null, errore: null }, motoreSpento: true, api: { workspaces: null }, botInArrivo: [], casa: HOME, opzioni: con({}) })
+  }
+  const card = (q: any): string => { const h = V.tabelle(q, NOW, {}); return h.slice(h.indexOf('data-bot="Sage"')) }
+
+  const live = board([session('old', 'done', 120), session('live', 'working', 5)])
+  assert.equal(live.bot[0].sessione?.terminale, 'term_demo_live')
+  assert.ok(card(live).includes('stato lavoro') && card(live).includes('answering for 5 min'))
+
+  // One chat waits on you and two others work: the most recent of those counts.
+  const both = board([session('ask', 'waiting', 2), session('long', 'working', 90), session('fresh', 'working', 5)])
+  assert.deepEqual([both.bot[0].sessione?.terminale, both.bot[0].sessioneLavoro], ['term_demo_ask', { da: NOW - 5 * 60_000 }])
+  assert.ok(card(both).includes('stato lavoro') && card(both).includes('answering for 5 min'))
+
+  // A worker in the bot's home is not the bot's own chat.
+  const helped = board([session('task', 'working', 1, { taskTitle: 'Demo task' }), session('home', 'done', 30)])
+  assert.equal(helped.bot[0].sessione?.terminale, 'term_demo_home')
+  assert.ok(card(helped).includes('workers busy') && !card(helped).includes('answering'))
+
+  // Nothing at work: listening, and the field is not in the data at all (Orca refuses an `undefined`).
+  const idle = board([session('a', 'done', 9), session('b', 'done', 1)])
+  assert.ok(card(idle).includes('stato fermo') && !('sessioneLavoro' in idle.bot[0]))
 })
 
 // ---------- more on the same number: the tests of the fork that upstream does not have ----------

@@ -8,7 +8,7 @@ import { sezioneSpunte } from './prefs.js'
 import { T } from './testi.js'
 import { azApri, chiave, chiaveIcona, comeSiLegge, e, fa, nomeConServer, plurale, ritratto, segno, suaDi, suServer } from './viste.js'
 
-// ---------- i campi in più, spenti in partenza (la sezione «chats view» del riquadro «[ prefs ]») ----------
+// ---------- i campi in più, spenti in partenza (la sezione «chats view» del riquadro «preferences») ----------
 /** La chiave nello storage del plugin: la scrive il pannello, e il worker legge modelli e token, e manda il testo delle anteprime, solo se è accesa (src/campi.ts). */
 export const CHIAVE_CAMPI = 'chat.campi'
 export const campiDa = (x) => ({ modello: x?.modello === true, token: x?.token === true, anteprima: x?.anteprima === true })
@@ -78,7 +78,7 @@ function chiusura(r, vista) {
   const via = vista.chatInChiusura ? ' disabled' : ''
   // Senza la conferma del worker non c'è ancora niente da premere. Che sta lavorando lo dice la riga, o il worker, che può saperne di più.
   const lavora = r.stato === 'al lavoro' || vista.chatLavora
-  return ['', `<div class="ch-conferma" role="group" aria-label="${e(T.chat.closeTitle)}"><span>${e(lavora ? T.chat.closeAskWorking : T.chat.closeAsk)}</span><button type="button" class="tasto conferma" data-chat-conferma="${e(r.chiave)}" data-k="conferma:${e(r.chiave)}"${via || (vista.chatGettone ? '' : ' disabled')}>${via ? T.chat.closing : T.chat.closeYes}</button><button type="button" class="collega" data-chat-chiudi="" data-k="annulla-chiusura"${via}>${T.chat.closeNo}</button></div>`]
+  return ['', `<div class="ch-conferma" role="group" aria-label="${e(T.chat.closeTitle)}"><span>${e(lavora ? T.chat.closeAskWorking : T.chat.closeAsk)}</span><button type="button" class="tasto conferma" data-chat-conferma="${e(r.chiave)}"${lavora ? ' data-lavora' : ''} data-k="conferma:${e(r.chiave)}"${via || (vista.chatGettone ? '' : ' disabled')}>${via ? T.chat.closing : T.chat.closeYes}</button><button type="button" class="collega" data-chat-chiudi="" data-k="annulla-chiusura"${via}>${T.chat.closeNo}</button></div>`]
 }
 
 function riga(r, ora, vista) {

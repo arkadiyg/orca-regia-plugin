@@ -89,9 +89,9 @@ export type Edizione = {
   tuttiIServer?: boolean
   /** No guided start: no “Set up Regia” list, no confirmation before the first send, no view hints, no “what's new” line, and nothing kept about them. */
   senzaAvvio?: boolean
-  /** Orca's sidebar groups, pins and bot order are always read: no “Follow Orca's groups” switch in [ prefs ]. Without it the switch is there, and off until someone turns it on. */
+  /** Orca's sidebar groups, pins and bot order are always read: no “Follow Orca's groups” switch in the preferences. Without it the switch is there, and off until someone turns it on. */
   gruppiOrca?: boolean
-  /** The board can always ask a bot to move an item: no “Ask the bot to move an item” switch in [ prefs ]. Without it the switch is there, and off until someone turns it on. */
+  /** The board can always ask a bot to move an item: no “Ask the bot to move an item” switch in the preferences. Without it the switch is there, and off until someone turns it on. */
   chiediAlBot?: boolean
   /** For an item of a bot on a paired server, the board asks the bot that holds the queue on this computer to pass the move on. Without it such an item cannot be asked for. */
   mosseTramite?: boolean

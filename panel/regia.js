@@ -4,12 +4,14 @@ import * as V from './viste.js'
 import * as GER from './gerarchia.js'
 import * as CHAT from './chat.js'
 import * as BOARD from './board.js'
+import { RICORDATI, impronta } from './filtri.js'
 import { T } from './testi.js'
 import { avviaColori, sezioneColori } from './colors.js'
 import { conDatiScelti, sezioneAgenti } from './contesto.js'
 import { sezioneModelli, PREF_MODELLI } from './models.js'
 import { montaPrefs, sezioneGruppi, sezioneSposta } from './prefs.js'
-import { avviaLingua, interruttore } from './lingua.js'
+import { avviaLingua, sezioneLingua } from './lingua.js'
+import { creaMira, premuto } from './mira.js'
 
 // L'avvio guidato (avvio.js) arriva da viste.js, che lo usa già: così qui non c'è un import in più da ordinare.
 const AV = V.AVVIO
@@ -28,16 +30,22 @@ function animazioni(q) {
   document.documentElement.classList.toggle('fermo', fermo)
 }
 
+// Un clic che manda qualcosa non vale se il tasto si è appena spostato sotto il puntatore: mira.js. Va avvisata prima di
+// ogni cambiamento della pagina (`metti`, `avviso`) e di ogni scorrimento che fa il pannello.
+const mira = creaMira({ dice: () => T.pannello.clickAgain })
+
 let quadro = null
 // La carta della board che si sta trascinando (più giù: «la board: trascinare»). Finché è in mano, `disegna` aspetta.
 let trascino = null
-// Il riquadro «[ prefs ]» (montato in fondo): un cambio di preferenza può arrivare prima che sia montato.
+// Il riquadro «preferences» (montato in fondo): un cambio di preferenza può arrivare prima che sia montato.
 let prefs = null
 let vista = 'panoramica'
 // `aperte`: le voci della coda con la domanda aperta (per uid), così un ridisegno non le richiude.
 // Della coda: `filtro` («oggi», «decidere», «corso»), `progetto` (una corsia sola; undefined: tutte) e
 // `chiuse`, le corsie richiuse, che restano nello storage del plugin (storage:own) tra una volta e l'altra.
-// Dell'Office: `lista` (l'elenco di schede al posto della mappa) e `scelto` (l'avatar con la scheda aperta).
+// I filtri delle viste (`stato` e `fornitore` dell'Office, `tipo` di Flows, `scheda`, `botFila`, `filtro` e `progetto` della
+// Queue) si ritrovano quando il pannello si ricarica: `ricorda`, e filtri.js dice come.
+// Dell'Office: `lista` (l'elenco di schede al posto della mappa; resta nello storage del pannello) e `scelto` (l'avatar con la scheda aperta).
 // Della sandbox: `prova`, l'id della prova di cui è aperta la scheda (da qualsiasi vista).
 // Della coda anche `esiti`: le scelte premute in questo pannello (copiate, in invio, non riuscite, cambiate), per
 // V.chiaveScelta; quelle già inviate le sa il worker (`quadro.scelte`). Spariscono quando la domanda cambia
@@ -56,7 +64,7 @@ let vista = 'panoramica'
 const scelte = { scavalco: '', lista: false, scelto: '', tipo: '', tutti: false, stato: '', fornitore: '', aperte: [], filtro: '', progetto: undefined, chiuse: [], prova: '', esiti: {}, ger: {}, modo: 'fila', scheda: 'tu', botFila: '', richiuse: [], menuP: '', chiedi: {}, inviateAperte: false, chatStati: [], chatPiegate: [], chatChiuse: [], chatDaChiudere: '', chatGettone: '', chatLavora: false, chatInChiusura: false, progettoBoard: '', computerBoard: '', fattiAperta: false, rinviateAperte: false, notaBoard: null, sposta: null }
 // Le righe della vista «Chats» (`regia.chat`): si chiedono solo mentre la si guarda, e a ogni quadro nuovo.
 const chatTenute = CHAT.tieniRighe({ chiedi: () => api.plugin.request('regia.chat'), vedi: campiVisti })
-// Le due sezioni di «[ prefs ]» che accendono dati di chi guarda: finché non sono lette, quei dati non si mostrano.
+// Le due sezioni di «preferences» che accendono dati di chi guarda: finché non sono lette, quei dati non si mostrano.
 let sezChat = null, sezAgenti = null
 /** I campi in più che si possono mostrare adesso. */
 function campiVisti() {
@@ -65,6 +73,70 @@ function campiVisti() {
 const CHIAVE_CHIUSE = 'coda.corsieChiuse'
 const CHIAVE_MODO = 'coda.modo'
 const CHIAVE_BOARD = 'coda.board'
+const CHIAVE_VISTA = 'vista'
+/** Quello che dà `ricordato` se lo storage non ha risposto: diverso da una chiave che manca. */
+const NON_LETTO = Symbol('non letto')
+const CHIAVE_UFFICIO = 'ufficio.modo'
+// L'ultima vista scelta, com'è nello storage: undefined finché non si è letta e nessuno ha scelto.
+let vistaSalvata
+// La vista ricordata all'apertura finché non si è vista: la sua scheda può mancare nel primo quadro (Hierarchy senza bot,
+// quando la CLI non risponde ancora). Quando arriva ci si va, se intanto nessuno ha scelto altro.
+let daRimettere = ''
+/**
+ * Ogni scelta di una vista passa da qui: si apre e si ricorda. Orca smonta il pannello quando si passa a un'altra scheda
+ * della barra destra, e al ritorno lo carica da capo: `vista` da sola ripartiva sempre dalla Overview. Si scrive solo se la
+ * scelta è diversa da quella salvata, mai a un ridisegno. Il ritorno automatico alla Overview (`disegnaQuadro`) non è una
+ * scelta, e non passa da qui.
+ */
+function apriVista(v) {
+  vista = Object.hasOwn(VISTE, v) ? v : 'panoramica'
+  daRimettere = ''
+  // Cambiare vista lascia cadere la domanda «chiudo questo terminale?»: al ritorno si riparte dal primo clic.
+  if (!scelte.chatInChiusura) domandaPer('')
+  if (vista === vistaSalvata) return
+  vistaSalvata = vista
+  // Non salvata: la vista vale finché il pannello resta aperto, e la prossima scelta ci riprova.
+  void api.storage?.set(CHIAVE_VISTA, vista).catch(() => { vistaSalvata = undefined })
+}
+// I filtri come sono nello storage, per chiave (i campi di `scelte`, ripuliti da filtri.js). Manca: la chiave non si è letta.
+const salvati = new Map()
+// I campi scelti qui e non ancora salvati, per chiave.
+const daSalvare = new Map()
+// Vero dopo le letture dell'apertura (in fondo): prima, un clic aspetta loro.
+let filtriLetti = false
+const segna = (chiave, campi) => daSalvare.set(chiave, new Set([...(daSalvare.get(chiave) ?? []), ...campi]))
+/**
+ * Un filtro o una scheda interna (`campi` di `scelte`) sono cambiati per un clic: si ricordano, come la vista. Si scrive solo
+ * la chiave della vista in cui si è scelto, e solo se è diversa da quella salvata; mai a un ridisegno. Una chiave tiene più
+ * scelte insieme: si cambiano quelle di questo clic, e le altre restano come sono nello storage. Se la chiave non si è letta
+ * non si scrive alla cieca: prima si legge.
+ */
+function ricorda(chiave, ...campi) {
+  segna(chiave, campi)
+  if (salvati.has(chiave)) scriviFiltri(chiave)
+  else if (filtriLetti) void rileggi(chiave).then(() => scriviFiltri(chiave))
+}
+function scriviFiltri(chiave) {
+  const campi = daSalvare.get(chiave), prima = salvati.get(chiave)
+  if (!prima || !campi) return
+  daSalvare.delete(chiave)
+  const dopo = { ...prima, ...Object.fromEntries([...campi].map((c) => [c, scelte[c]])) }
+  if (impronta(chiave, dopo) === impronta(chiave, prima)) return
+  salvati.set(chiave, dopo)
+  // Non salvato: vale finché il pannello resta aperto, e la prossima scelta ci riprova.
+  void api.storage?.set(chiave, RICORDATI[chiave].daSalvare(dopo)).catch(() => {
+    if (salvati.get(chiave) === dopo) salvati.set(chiave, prima)
+    segna(chiave, campi)
+  })
+}
+/** Com'è adesso una chiave nello storage. Quello che è a schermo non si muove. Se non si legge, non si sa più com'è. */
+async function rileggi(chiave) {
+  const era = salvati.get(chiave), letto = await ricordato(chiave)
+  // Se intanto si è scelto qui, vale quella scelta: per lei arriva un altro avviso.
+  if (salvati.get(chiave) !== era) return
+  if (letto === NON_LETTO) salvati.delete(chiave)
+  else salvati.set(chiave, RICORDATI[chiave].lette(letto))
+}
 // La barra di stato e il numero sulla scheda contano come la vista: la board conta le righe della fila unica.
 const modoConti = () => (scelte.modo === 'corsie' ? 'corsie' : 'fila')
 /** I filtri della board e la colonna «Done» aperta si ricordano. Se lo storage non risponde, valgono finché il pannello resta aperto. */
@@ -76,6 +148,8 @@ function gestoBoard(d, valore) {
   Object.assign(scelte, g.cambia)
   disegna()
   if (g.ricorda) ricordaBoard()
+  // «clear filters» toglie anche la foto scelta, che la board ha in comune con la fila.
+  if ('botFila' in g.cambia) ricorda('coda.filtri', 'botFila')
   return true
 }
 // Fuori da Orca (la pagina dal vivo) qualche richiesta non c'è: lì la priorità si legge e basta.
@@ -136,6 +210,7 @@ function metti(el, html, chiave) {
   // Ridisegna solo se cambia: uno scorrimento o un fuoco non saltano a ogni giro.
   if (ultimo[chiave] === html) return
   ultimo[chiave] = html
+  mira.prima()
   // Un ridisegno non deve far perdere il punto: restano lo scorrimento dei riquadri che si scorrono
   // e il fuoco della tastiera, ritrovati per chiave.
   const scorsi = [...el.querySelectorAll('[data-scorre]')].map((r) => [r.dataset.scorre, r.scrollTop])
@@ -238,7 +313,10 @@ function disegnaQuadro(quadro, ora) {
   // Se il file di stato è stato tolto, una vista che non ha più la sua scheda torna alla Overview. Se per un giro non si
   // legge, o non porta più il dato di nessuno, no: la vista resta e dice perché, e torna com'era quando torna lui.
   const schede = V.schede(quadro, modoConti())
-  if (quadro.fonti.motore.spento && !schede.some(([id]) => id === vista)) vista = 'panoramica'
+  const haScheda = (v) => schede.some(([id]) => id === v)
+  if (daRimettere && haScheda(daRimettere)) vista = daRimettere
+  if (quadro.fonti.motore.spento && !haScheda(vista)) vista = 'panoramica'
+  if (vista === daRimettere) daRimettere = ''
   // Intanto la sua scheda resta, al suo posto: se no nessuna è selezionata, e Overlaps scivola dove stava Context.
   if (vista === 'contesto' && !schede.some(([id]) => id === vista)) schede.splice(5, 0, ['contesto', T.contesto.tab, 0, ''])
   metti($('fonti'), V.fonti(quadro, ora), 'fonti')
@@ -264,7 +342,7 @@ function disegnaQuadro(quadro, ora) {
   }
   // L'avvio guidato (avvio.js) sta attorno alla vista: dove il worker non lo dà, la vista è quella di sempre.
   $('prefs')?.classList.toggle('da-finire', AV.daFinire(quadro))
-  if ($('prefs')) $('prefs').title = AV.daFinire(quadro) ? `${T.prefs.title} · ${T.avvio.prefs.unfinished}` : T.prefs.title
+  if ($('prefs')) $('prefs').title = AV.daFinire(quadro) ? `${T.prefs.button} · ${T.avvio.prefs.unfinished}` : T.prefs.button
   // Il pallino è solo un segno: a chi usa un lettore di schermo lo dice il nome del tasto.
   $('prefs')?.setAttribute('aria-label', AV.daFinire(quadro) ? `${T.prefs.button} ${T.avvio.prefs.unfinished}` : T.prefs.button)
   metti($('vista'), AV.attorno(vista, q, VISTE[vista](q, ora, { ...scelte, elenco: chatTenute.righe(), puoPriorita: puo('regia.priorita'), puoSposta: puo('regia.sposta'), nati: [...mosse.nati.keys()], spenti: [...mosse.spenti.keys()], usciti: mosse.usciti, entrati: [...mosse.entrati.keys()], partiti: mosse.partiti, passati: [...mosse.passati.keys()] })), 'vista')
@@ -299,7 +377,7 @@ async function chiediRegistro(id) {
   if (scelte.prova !== id) return
   disegna()
   // La scheda cresce col registro: resta in vista.
-  if (registri.get(id).stato === 'pronto') $('scheda-prova')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+  if (registri.get(id).stato === 'pronto') inVista($('scheda-prova'))
 }
 /** Quanti tentativi bloccati aveva ogni prova all'ultimo quadro. */
 const bloccatiPrima = new Map()
@@ -336,6 +414,7 @@ const nellaSandbox = (q) => {
 
 function avviso(testo) {
   const el = $('avviso')
+  if (el.textContent !== testo) mira.prima()
   el.textContent = testo
   el.hidden = !testo
   clearTimeout(timerAvviso)
@@ -469,6 +548,10 @@ async function caricaChat() {
 /** Mette `x` in un elenco di scelte, o lo toglie se c'è già. */
 const alterna = (elenco, x) => (elenco.includes(x) ? elenco.filter((y) => y !== x) : [...elenco, x])
 
+// Ogni scorrimento che fa il pannello passa da qui: la pagina si muove senza che chi guarda l'abbia mossa (mira.js).
+const inVista = (el, block = 'nearest', behavior = fermo ? 'auto' : 'smooth') => el && mira.scorre(() => el.scrollIntoView({ block, behavior }))
+const vaiA = (top, behavior = 'auto') => mira.scorre(() => scrollTo({ top, behavior }))
+
 // ---------- andare a una scheda: si scorre fin lì e la si evidenzia un attimo ----------
 const spegni = new WeakMap()
 function lampo(el) {
@@ -482,14 +565,15 @@ function lampo(el) {
 /** `dove` è «coda» (la vista Queue, da capo e senza filtri) oppure «bot:Nome» (la sua scheda nella Panoramica). */
 function vai(dove) {
   if (dove === 'coda') {
-    vista = 'coda'
+    apriVista('coda')
     scelte.filtro = ''
     scelte.progetto = undefined
     scelte.scheda = 'tu'
     scelte.botFila = ''
     scelte.menuP = ''
+    ricorda('coda.filtri', 'scheda', 'botFila', 'filtro', 'progetto')
     disegna()
-    scrollTo({ top: 0, behavior: fermo ? 'auto' : 'smooth' })
+    vaiA(0, fermo ? 'auto' : 'smooth')
     const cima = $('decidi')
     if (!cima) return true
     lampo(cima)
@@ -497,7 +581,7 @@ function vai(dove) {
     return true
   }
   if (vista !== 'panoramica') {
-    vista = 'panoramica'
+    apriVista('panoramica')
     disegna()
   }
   const nome = dove.startsWith('bot:') ? dove.slice(4) : ''
@@ -506,7 +590,7 @@ function vai(dove) {
   // Sotto la testata che resta ferma in alto.
   const testa = document.querySelector('.testa')
   const sopra = (getComputedStyle(testa).position === 'sticky' ? testa.offsetHeight : 0) + 12
-  scrollTo({ top: Math.max(0, scheda.getBoundingClientRect().top + scrollY - sopra), behavior: fermo ? 'auto' : 'smooth' })
+  vaiA(Math.max(0, scheda.getBoundingClientRect().top + scrollY - sopra), fermo ? 'auto' : 'smooth')
   lampo(scheda)
   scheda.focus({ preventScroll: true })
   return true
@@ -765,7 +849,7 @@ async function gestoChiedi(d) {
     }
     scelte.chiedi = r && Array.isArray(r.regole) && typeof r.impronta === 'string' ? { anteprima: r } : { errore: T.fila.askFailed(r?.errore || T.pannello.errorWord) }
     disegna()
-    $('fila-chiedi')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    inVista($('fila-chiedi'))
     // Il tasto premuto non c'è più: il fuoco va sull'anteprima (o sull'errore), non sulla pagina.
     fuocoChiedi()
     return
@@ -800,10 +884,11 @@ function vaiARiga(uid) {
   scelte.menuP = ''
   scelte.richiuse = scelte.richiuse.filter((u) => u !== uid)
   if (!scelte.aperte.includes(uid)) scelte.aperte = [...scelte.aperte, uid]
+  ricorda('coda.filtri', 'scheda', 'botFila')
   disegna()
   const riga = [...document.querySelectorAll('[data-riga]')].find((x) => x.dataset.riga === uid)
   if (!riga) return
-  riga.scrollIntoView({ block: 'center', behavior: fermo ? 'auto' : 'smooth' })
+  inVista(riga, 'center')
   lampo(riga)
   riga.querySelector('.fr-apre')?.focus({ preventScroll: true })
 }
@@ -865,7 +950,7 @@ async function gestoGerarchia(d) {
     }
     scelte.ger = r && Array.isArray(r.regole) && typeof r.impronta === 'string' ? { anteprima: r } : { errore: T.gerarchia.applyFailed(r?.errore || T.pannello.errorWord) }
     disegna()
-    $('ger-anteprima')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    inVista($('ger-anteprima'))
     return
   }
   if (d.ger === 'conferma') {
@@ -964,7 +1049,7 @@ function armaConferma(uid) {
 /** La conferma aperta su una carta che non si vede (dopo un trascinamento la pagina può essere altrove): si porta in vista il suo inizio. Se si vede anche solo in parte, la pagina resta ferma. */
 function mostraConferma(uid) {
   const riquadro = conChiave('kcf:' + uid)
-  if (riquadro && BOARD.fuoriVista(riquadro.getBoundingClientRect(), innerHeight)) (riquadro.querySelector('.kc-conferma-t') || riquadro).scrollIntoView({ block: 'center', behavior: 'auto' })
+  if (riquadro && BOARD.fuoriVista(riquadro.getBoundingClientRect(), innerHeight)) inVista(riquadro.querySelector('.kc-conferma-t') || riquadro, 'center', 'auto')
 }
 const fuocoMossa = (uid) => (conChiave('kcf:' + uid) || conChiave('kcs:' + uid))?.focus({ preventScroll: true })
 /** Il primo passo, da un rilascio o dal tasto sulla carta: chiede l'anteprima e apre la conferma sulla carta. */
@@ -1034,7 +1119,7 @@ async function confermaMossa(d, colpi = 1) {
 function mostraCarta(uid, nota = true) {
   const riga = [...document.querySelectorAll('.kc[data-riga]')].find((x) => x.dataset.riga === uid)
   if (!riga) return
-  riga.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+  inVista(riga)
   if (nota) lampo(riga)
 }
 /** La fascia della sua colonna sotto il puntatore (`BOARD.fasciaSotto`): quella che tocca, o la più vicina nel filo tra due. */
@@ -1246,6 +1331,8 @@ document.addEventListener('click', async (evento) => {
   // clic sullo stesso, o la ✕, la chiude. Viene prima di tutto: un lucchetto può stare dentro un altro tasto.
   const sbx = evento.target instanceof Element ? evento.target.closest('[data-prova]') : null
   if (sbx) {
+    // Il clic è del lucchetto: il tasto che gli sta attorno non c'entra.
+    mira.dimentica()
     nascondiFumetto()
     chiudiTab()
     const id = sbx.dataset.prova
@@ -1256,10 +1343,12 @@ document.addEventListener('click', async (evento) => {
       chiestoIl.delete(scelte.prova)
     }
     disegna()
-    if (scelte.prova) $('scheda-prova')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    if (scelte.prova) inVista($('scheda-prova'))
     return
   }
-  const el = evento.target instanceof Element ? evento.target.closest('button, [data-apri], [data-vai], [data-vista], [data-scegli], [data-scavalco]') : null
+  const el = evento.target instanceof Element ? premuto(evento.target) : null
+  // La pagina si è mossa tra la mira e il clic: non parte niente, e accanto al tasto si legge «click again».
+  if (el && mira.ferma(el, evento)) return
   // Un clic fuori dal tabellone richiude il suo elenco; uno dentro (una riga, «show in Office») pure, dopo aver fatto il suo.
   const fuori = !(evento.target instanceof Element && evento.target.closest('#tabellone'))
   if ((tab.fisso || tab.sopra) && (fuori || (el && !('tab' in el.dataset)))) {
@@ -1282,7 +1371,10 @@ document.addEventListener('click', async (evento) => {
     // Una conferma di «ask the bot» rimasta aperta sulla board non resta in sospeso quando si passa a un altro modo.
     if (scelte.modo !== 'board' && scelte.sposta && !scelte.sposta.invio) scelte.sposta = null
     // La scheda «Done» c'è solo nella board: tornando alla lista si riparte dalla prima.
-    if (scelte.modo !== 'board' && scelte.scheda === 'fatti') scelte.scheda = 'tu'
+    if (scelte.modo !== 'board' && scelte.scheda === 'fatti') {
+      scelte.scheda = 'tu'
+      ricorda('coda.filtri', 'scheda')
+    }
     scelte.menuP = ''
     disegna()
     void api.storage?.set(CHIAVE_MODO, scelte.modo).catch(() => {})
@@ -1290,11 +1382,13 @@ document.addEventListener('click', async (evento) => {
     scelte.scheda = d.filaScheda
     scelte.menuP = ''
     disegna()
+    ricorda('coda.filtri', 'scheda')
   } else if ('filaBot' in d) {
     // Un clic su una foto restringe la fila a quel bot; un altro sulla stessa, o su «everyone», la riapre.
     scelte.botFila = scelte.botFila === d.filaBot ? '' : d.filaBot
     scelte.menuP = ''
     disegna()
+    ricorda('coda.filtri', 'botFila')
   } else if ('filaRiga' in d) {
     // Le prime due righe partono aperte: aprire e chiudere a mano si ricorda per riga, finché il pannello resta aperto.
     const aperta = el.getAttribute('aria-expanded') === 'true'
@@ -1326,23 +1420,21 @@ document.addEventListener('click', async (evento) => {
     tab.fisso = tab.fisso === d.tab ? '' : d.tab
     tab.sopra = ''
     disegna()
-  } else if ('lingua' in d) {
-    await cambiaLingua(d.lingua)
   } else if (el.id === 'aggiorna') {
     el.disabled = true
     await carica('regia.aggiorna')
     el.disabled = false
   } else if (d.vista) {
-    vista = d.vista in VISTE ? d.vista : 'panoramica'
-    if (!scelte.chatInChiusura) domandaPer('')
+    apriVista(d.vista)
     // Dal diagramma si arriva all'Ufficio anche già filtrato su chi aspetta.
     if ('stato' in d) {
       scelte.stato = d.stato
       // Dal tabellone anche per fornitore; da ogni altro punto il filtro del fornitore si toglie.
       scelte.fornitore = d.fornitore || ''
+      ricorda('ufficio.filtro', 'stato', 'fornitore')
     }
     disegna()
-    scrollTo(0, 0)
+    vaiA(0)
     void caricaChat()
   } else if (d.vai) {
     vai(d.vai)
@@ -1351,7 +1443,7 @@ document.addEventListener('click', async (evento) => {
     scelte.scelto = scelte.scelto === d.scegli ? '' : d.scegli
     if (scelte.scelto) scelte.prova = ''
     disegna()
-    if (scelte.scelto) $('scheda-agente')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    if (scelte.scelto) inVista($('scheda-agente'))
   } else if ('chatStato' in d) {
     scelte.chatStati = d.chatStato ? alterna(scelte.chatStati, d.chatStato) : []
     disegna()
@@ -1372,13 +1464,16 @@ document.addEventListener('click', async (evento) => {
   } else if (d.chatConferma) {
     await chiudiAgente(d.chatConferma)
   } else if ('ufficioLista' in d) {
+    // La mappa o l'elenco: si ricorda, come il modo della Queue.
     scelte.lista = Boolean(d.ufficioLista)
     disegna()
+    void api.storage?.set(CHIAVE_UFFICIO, scelte.lista ? 'lista' : 'mappa').catch(() => {})
   } else if ('filtroCoda' in d) {
     // «all» toglie anche il progetto; gli altri filtri si sommano alla corsia scelta.
     scelte.filtro = d.filtroCoda
     if (!d.filtroCoda) scelte.progetto = undefined
     disegna()
+    ricorda('coda.filtri', 'filtro', ...(d.filtroCoda ? [] : ['progetto']))
   } else if ('corsia' in d) {
     scelte.chiuse = scelte.chiuse.includes(d.corsia) ? scelte.chiuse.filter((p) => p !== d.corsia) : [...scelte.chiuse, d.corsia]
     disegna()
@@ -1390,16 +1485,21 @@ document.addEventListener('click', async (evento) => {
   } else if ('filtroTipo' in d) {
     scelte.tipo = d.filtroTipo
     disegna()
+    ricorda('flussi.tipo', 'tipo')
   } else if ('tutti' in d) {
     scelte.tutti = Boolean(d.tutti)
     disegna()
   } else if ('filtroStato' in d) {
     scelte.stato = d.filtroStato
     disegna()
+    ricorda('ufficio.filtro', 'stato')
   } else if (d.apri) {
     disegna()
     await apriInOrca(d)
   }
+  // «show all», «show everyone», «clear filters» se ne vanno insieme al filtro: chi li ha premuti da tastiera si ritrova sul
+  // tasto che dice «tutti», non in cima alla pagina.
+  if (d.fuoco && (!document.activeElement || document.activeElement === document.body)) conChiave(d.fuoco)?.focus({ preventScroll: true })
 })
 
 // Col mouse basta passare sopra un numero del tabellone; l'elenco resta finché il mouse è sul tabellone.
@@ -1447,6 +1547,7 @@ document.addEventListener('change', (evento) => {
   if (!el) return
   scelte.progetto = el.value === '·tutti' ? undefined : el.value
   disegna()
+  ricorda('coda.filtri', 'progetto')
 })
 
 // Il menu «Paired servers» in fondo alla Overview: quali server abbinati leggere, salvato dal worker nello storage
@@ -1472,7 +1573,7 @@ document.addEventListener('change', async (evento) => {
 
 /**
  * I tasti della vista «Chats» (chat.js: `tasto`): N, J, K, le frecce e 1–5. Valgono solo in quella vista, e mai mentre si
- * scrive in un campo, si usa un menu o il riquadro «[ prefs ]» è aperto. Invio non serve: ogni riga è un tasto col fuoco.
+ * scrive in un campo, si usa un menu o il riquadro «preferences» è aperto. Invio non serve: ogni riga è un tasto col fuoco.
  */
 function tastiChat(evento) {
   const da = evento.target instanceof Element ? evento.target : null
@@ -1492,7 +1593,7 @@ function tastiChat(evento) {
   const k = CHAT.prossima(voci.map((x) => ({ k: x.dataset.k, stato: x.dataset.chatR || '' })), CHAT.voceDi(document.activeElement?.dataset?.k || '', scelte.chatDaChiudere), t.vai, t.attesa)
   const dove = voci.find((x) => x.dataset.k === k)
   dove?.focus({ preventScroll: true })
-  dove?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+  inVista(dove)
 }
 document.addEventListener('keydown', tastiChat)
 
@@ -1505,7 +1606,7 @@ document.addEventListener('keydown', (evento) => {
     else if (scelte.scavalco) { scelte.scavalco = ''; disegna() }
     // Prima si toglie la domanda «chiudo questo terminale?», poi i filtri.
     else if (vista === 'chat' && scelte.chatDaChiudere && !scelte.chatInChiusura && $('pref-riquadro').hidden) { const k = scelte.chatDaChiudere; domandaPer(''); disegna(); fuocoSu(`chiudi:${k}`) }
-    // Un Esc che chiude il riquadro «[ prefs ]» (lo fa prefs.js) non toglie anche i filtri.
+    // Un Esc che chiude il riquadro «preferences» (lo fa prefs.js) non toglie anche i filtri.
     else if (vista === 'chat' && scelte.chatStati.length && $('pref-riquadro').hidden) { scelte.chatStati = []; disegna() }
     else if (BOARD.confermaInVista(scelte, vista)) {
       // La conferma di «ask the bot» si chiude senza mandare niente, e il fuoco torna sul tasto della mossa. Solo nella
@@ -1655,9 +1756,8 @@ orologio()
 if (!nascosta) avviaTimer()
 document.documentElement.classList.toggle('nascosta', nascosta)
 
-// ---------- la lingua: l'interruttore «EN / 中文» della barra ----------
-// Le parole fisse della pagina (index.html le ha in inglese) e l'interruttore si riscrivono a ogni cambio di lingua; il
-// resto lo ridisegna `disegna`, che prende tutto da `T`.
+// ---------- la lingua: si sceglie nel riquadro «preferences» ----------
+// Le parole fisse della pagina (index.html le ha in inglese) si riscrivono a ogni cambio di lingua; il resto lo ridisegna `disegna`, che prende tutto da `T`.
 function vestiPagina() {
   const scrivi = (id, testo) => { const el = $(id); if (el && el.textContent !== testo) el.textContent = testo }
   const titolo = document.querySelector('.barra h1')
@@ -1668,19 +1768,8 @@ function vestiPagina() {
   $('tabellone')?.setAttribute('aria-label', T.pannello.glance)
   for (const el of document.querySelectorAll('.scheletro')) el.textContent = T.pannello.reading
   if (!quadro) scrivi('scr', T.pannello.loading)
-  const sede = $('lingue')
-  if (sede) {
-    sede.setAttribute('aria-label', T.lingua.label)
-    const html = interruttore(lingue ? lingue.attuale() : document.documentElement.lang, T.lingua)
-    if (sede.innerHTML !== html) {
-      // Il fuoco resta sul tasto appena premuto, che viene ridisegnato.
-      const fuoco = sede.contains(document.activeElement) ? document.activeElement.dataset.lingua : ''
-      sede.innerHTML = html
-      if (fuoco) [...sede.querySelectorAll('[data-lingua]')].find((x) => x.dataset.lingua === fuoco)?.focus({ preventScroll: true })
-    }
-  }
 }
-/** La lingua è cambiata: la pagina, il riquadro «[ prefs ]» e la vista si riscrivono, senza ricaricare. */
+/** La lingua è cambiata: la pagina, il riquadro «preferences» e la vista si riscrivono, senza ricaricare. */
 function linguaCambiata() {
   nascondiFumetto()
   vestiPagina()
@@ -1695,39 +1784,60 @@ async function cambiaLingua(scelta) {
   const salva = lingue.scegli(scelta)
   linguaCambiata()
   const r = await salva
-  if (!r.ok) avviso(T.lingua.failed(r.errore || T.pannello.errorWord))
+  if (r.ok) return
+  // Non salvata: è tornata quella di prima, e lo si dice con le sue parole.
+  linguaCambiata()
+  avviso(T.lingua.failed(r.errore || T.pannello.errorWord))
 }
 
 // Il template di colore: si legge prima del primo disegno, così il pannello parte coi colori giusti. Una scelta fatta
-// altrove (un'altra finestra del pannello) arriva da sola: il CSS cambia subito e, se il riquadro «[ prefs ]» è aperto,
+// altrove (un'altra finestra del pannello) arriva da sola: il CSS cambia subito e, se il riquadro «preferences» è aperto,
 // la sezione «colors» si ridisegna col radio giusto. Uno storage lento non tiene fermo il primo disegno più di 400 ms.
 const colori = avviaColori(api, { cambiato: () => prefs?.ridisegna() })
 // Lo stesso per la lingua scelta: se il worker tarda, si parte da quella del browser o del sistema, e la sua arriva dopo.
 await Promise.race([Promise.all([colori.pronto, lingue.pronto]), new Promise((fatto) => setTimeout(fatto, 400))])
 
+// Quello che il pannello ricorda, prima del primo disegno: così la Overview non lampeggia. Si legge tutto insieme, perché con
+// uno storage lento le attese non si sommino. Una lettura che non riesce non toglie le altre: per la
+// vista e i modi vale come una chiave che manca; per i filtri si rilegge prima di scriverci sopra.
+const ricordato = async (chiave) => {
+  try {
+    return await api.storage?.get(chiave)
+  } catch {
+    return NON_LETTO
+  }
+}
+const [salvata, ufficio, chiuse, modo, board, ...filtri] = await Promise.all([CHIAVE_VISTA, CHIAVE_UFFICIO, CHIAVE_CHIUSE, CHIAVE_MODO, CHIAVE_BOARD, ...Object.keys(RICORDATI)].map(ricordato))
+// L'ultima vista guardata. Una scelta fatta intanto vince; una che non è una vista di questo pannello non conta.
+if (vistaSalvata === undefined && typeof salvata === 'string' && Object.hasOwn(VISTE, salvata)) vista = vistaSalvata = daRimettere = salvata
+// L'Office come lo si è lasciato: la mappa (il default) o l'elenco.
+scelte.lista = ufficio === 'lista'
 // Le corsie richiuse l'ultima volta.
-try {
-  const salvate = await api.storage?.get(CHIAVE_CHIUSE)
-  if (Array.isArray(salvate)) scelte.chiuse = salvate.filter((p) => typeof p === 'string').slice(0, 60)
-} catch {
-  // Lo storage non risponde: le corsie partono tutte aperte.
-}
-
+if (Array.isArray(chiuse)) scelte.chiuse = chiuse.filter((p) => typeof p === 'string').slice(0, 60)
 // La Queue come la si è lasciata: la fila unica (il default), la board o le corsie.
-try {
-  scelte.modo = V.modoCoda(await api.storage?.get(CHIAVE_MODO))
-} catch {
-  // Lo storage non risponde: la fila unica.
-}
+scelte.modo = V.modoCoda(modo)
 // I filtri della board e la colonna «Done», come li si è lasciati. Quello che non è un testo corto si scarta.
-try {
-  Object.assign(scelte, BOARD.ricordate(await api.storage?.get(CHIAVE_BOARD)))
-} catch {
-  // Lo storage non risponde: nessun filtro, «Done» chiusa.
-}
+Object.assign(scelte, BOARD.ricordate(board))
+// I filtri delle viste e la scheda aperta della Queue. Un valore che il pannello non conosce vale «all». Quello che si è
+// scelto intanto vince, e si unisce al resto: il bot e il progetto salvati non si perdono perché si è premuta una scheda.
+Object.keys(RICORDATI).forEach((chiave, i) => {
+  if (filtri[i] === NON_LETTO) return
+  const lette = RICORDATI[chiave].lette(filtri[i])
+  salvati.set(chiave, lette)
+  for (const campo of Object.keys(lette)) if (!daSalvare.get(chiave)?.has(campo)) scelte[campo] = lette[campo]
+  scriviFiltri(chiave)
+})
+filtriLetti = true
+// Un altro pannello con lo stesso storage ha scelto una vista: questo resta dov'è, ma sa che quella ricordata è cambiata, e
+// ripremere qui la scheda aperta la salva di nuovo. Lo stesso per i filtri: quelli a schermo non si muovono. Orca avvisa
+// anche chi ha scritto: per questo si rilegge.
+api.storage?.onDidChange?.((cambio) => {
+  if (cambio?.key === CHIAVE_VISTA) void ricordato(CHIAVE_VISTA).then((v) => { vistaSalvata = v === NON_LETTO ? undefined : v ?? undefined })
+  else if (Object.hasOwn(RICORDATI, cambio?.key)) void rileggi(cambio.key)
+})
 
-// Il tasto «[ prefs ]» della barra: una sezione per argomento (prefs.js), ognuna con le sue preferenze salvate.
-const sezModelli = await sezioneModelli({ storage: api.storage, cambiate: (p, daFuori) => { prefModelli = p; disegna(); if (daFuori) prefs?.ridisegna() } })
+// Il tasto «preferences» della barra: una sezione per argomento (prefs.js), ognuna con le sue preferenze salvate.
+const sezModelli = await sezioneModelli({ storage: api.storage, cambiate: (p, daFuori) => { prefModelli = p; disegna(); if (daFuori) prefs?.ridisegna() }, fallita: (perche) => avviso(T.prefs.failed(perche || T.pannello.errorWord)) })
 prefModelli = sezModelli.pref
 /** Una casella è cambiata, o il suo salvataggio è finito: quello che è spento sparisce adesso, il resto si richiede. */
 function campiCambiati(daFuori) {
@@ -1744,6 +1854,15 @@ function nonSalvata(motivo) {
 sezChat = await CHAT.sezioneChat({ storage: api.storage, cambiate: campiCambiati, fallita: nonSalvata })
 // La sezione «agents»: anche questi li legge il worker, che appena la scelta è salvata rifà il quadro; l'account sta anche sulle righe delle chat.
 sezAgenti = await sezioneAgenti({ storage: api.storage, cambiate: campiCambiati, fallita: nonSalvata })
+// La lingua, la prima: `cambiaLingua` riscrive tutto, riquadro compreso.
+const linguaPref = {
+  id: 'lingua',
+  disegna: () => sezioneLingua(lingue.attuale(), T.lingua),
+  cambia: (el) => {
+    if (el.dataset.pref === 'lingua') void cambiaLingua(el.value)
+    return false
+  }
+}
 // La sezione «colors»: il template si vede subito (scegli lo mette su <html> prima di salvarlo), quindi il riquadro si
 // ridisegna col radio nuovo; se il salvataggio non riesce torna quello di prima, il riquadro si rimette a posto e lo
 // si dice.
@@ -1777,7 +1896,7 @@ const gruppiPref = {
       }
       if (r && typeof r.seguiOrca === 'boolean') {
         if (quadro) quadro = { ...quadro, seguiOrca: r.seguiOrca }
-      } else avviso(T.prefs.groupsFailed(r?.errore || T.pannello.errorWord))
+      } else avviso(T.prefs.failed(r?.errore || T.pannello.errorWord))
       prefs?.ridisegna()
     })()
     return false
@@ -1802,7 +1921,7 @@ const spostaPref = {
         if (quadro) quadro = { ...quadro, chiediAlBot: r.chiediAlBot }
         if (!r.chiediAlBot) scelte.sposta = null
         disegna()
-      } else avviso(T.prefs.askFailed(r?.errore || T.pannello.errorWord))
+      } else avviso(T.prefs.failed(r?.errore || T.pannello.errorWord))
       prefs?.ridisegna()
     })()
     return false
@@ -1810,8 +1929,15 @@ const spostaPref = {
 }
 // La sezione «Setup»: la lista dell'avvio guidato si riapre o si nasconde da qui, e le righe d'aiuto tornano. Dove
 // l'avvio non c'è la sezione non compare.
-const avvioPref = { id: 'avvio', disegna: () => AV.sezioneAvvio(quadro) }
-prefs = montaPrefs({ tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [sezModelli.sezione, coloriPref, gruppiPref, sezAgenti.sezione, sezChat.sezione, spostaPref, avvioPref] })
+const avvioPref = {
+  id: 'avvio',
+  disegna: () => AV.sezioneAvvio(quadro),
+  cambia: (el) => {
+    if (el.dataset.pref === 'avvio') void AV.gesto({ avvio: el.checked ? 'mostra' : 'nascondi:pref' }, dipAvvio)
+    return false
+  }
+}
+prefs = montaPrefs({ tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [linguaPref, sezModelli.sezione, coloriPref, gruppiPref, sezAgenti.sezione, sezChat.sezione, spostaPref, avvioPref] })
 
 // ---------- l'avvio guidato (avvio.js): i suoi clic, tutti qui ----------
 // Ogni tasto dell'avvio porta `data-avvio`: il gesto sta in avvio.js, e qui ha solo i mezzi per chiedere al worker,
@@ -1824,7 +1950,6 @@ const dipAvvio = {
   ricarica: (nome) => carica(nome),
   dice: (testo) => avviso(testo),
   disegna: () => { disegna(); prefs?.ridisegna() },
-  vai: (v) => { vista = v; prefs?.chiudi() },
   fuoco: (k) => (k === 'prefs' ? $('prefs') : conChiave(k))?.focus({ preventScroll: true })
 }
 /**
@@ -1845,7 +1970,7 @@ function tieniFermo(chiave, alto) {
       fatto = true
     }
   }
-  if (!fatto) scrollBy(0, sposta)
+  if (!fatto) mira.scorre(() => scrollBy(0, sposta))
   return Math.abs(el.getBoundingClientRect().top - alto) < 2
 }
 /**
@@ -1899,7 +2024,7 @@ async function clicAvvio(evento) {
   await AV.gesto(d, dipAvvio)
 }
 document.addEventListener('click', clicAvvio)
-// Il riquadro «[ prefs ]» ferma i suoi clic: la sezione «Setup» li sente qui.
+// Il riquadro «preferences» ferma i suoi clic: la sezione «Setup» li sente qui.
 $('pref-riquadro')?.addEventListener('click', clicAvvio)
 document.addEventListener('change', (evento) => {
   const el = evento.target
@@ -1909,5 +2034,5 @@ document.addEventListener('change', (evento) => {
   else if ('avvioAltro' in el.dataset) AV.bozzaAltro(el.value, dipAvvio)
 })
 
-// Il pannello si apre sempre sulla Panoramica: il diagramma dei flussi è la prima cosa che si vede.
+// Il pannello si apre sull'ultima vista guardata; la prima volta sulla Panoramica, il diagramma dei flussi.
 await carica()

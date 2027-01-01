@@ -1,4 +1,4 @@
-// La lingua del pannello: l'interruttore «EN / 中文» nella barra in alto, e dove resta la scelta. Le parole stanno in
+// La lingua del pannello: la prima sezione del riquadro «preferences», e dove resta la scelta. Le parole stanno in
 // testi.js (inglese, la lingua di base) e testi.zh.js (cinese semplificato); qui si decide quale delle due mostrare.
 //
 // Da dove si parte: dall'ultima scelta, se qualcuno ha scelto; se no dalla lingua del sistema, cinese se è cinese e
@@ -13,7 +13,7 @@
 // Il cambio è immediato e senza ricaricare: `impostaLingua` cambia le parole di `T` sul posto, e regia.js ridisegna.
 //
 // Pura all'import, come viste.js: niente DOM e niente `orca` finché non si chiama `avviaLingua`.
-import { LINGUE, SIGLE, impostaLingua, lingua, linguaDiSistema, linguaValida } from './testi.js'
+import { LINGUE, impostaLingua, lingua, linguaDiSistema, linguaValida } from './testi.js'
 
 /** La chiave della copia nel browser. */
 export const CHIAVE_LINGUA = 'regia.lingua'
@@ -28,12 +28,13 @@ export function sceltaValida(x) {
 }
 
 /**
- * L'interruttore: un tasto per lingua, col suo nome corto («EN», «中文»), e quello della lingua in uso premuto.
- * `t` è il blocco `lingua` di testi.js. Ogni tasto ha `data-lingua`: il clic lo prende regia.js.
+ * La sezione della lingua nel riquadro «preferences» (prefs.js): una riga per lingua, accesa quella in uso. `t` è il blocco
+ * `lingua` di testi.js: il titolo è nelle due lingue, e ogni lingua porta il suo nome, così la ritrova anche chi non
+ * legge quella a schermo.
  */
-export function interruttore(attuale, t) {
-  const tasto = (l) => `<button type="button" class="lingua" data-lingua="${e(l)}" data-k="lingua:${e(l)}" lang="${e(l)}" aria-pressed="${l === attuale}" title="${e(t.names[l])}" aria-label="${e(t.names[l])}">${e(SIGLE[l])}</button>`
-  return LINGUE.map(tasto).join('<span class="p" aria-hidden="true">/</span>')
+export function sezioneLingua(attuale, t) {
+  const voce = (l) => `<label class="pref-r" lang="${e(l)}"><input type="radio" name="pref-lingua" value="${e(l)}"${l === attuale ? ' checked' : ''} data-pref="lingua"><span>${e(t.names[l])}</span></label>`
+  return `<fieldset class="pref"><legend class="pref-t">${e(t.head)}</legend><div class="pref-gruppo" role="radiogroup" aria-label="${e(t.head)}">${LINGUE.map(voce).join('')}</div></fieldset>`
 }
 
 /** La copia nel browser: può non esserci (un pannello senza localStorage), e allora non si legge e non si scrive. */
@@ -51,6 +52,13 @@ function copiaDelBrowser(deposito) {
         deposito.setItem(CHIAVE_LINGUA, JSON.stringify(scelta))
       } catch {
         // Senza copia: la lingua giusta arriva dal worker, un attimo dopo.
+      }
+    },
+    togli() {
+      try {
+        deposito.removeItem(CHIAVE_LINGUA)
+      } catch {
+        // Non c'era, o non si può: vale quella del worker.
       }
     }
   }
@@ -81,6 +89,8 @@ export function avviaLingua(api, { radice = globalThis.document?.documentElement
   const salvata = copia.leggi()
   if (salvata) quando = salvata.quando
   metti(salvata ? salvata.lingua : linguaValida(sistema) ? sistema : LINGUE[0])
+  // L'ultima lingua che si sa salvata (o quella di partenza, con `quando` a 0): è lì che si torna se una scelta non si salva.
+  let buona = { lingua: lingua(), quando }
 
   /**
    * Una scelta arrivata dal worker (in un quadro, o in una sua risposta): si segue solo se è più recente di quella
@@ -90,6 +100,7 @@ export function avviaLingua(api, { radice = globalThis.document?.documentElement
     const s = sceltaValida(scelta)
     if (!s || s.quando <= quando) return false
     quando = s.quando
+    buona = s
     copia.scrivi(s)
     if (!metti(s.lingua)) return false
     if (avvisa) cambiata(lingua())
@@ -106,26 +117,41 @@ export function avviaLingua(api, { radice = globalThis.document?.documentElement
   })()
 
   /**
-   * Mette subito la lingua scelta e la fa salvare al worker. Se il salvataggio non riesce la lingua resta a schermo
-   * (e nella copia del browser): `ok` è falso e `errore` dice perché, così lo si può dire.
+   * Mette subito la lingua scelta e la fa salvare al worker. Se il salvataggio non riesce torna quella di prima, a schermo
+   * e nella copia del browser: `ok` è falso e `errore` dice perché, così lo si può dire. Se il worker l'aveva salvata lo
+   * stesso (una risposta persa), arriva col prossimo quadro.
    */
   async function scegli(l) {
     if (!linguaValida(l)) return { ok: false, errore: String(l) }
+    const prima = buona
     // Da adesso un quadro più vecchio di questo clic non conta.
-    quando = Math.max(adesso(), quando + 1)
+    const mio = (quando = Math.max(adesso(), quando + 1))
+    const torna = () => {
+      // Intanto si è scelto altro, qui o in un altro pannello: vale quello.
+      if (quando !== mio) return
+      quando = prima.quando
+      metti(prima.lingua)
+      if (prima.quando) copia.scrivi(prima)
+      else copia.togli()
+    }
     metti(l)
     copia.scrivi({ lingua: l, quando })
     try {
       const r = await api.plugin.request('regia.lingua', { lingua: l })
       const s = sceltaValida(r?.linguaScelta)
-      if (!s) return { ok: false, errore: typeof r?.errore === 'string' ? r.errore : '' }
+      if (!s) {
+        torna()
+        return { ok: false, errore: typeof r?.errore === 'string' ? r.errore : '' }
+      }
       // L'ora del worker è quella che vedono anche gli altri pannelli: si tiene quella, se è la stessa scelta.
       if (s.lingua === lingua() && s.quando > quando) {
         quando = s.quando
         copia.scrivi(s)
       }
+      if (s.lingua === lingua()) buona = { lingua: s.lingua, quando }
       return { ok: true }
     } catch (errore) {
+      torna()
       return { ok: false, errore: errore?.code || errore?.message || String(errore) }
     }
   }

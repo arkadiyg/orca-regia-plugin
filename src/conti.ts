@@ -1,4 +1,4 @@
-// L'ultimo account di Claude registrato per ogni chat, spento finché non si accende «show last recorded account» in «[ prefs ]».
+// L'ultimo account di Claude registrato per ogni chat, spento finché non si accende «show last recorded account» in «preferences».
 // Claude Code scrive nella trascrizione, più volte, di chi è la sessione (righe `session-owner`: l'id dell'organizzazione e
 // quello della persona, nessun nome). L'ultima vale; il nome viene da `orca account list`, che la persona non la dice: quello
 // che si sa è l'organizzazione, e così si scrive. Una chat spostata su un altro account può non averlo ancora registrato. L'account scelto in Orca per i

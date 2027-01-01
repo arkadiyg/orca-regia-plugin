@@ -1,5 +1,159 @@
 # Changelog
 
+## 0.13.3-ag.1 — 2027-01-01
+
+Regia 0.13.3 merged into the fork, on top of 0.12.5-ag.1: everything in 0.12.6, 0.13.0, 0.13.1, 0.13.2 and 0.13.3 below holds here, except as follows. Same capabilities and settings as 0.12.5-ag.1, so updating needs no new approval. It runs no new command and sends nothing new. What is new in the plugin's own storage is what 0.13.1 and 0.13.2 remember: the last view, the Office as a map or a list, and the filters.
+
+- **A click on "close" or "Close terminal" that has just moved under your pointer does nothing**, like the other buttons of 0.13.3, and "page just changed: click again" shows next to it. If the question on the row changes between your aim and your click, to say that the agent is working now, that click does not count either. The rows of the Chats view, which open a chat, are covered by 0.13.3 itself.
+- **The Chats view comes back like the others** when you left the panel on it. Leaving the view always drops an open "Close this terminal?"; until now the lines that lead to the Queue or to a bot's card left it open.
+- **The boxes of "agents" and "chats view" are slide switches** too. They start off, and turning one off still takes its data away at once.
+- **What the fork adds stays**: the Chats view, closing an agent's terminal, context use, the last recorded account, and the count of the computers that are read in the Queue.
+
+### Limits
+
+- "Close terminal" pressed within about half a second of "close" can be refused, because the row below was in that place: click again.
+- The filters, the folded groups and the closed chats shown in the Chats view are not remembered: they start over when Orca loads the panel again.
+- As in 0.13.3, with very many items the panel can fail to open with "too_large" ([#50](https://github.com/cryptosecco/orca-regia-plugin/issues/50)).
+- Tried with the automated tests and with real clicks in Chromium on invented data, not in the real Orca panel.
+
+## 0.13.3 — 2027-01-01
+
+A click could answer the wrong question. This version stops the click when the buttons have just moved under your pointer; it does not stop every wrong click, and the limits below say which ones still get through. It asks for the same capabilities and settings as 0.13.2, so updating needs no new approval; it runs no new command, sends nothing new and remembers nothing new.
+
+### Fixed
+
+- **A click could send an answer you did not pick, or answer another bot's question.** The Queue redraws by itself. When something came in above the answers between your aim and your click, the buttons moved down, and the click went to whatever had arrived under the pointer: another option of the same question, or an option of another bot's question. The message left as your answer, and a sent message cannot be taken back. The checks on the item and on its text did not stop it, because the question that was hit was a real one.
+  - It happened when a more urgent question came in on top, when the line "Not updating" came or went, when the line that says how an action went appeared and disappeared, and when the strip of bot pictures went to a second line. In the one queue, in the board and in the lanes, at any width. It is the limit written in 0.13.2.
+  - The earlier versions with answers as buttons have it too. If an item went a way you do not remember picking, look at what its bot recorded in Orca.
+- **Now a click that sends something counts only if that button was already there when you aimed.** When the page has just changed, the panel looks at what was in that point before. If it was another button, or none, or the question itself has changed, nothing leaves, and next to the button you read "page just changed: click again".
+  - "Just" means in the last 0.6 seconds, or 1.5 if the mouse has not moved since. In three cases a click counts sooner, because you have seen the new page: the mouse was still and starts moving a quarter of a second or more after the change; you scroll by more than 24 pixels after it; or you made the change yourself, by opening a row for example, and then moved the mouse to a button that took no other button's place.
+  - A button that was covered counts as not there: under the list that opens from a number at the top, under the top bar, under the cards at the bottom. If the list gets shorter or closes under your pointer, the answer it was covering is not sent.
+  - When the panel changes width or zoom, none of these buttons counts for that same moment. A change of height alone does not do that.
+- **The second click goes**, if it comes at least half a second after the refused one. Before that it is taken for the second half of a double click, and nothing leaves.
+- **What counts is where you press.** Pressing on one button and releasing on another sends nothing, also when it is the page that moved in between. If the row is redrawn while you press, the click is lost even with the button still in its place: now it says so.
+- The same holds for every button that sends something to a bot or to Orca: the answers, "Send" of the first answer and of a move on the board, "Apply to bots", "Ask the bots", and the links that open a chat or a terminal in Orca. And for the priority picked from the menu of a row, which is kept in Regia.
+
+### Limits
+
+A wrong click can still get through:
+
+- If you click later than that without noticing that the page moved.
+- If you had already aimed, and your mouse starts a quarter of a second or more after the change: it is taken as a new aim.
+- If you scroll, or a trackpad is still coasting, by more than 24 pixels after the change: that too is taken as a new aim.
+- After "click again", that button goes at the next click for four seconds, even if the page moves again in the meantime and brings it under a click meant for another one.
+- If only the height of the panel changes while the page is scrolled to the bottom: the page can move up by itself, and the click is not stopped.
+- If your system waits longer than half a second for the second half of a double click.
+
+A click you meant can be refused: click again.
+
+- If the page changes and you click a different button at once, with the mouse already on its way.
+- Right after the panel changed width or zoom.
+- If you close the list that opens from a number at the top and, within about half a second, pick an answer it was covering.
+- If you open the priority menu of a row and pick a priority within about half a second, where the button of an answer was before.
+
+It does not happen when you open a row and pick an answer right away, after you scroll, or when the button only moved a little under the pointer.
+
+And:
+
+- The keyboard is never held back: the focus follows its button, wherever it goes. Dragging a card on the board is not either: you see the card while you carry it.
+- The buttons still move when something comes in above them. This version does not keep them still: it stops the click.
+- The clicks were not tried in the real Orca panel: they were tried in the tests and in the demo page, with real clicks in Chromium and WebKit and invented data. The touch and the zoom were simulated. In the real panel this version was only loaded, 478 and 320 pixels wide and with real data: it showed no error.
+
+## 0.13.2 — 2026-12-31
+
+The filters stay where you left them, starting with "working" in the Office. It asks for the same capabilities and settings as 0.13.1, so updating needs no new approval; it runs no new command and sends nothing new.
+
+### Fixed
+
+- **A filter picked in the Office stays on.** With "working" picked, moving to another tab of the right sidebar and coming back showed "all" again: 0.13.1 brought back the view, not its filter. The filter is now kept in the plugin's own storage, like the view, and is there from the first drawing.
+  - In the Office: the state (working, waiting on you, error, done, idle) and the provider.
+  - In the Queue: the open tab ("Waiting on you", "In progress"…), the bot picked in the strip of pictures, and in the lanes the filter and the project. The two menus of the board and its Done column were already kept.
+  - In Flows: the kind of message.
+  - Going to the Office from its box in the Overview diagram, or from the lines that lead to it, keeps the filter too. Until now that click took it off. The box with the workers that do not fit ("+3") still takes it off, because it is there to show them all, and that is what comes back next.
+- **A filter that hides everything says so.** "working" when nobody works used to read "No agents to show.", and the button of the filter was gone. The button now stays, at 0, and a line says which filter is on and how many agents it hides, with "show all" beside it. Flows does the same with its messages.
+- **With one bot picked in the Queue, a line says how many more rows are waiting on you**, beside "show everyone"; the board says it next to "clear filters". The number on the Queue tab, the line at the bottom and the status bar count everything, as before. Its place is kept also when there is nothing to say, so this line does not push the answers down when it has something to say.
+- **The answers no longer move when the number on the Queue tab goes from one digit to two.** In a very narrow panel (320 px) the bar of the views went to a second line by itself, and a click aimed at one answer could send the one beside it. The tabs of the one queue keep room for two digits too.
+- **In the lanes, "to decide" looks pressed when it is on.** It filtered, but did not show it, and a screen reader did not say it.
+
+### Limits
+
+- **If the rows move between the moment you aim and the click, your choice can go to another option, or to another bot's question.** It happens when a bot asks something, or a question closes, just then: what is below moves up or down. This version removes one of the causes, the number on the Queue tab, and not the others; earlier versions have them all. A fix is on its way; until then, look at the row again before you press an answer.
+- The rows you opened, the agent card in the Office, "show all" in Flows and the groups "Sent, waiting for the bot" and "Snoozed in Orca" start over when Orca loads the panel again: they are about what you were reading, and the rows change meanwhile.
+- "N to decide", at the bottom of the panel, opens the Queue with the tab, the bot and the lane filters taken off, as before, and that is what comes back next. The two menus of the board stay as you left them.
+- A remembered bot or project that is not there any more filters nothing. If it comes back, so does the filter.
+- Two Regia panels open in Orca share what is remembered: neither moves the other, and the next one to open shows the last filter picked in either.
+- In the one queue the strip of bot pictures still goes to a second line when more bots ask than fit in a narrow panel, and what is below it moves down, as before.
+- That the filters come back was tried in the real Orca panel. The rest was tried in the tests and in the demo page, with invented data.
+
+## 0.13.1 — 2026-12-31
+
+The panel opens on the view you were looking at, and a bot at work no longer looks idle in the Overview. It asks for the same capabilities and settings as 0.13.0, so updating needs no new approval; it runs no new command and sends nothing new.
+
+### Fixed
+
+- **The panel opens on the last view you looked at.** Until now, coming back to Regia always opened the Overview. Orca unloads the panel when you move to another tab of the right sidebar, and loads it again when you come back; the view you had picked was kept in memory only, and went away with it. It is now kept in the plugin's own storage, like the way you look at the Queue, and is read before the first drawing: the Overview does not flash first.
+  - It holds for every view. The Queue comes back as you left it (the one queue, the board or the lanes, as before) and so does the Office (the map or the list, new).
+  - The first time, or when the view you left has no tab any more, the panel opens on the Overview.
+  - It is written only when you pick another view, never when the panel redraws. A second panel open somewhere else stays where it is.
+  - What the panel remembers is now read all at once, so with a slow storage it opens sooner than 0.13.0 did.
+- **A bot at work no longer looks idle in the Overview** ([#45](https://github.com/cryptosecco/orca-regia-plugin/pull/45)). Orca lists every chat of a bot's home, also the finished ones, and the Overview looked only at the first of the list.
+  - It now looks at the chat the Office already showed for that bot: one that waits on you first, then one at work, then one in error, then the others; the most recent among equals.
+  - A bot with one chat that waits on you and another at work shows as working, on its card, in the diagram and in the Office. "answering for…" counts from the most recent chat at work.
+  - A worker that runs in the bot's own home is not taken for the bot's chat: the bot reads "workers busy".
+
+### Thanks
+
+- Thanks to **justmcl** for [#45](https://github.com/cryptosecco/orca-regia-plugin/pull/45): the cause, the fix and its tests, written again in this version's source; justmcl is a co-author of its commit.
+
+### Limits
+
+- Filters, the open tab of the Queue ("Waiting on you", "In progress"…) and the rows you opened are not kept: they start over when Orca loads the panel again, as before.
+- Two Regia panels open in Orca share what is remembered: the next one to open shows the last view picked in either.
+- Coming back to the last view was tried in the real Orca panel. The other fix was not yet seen on a real bot with a finished chat listed before one at work: it was tried in the tests, with invented data.
+
+## 0.13.0 — 2026-12-30
+
+The panel opens in Orca's own colours, and its preferences are behind a gear, with slide switches. It asks for the same capabilities and settings as 0.12.6, so updating needs no new approval; it runs no new command and sends nothing new.
+
+### Changed
+
+- **Orca is the default colour template.** Until now it was Classic, the mint green one. Orca takes the colours of the app around the panel and follows its light or dark theme, live.
+  - **To go back to Classic**: press the gear at the top right and turn on Classic under "colors". It is one click, it shows at once, and it is kept.
+  - If you had already picked a template, Classic included, nothing changes for you. If you never picked one you had Classic, and you now see Orca.
+  - The panel is drawn in Orca's colours from the first moment. With another template picked, the empty top bar shows in Orca's colours for an instant while your choice is read.
+- **A gear at the top right opens the preferences**, in place of the "[ prefs ]" button.
+- **The language of the panel is chosen there**, in the first section, in place of the "EN / 中文" switch of the top bar. Its title is always in both languages, "language · 语言". The language you had picked stays.
+- **Every option in the preferences is a slide switch**, green when it is on and grey when it is off, in every colour template and with a customised Orca theme. The whole row can be clicked. In the language, the label and the colors one option is on at a time.
+- **A choice that cannot be saved goes back, and the panel says so**, for the language and for platform and model too: until now the language stayed changed on screen, and platform and model said nothing.
+- Under "colors" Orca comes first, and says it is the default; Classic says it is the look from before 0.13.
+- The pictures of the README and of the store show the new default.
+
+### Limits
+
+- **Classic by habit looks like no choice.** The plugin only knows what was picked. If you liked Classic and never touched the colours, or clicked Classic while it was already selected, nothing was saved, and you see Orca after the update.
+- 0.13.0 was loaded in the real Orca panel with a customised dark theme: the panel took its colours, with no errors. The light theme was tried only on the demo page, with invented data.
+
+## 0.12.6 — 2026-12-29
+
+GitLab merge requests count in the Overview. It asks for the same capabilities and settings as 0.12.5, so updating needs no new approval; it runs no new command and sends nothing new.
+
+### Fixed
+
+- **With GitLab the "Pull requests" node always said "none open"** ([#44](https://github.com/cryptosecco/orca-regia-plugin/issues/44)). The panel only read the GitHub pull request of a workspace. A workspace with a GitLab merge request now counts as one open pull request.
+- **A merge request is written "MR !22"**, not "PR #22": on the line from the worker to the node, in the worker's tooltip and on the bot's card, in English and in Chinese.
+- **A merge request is never counted as failing** and never drawn in red: Orca gives its number and nothing else, so its checks read "none".
+- A workspace that has both a GitHub pull request and a GitLab merge request is counted as the pull request, which comes with a state and checks: once while it is open, not at all after it was merged or closed. The merge request is not read.
+
+### Thanks
+
+- **stefanone91**, for [#44](https://github.com/cryptosecco/orca-regia-plugin/issues/44), with the output of Orca's CLI that showed the cause.
+
+### Limits
+
+- **A merge request that was merged or closed keeps counting as open** until its workspace is removed: Orca's CLI does not say what state it is in. "checks: none" means Orca says nothing about them, not that there is no pipeline.
+- 0.12.6 was loaded in the real Orca panel with no errors, but on a Mac with no GitLab workspace. The GitLab part was tried only with invented data and with the example sent in the report (Orca 1.4.324 on Windows), never against a real GitLab project.
+- The cards of the board show the pull requests linked to an item as Orca writes them; that is unchanged. Links to other hosts (Bitbucket, Azure DevOps, Gitea) are not read.
+
 ## 0.12.5-ag.1 — 2026-12-29
 
 Regia 0.12.5 merged into the fork, on top of 0.11.3-ag.1: everything in 0.12.4 and 0.12.5 below holds here, except as follows. Same capabilities and settings as 0.11.3-ag.1. What is new in what it runs, writes and sends is the list under 0.12.4: one read of the closed items, one setting written on a click in the guided start, and one kind of message, off by default.

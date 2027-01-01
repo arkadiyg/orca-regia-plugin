@@ -56,10 +56,17 @@ export function avvioSalvatoDa(x: unknown): AvvioSalvato | null {
 }
 
 /**
+ * The keys the panel writes since 0.13.1 (the last view, the Office as a map or a list) and since 0.13.2 (the filters of
+ * the Office, of Flows and of the Queue, with its open tab): no earlier version had them, so they never say that someone
+ * was already using Regia. A new install writes them at the first click on a view or on a filter.
+ */
+const NATE_CON_LA_VISTA: readonly string[] = ['vista', 'ufficio.modo', 'ufficio.filtro', 'flussi.tipo', 'coda.filtri']
+
+/**
  * Who arrives, from the keys of the plugin's storage the first time this version runs: with nothing in it, it is a
  * new install; with anything in it (a language, the rows seen, the notifications given) someone was already using Regia.
  */
-export const comeArriva = (chiavi: readonly string[]): 'nuova' | 'aggiornamento' => (chiavi.some((k) => k !== CHIAVE_AVVIO) ? 'aggiornamento' : 'nuova')
+export const comeArriva = (chiavi: readonly string[]): 'nuova' | 'aggiornamento' => (chiavi.some((k) => k !== CHIAVE_AVVIO && !NATE_CON_LA_VISTA.includes(k)) ? 'aggiornamento' : 'nuova')
 
 /** What is saved the first time. Whoever updates starts with the list hidden and every hint closed. */
 export const avvioIniziale = (da: 'nuova' | 'aggiornamento'): AvvioSalvato => (da === 'nuova' ? { da } : { da, nascosta: true, cenni: ['*'] })

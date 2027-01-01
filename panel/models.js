@@ -1,7 +1,7 @@
 // Su cosa gira un agente, a parole: la piattaforma (Claude, Codex, Cursor…) e il modello. Corta, «Claude · Opus 5.5»;
 // lunga, «Claude Code · claude-opus-5-5 · effort xhigh». Solo quello che il quadro dice: un modello o uno sforzo che non
 // si sanno non si scrivono (resta «Claude»), e non si indovinano dal tipo di agente. Funzioni pure, come viste.js; in fondo la sezione
-// «platform and model» del riquadro «[ prefs ]» (prefs.js), che regia.js monta.
+// «platform and model» del riquadro «preferences» (prefs.js), che regia.js monta.
 // Le preferenze (mostrare sì o no, corta o lunga) stanno nello storage del pannello (storage:own, già concesso):
 // sono di chi guarda, non cambiano quello che il worker legge, e non chiedono una nuova approvazione del plugin.
 import { T } from './testi.js'
@@ -65,31 +65,33 @@ export function suCosa(x, q, classe = '') {
 /** Per i fumetti (`data-info`): sempre la lunga, che dice tutto. Vuota se le preferenze dicono di non mostrarlo. */
 export const suCosaInfo = (x, q) => (prefDi(q).vedi ? etichettaModello(x, true) : '')
 
-/** Il riquadro delle preferenze, sotto il tasto «[ prefs ]»: mostrare sì o no, etichetta corta o lunga. */
+/** Il riquadro delle preferenze, sotto l'ingranaggio della barra: mostrare sì o no, etichetta corta o lunga. */
 export function pannelloPref(pref) {
   const p = prefModelli(pref)
   const scelta = (valore, nome, esempio) =>
     `<label class="pref-r"><input type="radio" name="pref-forma" value="${valore}"${(valore === 'lunga') === p.lunga ? ' checked' : ''}${p.vedi ? '' : ' disabled'} data-pref="forma"><span>${e(nome)} <span class="muto">${e(esempio)}</span></span></label>`
   return `<fieldset class="pref"><legend class="pref-t">${e(T.modelli.prefsHead)}</legend>
-    <label class="pref-r"><input type="checkbox"${p.vedi ? ' checked' : ''} data-pref="vedi"><span>${e(T.modelli.show)}</span></label>
-    <div class="pref-forma" role="radiogroup" aria-label="${e(T.modelli.form)}">${scelta('corta', T.modelli.short, T.modelli.shortEg)}${scelta('lunga', T.modelli.long, T.modelli.longEg)}</div></fieldset>
+    <label class="pref-r"><input type="checkbox" role="switch"${p.vedi ? ' checked' : ''} data-pref="vedi"><span>${e(T.modelli.show)}</span></label>
+    <div class="pref-gruppo pref-forma" role="radiogroup" aria-label="${e(T.modelli.form)}">${scelta('corta', T.modelli.short, T.modelli.shortEg)}${scelta('lunga', T.modelli.long, T.modelli.longEg)}</div></fieldset>
     <p class="pref-n muto">${e(T.modelli.where)}</p>`
 }
 
 /**
- * La sezione «platform and model» del riquadro «[ prefs ]» (prefs.js). Legge le preferenze dallo storage del pannello, le
- * salva quando cambiano e chiama `cambiate(pref)` perché regia.js ridisegni. Lo storage che non risponde non rompe
- * niente: le preferenze valgono fino alla chiusura del pannello. Una scelta fatta altrove (un altro
+ * La sezione «platform and model» del riquadro «preferences» (prefs.js). Legge le preferenze dallo storage del pannello, le
+ * salva quando cambiano e chiama `cambiate(pref)` perché regia.js ridisegni. Una scelta che non si salva torna com'era
+ * (`cambiate(pref, true)`), e `fallita(perché)` lo fa dire. Una scelta fatta altrove (un altro
  * pannello) arriva da sola, con `cambiate(pref, true)`. Torna `{ sezione, pref }`, con le preferenze lette o
  * quelle di partenza.
  */
-export async function sezioneModelli({ storage, cambiate }) {
+export async function sezioneModelli({ storage, cambiate, fallita = () => {} }) {
   let pref = { ...PREF_MODELLI }
   try {
     pref = prefModelli(await storage?.get(CHIAVE_MODELLI))
   } catch {
     // Lo storage non risponde: valgono quelle di partenza.
   }
+  // L'ultima che si sa salvata, e quante volte si è scelto: conta solo l'esito dell'ultima scelta.
+  let salvata = pref, scelte = 0
   const sezione = {
     id: 'modelli',
     disegna: () => pannelloPref(pref),
@@ -97,11 +99,19 @@ export async function sezioneModelli({ storage, cambiate }) {
       if (el.dataset.pref === 'vedi') pref = { ...pref, vedi: el.checked }
       else if (el.dataset.pref === 'forma') pref = { ...pref, lunga: el.value === 'lunga' }
       else return false
-      try {
-        void storage?.set(CHIAVE_MODELLI, pref)?.catch?.(() => {})
-      } catch {
-        // Non si salva: vale fino alla chiusura.
-      }
+      const mia = pref, questa = ++scelte
+      void (async () => {
+        try {
+          await storage?.set(CHIAVE_MODELLI, mia)
+          salvata = mia
+        } catch (errore) {
+          if (questa === scelte) {
+            pref = salvata
+            cambiate(pref, true)
+          }
+          fallita(errore?.code || errore?.message || String(errore))
+        }
+      })()
       cambiate(pref)
       return true
     }
@@ -115,7 +125,7 @@ export async function sezioneModelli({ storage, cambiate }) {
         .then((v) => {
           const nuove = prefModelli(v)
           if (questo !== giro || (nuove.vedi === pref.vedi && nuove.lunga === pref.lunga)) return
-          pref = nuove
+          pref = salvata = nuove
           cambiate(pref, true)
         })
         .catch(() => {})

@@ -1,6 +1,6 @@
 // The colour templates of the panel (panel/colors.css, panel/colors.js): every template sets every token
 // Classic sets, its text is readable (WCAG AA, measured on the values written in colors.css), the colors section
-// of [ prefs ] and the list agree, and the choice is read, saved and followed without a reload.
+// of the preferences and the list agree, and the choice is read, saved and followed without a reload.
 import { assert, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
 
@@ -63,7 +63,7 @@ function colore(v: string, t: Record<string, string>, profondita = 0): Rgba {
   m = v.match(/^var\((--[\w-]+)\s*(?:,([\s\S]*))?\)$/)
   if (m) {
     const nome = m[1].slice(2)
-    if (!nome.startsWith('orca-') && t[nome] !== undefined) return colore(t[nome], t, profondita + 1)
+    if (t[nome] !== undefined) return colore(t[nome], t, profondita + 1)
     assert.ok(m[2] !== undefined, `${v} has no fallback`)
     return colore(m[2], t, profondita + 1)
   }
@@ -139,12 +139,50 @@ test('colour templates: text is at least 4.5:1 on every surface, fills under --i
   }
 })
 
-test('the colors section of [ prefs ] lists every template, Classic first and picked by default, with names in testi.js', async () => {
+test('the switches of the preferences: on is green in every template, and on, off and the box behind stay 3:1 apart', () => {
+  // A customised Orca theme: a slate background and a yellow accent. The green does not follow the accent.
+  const ardesia = { ...TEMPLATE['orca dark'], 'orca-background': '#1e293b', 'orca-card': '#273449', 'orca-popover': '#273449', 'orca-foreground': '#e2e8f0', 'orca-primary': '#facc15', 'orca-muted-foreground': '#a8b3c4' }
+  const tutti: Record<string, Record<string, string>> = { ...TEMPLATE, 'orca, slate with a yellow accent': ardesia, 'classic dark': CLASSIC, 'classic light': { ...CLASSIC, ...CLASSIC_CHIARO } }
+  for (const [nome, t] of Object.entries(tutti)) {
+    const riquadro = sopra(colore(t.fumetto, t), sopra(colore(t.fondo, t), [255, 255, 255, 1]))
+    const c = (x: string): Rgba => sopra(colore(t[x], t), riquadro)
+    const [r, g, b] = c('acceso')
+    assert.ok(g > r * 1.5 && g > b * 1.3, `${nome}: on is not green (${[r, g, b].map(Math.round)})`)
+    const [lr, lg, lb] = c('leva')
+    assert.ok(Math.max(lr, lg, lb) - Math.min(lr, lg, lb) < 24, `${nome}: off is not grey`)
+    for (const [x, y, dice] of [['acceso', 'riquadro', 'on and the box'], ['leva', 'riquadro', 'the edge and the knob of off, and the box'], ['acceso', 'leva-f', 'on and off'], ['leva', 'leva-f', 'the knob of off and its track'], ['acceso-i', 'acceso', 'the knob of on and its track']]) {
+      const k = contrasto(c(x), y === 'riquadro' ? riquadro : c(y))
+      assert.ok(k >= 3, `${nome}: ${dice}, ${k.toFixed(2)}:1`)
+    }
+  }
+})
+
+test('the preferences box: every option is drawn as a slide switch, a yes or no is role=switch, and motion can be turned off', async () => {
+  const { T } = await import('../panel/testi.js')
+  const [P, M, C, L] = await Promise.all([import('../panel/prefs.js'), import('../panel/models.js'), import('../panel/colors.js'), import('../panel/lingua.js')])
+  const html = [L.sezioneLingua('en', T.lingua), M.pannelloPref({}), C.sezioneColori('orca', T.colori), P.sezioneGruppi(true), P.sezioneSposta(false)].join('')
+  const input = html.match(/<input [^>]*>/g) ?? []
+  assert.equal(input.length, 2 + 3 + 4 + 1 + 1)
+  // The whole row is the label, so a click anywhere on it works; prefs.css draws the input inside it.
+  assert.equal(html.match(/<label class="pref-r"[^>]*><input /g)?.length, input.length)
+  for (const x of input) assert.ok(/type="radio" name=/.test(x) || /type="checkbox" role="switch"/.test(x), x)
+  const css = leggi('../panel/prefs.css')
+  assert.ok(/\.pref-r > input \{[^}]*appearance: none/.test(css) && /input:checked::before \{[^}]*transform: translateX/.test(css), 'on is told by the position too')
+  const mosse = css.slice(css.indexOf('@media (prefers-reduced-motion: no-preference)'))
+  assert.ok(mosse.includes('transition:') && !css.slice(0, css.length - mosse.length).includes('transition'), 'motion only where it is welcome')
+  assert.ok(!/accent-color|--menta\)[^}]*border-radius: 9px/.test(css))
+})
+
+test('the colors section of the preferences lists every template, Orca first and picked by default, with names in testi.js', async () => {
   const C = await import('../panel/colors.js')
   const { T } = await import('../panel/testi.js')
+  const { ZH } = await import('../panel/testi.zh.js')
   const { riquadroPrefs } = await import('../panel/prefs.js')
-  assert.equal(C.COLORI_PREDEFINITI, 'classic')
-  assert.equal(C.COLORI[0], 'classic')
+  assert.equal(C.COLORI_PREDEFINITI, 'orca')
+  assert.equal(C.COLORI[0], C.COLORI_PREDEFINITI)
+  // The words next to a name say which one is the default, in every language, and only there.
+  for (const [brevi, parola] of [[T.colori.brevi, /default/], [ZH.colori.brevi, /默认/]] as const)
+    assert.deepEqual(C.COLORI.filter((v: string) => parola.test(brevi[v])), [C.COLORI_PREDEFINITI])
   for (const v of C.COLORI) {
     assert.ok(T.colori.nomi[v], `no name for ${v}`)
     assert.ok(T.colori.brevi[v], `no short text for ${v}`)
@@ -153,10 +191,10 @@ test('the colors section of [ prefs ] lists every template, Classic first and pi
   const sezione = C.sezioneColori(undefined, T.colori)
   assert.equal(sezione.match(/<input type="radio" name="pref-colori"/g)?.length, C.COLORI.length)
   assert.equal(sezione.match(/ checked/g)?.length, 1, sezione)
-  assert.ok(sezione.includes('value="classic" checked data-pref="colori"'), sezione)
+  assert.ok(sezione.includes('value="orca" checked data-pref="colori"'), sezione)
   assert.ok(sezione.includes(`<legend class="pref-t">${T.colori.head}</legend>`), sezione)
   assert.ok(C.sezioneColori('terminal', T.colori).includes('value="terminal" checked'))
-  assert.ok(C.sezioneColori('<x>', T.colori).includes('value="classic" checked'))
+  assert.ok(C.sezioneColori('<x>', T.colori).includes('value="orca" checked'))
   const strani = C.sezioneColori('classic', { ...T.colori, head: '<b>"', hint: '"><script>', brevi: { classic: '<i>' } })
   assert.ok(!strani.includes('<b>') && !strani.includes('<script>') && !strani.includes('<i>'), strani)
   // In the box, next to «platform and model»: its own container, so the box sends it only its own inputs.
@@ -168,14 +206,14 @@ test('the colors section of [ prefs ] lists every template, Classic first and pi
   assert.ok(riquadro.includes('value="orca" checked'), riquadro)
 })
 
-test('the Overview no longer carries a colours menu: the pick lives in [ prefs ] only', async () => {
+test('the Overview no longer carries a colours menu: the pick lives in the preferences only', async () => {
   const viste = readFileSync(new URL('../panel/viste.js', import.meta.url), 'utf8')
   const regia = readFileSync(new URL('../panel/regia.js', import.meta.url), 'utf8')
   const C = await import('../panel/colors.js')
   assert.ok(!('menuColori' in C), 'menuColori is still exported')
   assert.ok(!/menuColori|data-colori-scelti/.test(viste), 'viste.js still draws a colours menu')
   assert.ok(!/menuColori|coloriScelti/.test(regia), 'regia.js still listens to a colours menu')
-  assert.ok(/sezioni: \[sezModelli\.sezione, coloriPref\b/.test(regia), 'the colors section is not in [ prefs ]')
+  assert.ok(/sezioni: \[linguaPref, sezModelli\.sezione, coloriPref\b/.test(regia), 'the colors section is not in the preferences')
 })
 
 test('the manifest, if it declares a colours setting, offers the same templates and the same default', () => {
@@ -191,7 +229,7 @@ test('the manifest, if it declares a colours setting, offers the same templates 
 /** A frame's `orca` with storage and settings in memory, and the change events Orca sends to a panel. */
 function finto({ dichiarata = false, salvato, impostato, rotto = false }: { dichiarata?: boolean; salvato?: string; impostato?: string; rotto?: boolean } = {}) {
   const storage = new Map<string, unknown>(salvato ? [['colori', salvato]] : [])
-  const settings = new Map<string, unknown>(dichiarata ? [['colors', impostato ?? 'classic']] : [])
+  const settings = new Map<string, unknown>(dichiarata ? [['colors', impostato ?? 'orca']] : [])
   const ascolta: Record<string, ((c: { key: string }) => void)[]> = { storage: [], settings: [] }
   const scritti: string[] = []
   const api = {
@@ -226,13 +264,47 @@ function finto({ dichiarata = false, salvato, impostato, rotto = false }: { dich
 const radice = () => ({ dataset: {} as Record<string, string> })
 const attesa = () => new Promise((r) => setTimeout(r, 5))
 
-test('colours: nothing chosen is Classic; a choice is put on <html> at once and kept in the plugin storage', async () => {
+test('colours: who never chose sees Orca, and opening the panel saves nothing', async () => {
+  const C = await import('../panel/colors.js')
+  const { api, scritti } = finto()
+  // The page as it is before any script runs, and what the panel makes of it.
+  const html = { dataset: { colori: C.COLORI_PREDEFINITI } as Record<string, string> }
+  const visti: string[] = []
+  const colori = C.avviaColori(api, { radice: html, cambiato: (v: string) => visti.push(v) })
+  assert.equal(html.dataset.colori, 'orca', 'before the storage answers')
+  await colori.pronto
+  assert.equal(html.dataset.colori, 'orca')
+  assert.equal(colori.attuale(), 'orca')
+  assert.deepEqual(visti, [], 'nothing changed under the panel')
+  assert.deepEqual(scritti, [], 'the default is never written as if it had been picked')
+})
+
+test('colours: who picked Classic keeps Classic, whatever the default is', async () => {
+  const C = await import('../panel/colors.js')
+  const { api, scritti } = finto({ salvato: 'classic' })
+  const html = { dataset: { colori: C.COLORI_PREDEFINITI } as Record<string, string> }
+  const colori = C.avviaColori(api, { radice: html })
+  await colori.pronto
+  assert.equal(html.dataset.colori, 'classic')
+  assert.ok(C.sezioneColori(colori.attuale(), (await import('../panel/testi.js')).T.colori).includes('value="classic" checked'))
+  assert.deepEqual(scritti, [])
+  // Back to Classic from the default: it is saved, so the next panel opens with it.
+  const nuovo = finto()
+  const prima = C.avviaColori(nuovo.api, { radice: radice() })
+  await prima.pronto
+  assert.deepEqual(await prima.scegli('classic'), { ok: true })
+  assert.deepEqual(nuovo.scritti, ['storage colori=classic'])
+  const dopo = radice()
+  await C.avviaColori(nuovo.api, { radice: dopo }).pronto
+  assert.equal(dopo.dataset.colori, 'classic')
+})
+
+test('colours: a choice is put on <html> at once and kept in the plugin storage', async () => {
   const C = await import('../panel/colors.js')
   const { api, scritti } = finto()
   const html = radice()
   const colori = C.avviaColori(api, { radice: html })
   await colori.pronto
-  assert.equal(html.dataset.colori, 'classic')
   const r = await colori.scegli('contrast')
   assert.deepEqual(r, { ok: true })
   assert.equal(html.dataset.colori, 'contrast')
@@ -245,24 +317,24 @@ test('colours: nothing chosen is Classic; a choice is put on <html> at once and 
 
 test('colours: with the setting declared, the setting is read and written, and a change made in Settings shows without a reload', async () => {
   const C = await import('../panel/colors.js')
-  const { api, scritti, daFuori } = finto({ dichiarata: true, impostato: 'orca', salvato: 'terminal' })
+  const { api, scritti, daFuori } = finto({ dichiarata: true, impostato: 'classic', salvato: 'terminal' })
   const html = radice()
   const visti: string[] = []
   const colori = C.avviaColori(api, { radice: html, cambiato: (v: string) => visti.push(v) })
   await colori.pronto
-  assert.equal(html.dataset.colori, 'orca', 'the setting wins over what the storage holds')
-  assert.deepEqual(visti, ['orca'], 'the first read is told too: it can come after the first drawing')
+  assert.equal(html.dataset.colori, 'classic', 'the setting wins over what the storage holds')
+  assert.deepEqual(visti, ['classic'], 'the first read is told too: it can come after the first drawing')
   await colori.scegli('terminal')
   assert.deepEqual(scritti, ['settings colors=terminal'])
   daFuori('settings', 'colors', 'contrast')
   await attesa()
   assert.equal(html.dataset.colori, 'contrast')
   assert.equal(colori.attuale(), 'contrast')
-  assert.deepEqual(visti, ['orca', 'contrast'], 'a choice made in the panel is not told back')
+  assert.deepEqual(visti, ['classic', 'contrast'], 'a choice made in the panel is not told back')
   // Another key changing does not touch the colours.
   daFuori('settings', 'animations', 'off')
   await attesa()
-  assert.deepEqual(visti, ['orca', 'contrast'])
+  assert.deepEqual(visti, ['classic', 'contrast'])
 })
 
 test('colours: a choice that cannot be saved goes back to the one before, and an odd value is never applied', async () => {
@@ -276,21 +348,29 @@ test('colours: a choice that cannot be saved goes back to the one before, and an
   assert.equal(r.ok, false)
   assert.equal(r.errore, 'disk full')
   assert.equal(html.dataset.colori, 'terminal')
+  // Two quick choices that both fail: back to the last one saved, not to the first of the two.
+  await Promise.all([colori.scegli('orca'), colori.scegli('contrast')])
+  assert.equal(html.dataset.colori, 'terminal')
   assert.equal((await colori.scegli('pink')).ok, false)
   assert.equal(html.dataset.colori, 'terminal')
-  // A value in storage that is not a template: Classic.
+  // A value in storage that is not a template: the default.
   const { api: altro } = finto({ salvato: 'pink' })
   const h2 = radice()
   await C.avviaColori(altro, { radice: h2 }).pronto
-  assert.equal(h2.dataset.colori, 'classic')
-  // No storage and no settings at all (an old Orca): Classic, and nothing breaks.
+  assert.equal(h2.dataset.colori, 'orca')
+  // No storage and no settings at all (an old Orca): the default, and nothing breaks.
   const h3 = radice()
   const nulla = C.avviaColori(undefined, { radice: h3 })
   await nulla.pronto
-  assert.equal(h3.dataset.colori, 'classic')
+  assert.equal(h3.dataset.colori, 'orca')
 })
 
-test('colours: no rule hides the page while the choice is read, so Classic opens as it always did', () => {
+test('colours: the page carries the default template from its first drawing, and no rule hides it while the choice is read', async () => {
+  // Written in the page and not only by colors.js: the first drawing comes before any module runs, and without it
+  // the bar would flash in Classic, whose tokens are the bare :root of regia.css.
+  const { COLORI_PREDEFINITI } = await import('../panel/colors.js')
+  const html = readFileSync(new URL('../panel/index.html', import.meta.url), 'utf8')
+  assert.equal(html.match(/<html[^>]*\sdata-colori="([^"]*)"/)?.[1], COLORI_PREDEFINITI)
   const css = readFileSync(new URL('../panel/colors.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   assert.equal(/visibility\s*:\s*hidden/.test(css), false)
   assert.equal(css.includes(':not([data-colori])'), false)

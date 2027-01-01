@@ -29,6 +29,7 @@ const due = (n) => [n, n]
 export const ZH = {
   click: CLICK,
   openInOrca: '在 Orca 中打开',
+  showAll: '显示全部',
   who: '谁把工作交给谁',
   howToRead: '如何阅读',
 
@@ -204,8 +205,8 @@ export const ZH = {
     notOrcaBotYet: '还不是 Orca 的 Bot',
     workerOf: (nome, capo) => `${nome} · ${capo} 的 Worker`,
     noPr: '没有 PR',
-    prChecks: (n, controlli) => `PR #${n}，检查：${controlli}`,
-    workerPrLine: (nome, n) => `${nome} → PR #${n}`,
+    prChecks: (rif, controlli) => `${rif}，检查：${controlli}`,
+    workerPrLine: (nome, rif) => `${nome} → ${rif}`,
     noRoom: '这里放不下：它们都在办公室里',
     noWorkerAgent: '没有 Worker 里有智能体',
     workersToPr: 'Worker → Pull Request',
@@ -382,6 +383,7 @@ export const ZH = {
     allComputers: '所有电脑',
     thisComputer: '这台电脑',
     clear: '清除筛选',
+    hiddenYou: (n) => `隐藏了 ${n} 项等你处理的事项`,
     // Dragging a card up or down, inside its column, changes its priority in Regia. Columns are read-only.
     drag: {
       grip: '上下拖动以修改优先级，或按 Alt+↑ 和 Alt+↓',
@@ -508,6 +510,7 @@ export const ZH = {
     nothingForBot: '这个 Bot 在这里没有内容。',
     nothingHere: { corso: '现在没有进行中的事项。', attesa: '没有在等待其他事情的事项。', previsti: '没有已计划的事项。' },
     showEveryone: '显示全部',
+    othersHidden: { tu: (n) => `另有 ${n} 项等你处理`, altro: (n) => `这里另有 ${n} 项` },
     notUpdated: '未更新',
     noPriority: (n) => `${n} 个事项没有优先级。`,
     askBots: '请 Bot 来设定…',
@@ -571,8 +574,8 @@ export const ZH = {
   colori: {
     label: '配色',
     head: '配色',
-    nomi: { classic: '经典', orca: 'Orca', terminal: '终端', contrast: '高对比度' },
-    brevi: { classic: '默认', orca: '跟随 Orca 的主题', terminal: '深色屏幕上的绿色', contrast: '黑白，适合强光环境' },
+    nomi: { orca: 'Orca', classic: '经典', terminal: '终端', contrast: '高对比度' },
+    brevi: { orca: '默认，跟随 Orca 的主题', classic: '0.13 之前的外观', terminal: '深色屏幕上的绿色', contrast: '黑白，适合强光环境' },
     hint: '此面板的配色。“Orca”跟随 Orca 的浅色或深色主题，“高对比度”也是；“终端”始终是深色。',
     failed: (reason) => `配色没有更改：${reason}`
   },
@@ -591,6 +594,7 @@ export const ZH = {
 
   pr: {
     num: (n) => `PR #${n}`,
+    mr: (n) => `MR !${n}`,
     checks: (x) => `检查：${x}`,
     none: '无',
     state: { errore: '未通过', finito: '已通过', lavoro: '运行中', fermo: '无' }
@@ -639,6 +643,7 @@ export const ZH = {
     showLast8: '只显示最近 8 条',
     showAll: (n) => `显示全部 ${n} 条`,
     noMessages: 'Bot、协调者和 Worker 之间没有消息。',
+    allHidden: (filtro, n) => `筛选“${filtro}”没有匹配的最近消息，隐藏了 ${n} 条。`,
     cliSilent: '消息来自 Orca CLI，它现在没有响应。',
     note: '消息只显示主题和第一行。名字是推断出来的：Orca 的邮件只记录终端和会话。'
   },
@@ -654,6 +659,7 @@ export const ZH = {
     onlyProvider: (nome) => `仅 ${nome} ✕`,
     clearProvider: '清除提供商筛选',
     noAgents: '没有可显示的智能体。',
+    allHidden: (filtro, n) => `筛选“${filtro}”现在没有匹配的智能体，隐藏了 ${n} 个。`,
     emptyRooms: '空房间',
     clickDesk: '点击一张桌子，Orca 会跳到那个智能体。',
     onlyAria: (nome) => `仅 ${nome}：清除筛选`,
@@ -1032,26 +1038,27 @@ export const ZH = {
     workerDownStale: 'worker 进程没有响应：你看到的是上次读取的数据。',
     openChatFallback: '无法在 Orca 中打开聊天：已带你到它的卡片。',
     cannotOpen: '无法在 Orca 中打开。',
+    // Next to a button that had just moved, or was not there: the click did nothing (mira.js). Short: it sits on the edge of the button.
+    clickAgain: '页面刚刚变动：请再点一次',
     questionChanged: '这个事项的标题或问题刚刚变了：没有发送任何内容。请再看一下卡片。',
     workerSlow: 'worker 进程耗时过长。重试之前请先查看聊天：选择可能已经送达。',
     workerNoAnswer: (codice) => `worker 进程没有响应（${codice}）。重试之前请先查看聊天：选择可能已经送达。`
   },
 
   prefs: {
-    button: '[ 偏好 ]',
+    button: '偏好设置',
     title: '面板偏好设置',
     failed: (reason) => `偏好没有保存：${reason}。复选框显示的是已保存的设置。`,
     // Orca 侧边栏分组的开关：只在不是始终读取的版本里出现。
     groupsTitle: 'Orca 分组',
     groupsFollow: '跟随 Orca 的分组',
     groupsNote: '从本机 Orca 的本地存储读取侧边栏分组、置顶和 Bot 的顺序。只读。',
-    groupsFailed: (motivo) => `选择未保存：${motivo}`,
+    failed: (motivo) => `选择未保存：${motivo}`,
     askTitle: '看板',
     askSwitch: '请 Bot 移动事项',
-    askNote: '在看板上，可以请拥有事项的 Bot 做三种移动：从“已计划”或“等待中”到“进行中”，以及从“进行中”放回“已计划”。你会先看到完整的消息并确认，然后只给那个 Bot 发送一条消息。Regia 从不修改事项。关闭时：各列只读。',
-    askFailed: (motivo) => `选择未保存：${motivo}`
+    askNote: '在看板上，可以请拥有事项的 Bot 做三种移动：从“已计划”或“等待中”到“进行中”，以及从“进行中”放回“已计划”。你会先看到完整的消息并确认，然后只给那个 Bot 发送一条消息。Regia 从不修改事项。关闭时：各列只读。'
   },
-  // 引导启动（avvio.js）：总览里的“设置 Regia”清单、第一次发送前的确认、每个视图的一行提示、给更新用户的一行说明，以及 [ prefs ] 里的“设置”部分。
+  // 引导启动（avvio.js）：总览里的“设置 Regia”清单、第一次发送前的确认、每个视图的一行提示、给更新用户的一行说明，以及偏好设置里的“设置”部分。
   avvio: {
     title: '设置 Regia',
     done: (fatte, voci) => `已完成 ${fatte} / ${voci}`,
@@ -1059,7 +1066,7 @@ export const ZH = {
     note: '这里没有必须做的事：Regia 已经可以只读地工作。每一步在你开启之前都会说明它会改变什么。',
     next: '下一步：',
     all: (n) => `全部 ${n} 项`,
-    allSet: '全部设置完成。你可以随时关闭这个清单：它保留在 [ prefs ] 里，可以在那里重新打开。',
+    allSet: '全部设置完成。你可以随时关闭这个清单：它保留在偏好设置（右上角的齿轮）里，可以在那里重新打开。',
     close: '关闭',
     stateDone: '已完成：',
     stateTodo: '待处理：',
@@ -1165,28 +1172,28 @@ export const ZH = {
       gerarchia: '你的团队，以及谁向谁汇报。在这里绘制不会发送任何内容；“Apply to bots”会在显示消息的确认之后，把规则发送给每个 Bot。',
       contesto: '每个智能体的上下文窗口用了多少。需要可选的状态文件。',
       close: '关闭这条提示。它不会再显示。',
-      closed: '提示已关闭。你可以在 [ prefs ] 里重新显示提示。'
+      closed: '提示已关闭。你可以在偏好设置（右上角的齿轮）里重新显示提示。'
     },
     whatsNew: {
       lead: '0.12 新增：',
-      text: '为新安装准备的简短设置清单。你已经设置好了，所以它保持关闭。需要的话可以在 [ prefs ] 里找到它。',
+      text: '为新安装准备的简短设置清单。你已经设置好了，所以它保持关闭。需要的话可以在偏好设置（右上角的齿轮）里找到它。',
       close: '关闭。它不会再显示。'
     },
     prefs: {
       title: '设置清单',
       line: (fatte, voci) => `设置清单：已完成 ${fatte} / ${voci}。`,
       nothing: '设置清单：还没有需要设置的内容。',
-      show: '在总览里显示',
-      hide: '隐藏',
+      show: '在总览里显示清单',
       hints: '重新显示视图提示',
       where: '你关闭过的内容记在这台电脑上插件的存储里。没有任何数据离开这台电脑。',
       unfinished: '设置尚未完成',
-      hidden: '设置清单已隐藏。可以在 [ prefs ] 里重新打开。',
+      hidden: '设置清单已隐藏。可以在偏好设置（右上角的齿轮）里重新显示。',
+      shown: '设置清单已显示在总览里。',
       hintsBack: '视图提示会重新显示，每条一次。'
     }
   },
   lingua: {
-    label: '语言',
+    head: 'language · 语言',
     names: { en: 'English（英文）', 'zh-CN': '简体中文' },
     failed: (reason) => `语言没有保存：${reason}`
   },

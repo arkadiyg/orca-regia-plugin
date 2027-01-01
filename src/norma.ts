@@ -821,9 +821,21 @@ function conLaCli(a: { modello?: string; sforzo?: string }, g: { modello?: strin
 
 // ---------- CLI: schede, automazioni, bot, messaggi ----------
 
+/**
+ * Il numero della merge request di GitLab di una scheda. `orca worktree ps --json` dà solo quello, in `linkedGitLabMR`
+ * (visto con Orca 1.4.324): niente stato, controlli, titolo o indirizzo. Vale un intero sopra lo zero, anche scritto
+ * in sole cifre; qualunque altra cosa (zero, un testo, un oggetto) non è una merge request.
+ */
+function mrDiGitLab(x: unknown): number | null {
+  const n = typeof x === 'number' ? x : typeof x === 'string' && /^\s*\d{1,16}\s*$/.test(x) ? Number(x) : NaN
+  return Number.isSafeInteger(n) && n > 0 ? n : null
+}
+
 export function normaSchede(worktrees: Grezzo[], casa = '', modelli?: ModelliWorker): Scheda[] {
   return (worktrees ?? []).map((w) => {
     const pr = w.linkedPR
+    // Con tutte e due vale la PR di GitHub, che porta stato e controlli: una scheda ha una riga sola, e conta una volta.
+    const mr = pr ? null : mrDiGitLab(w.linkedGitLabMR)
     return {
       progetto: String(w.repo ?? ''),
       nome: String(w.displayName ?? ''),
@@ -844,7 +856,10 @@ export function normaSchede(worktrees: Grezzo[], casa = '', modelli?: ModelliWor
             stato: String(pr.state ?? ''),
             controlli: String(pr.checksStatus ?? pr.checks ?? '')
           }
-        : null,
+        : mr
+          ? // Una merge request: senza stato resta aperta (la regola della 0.12.4), e senza controlli non è mai rossa.
+            { numero: mr, titolo: '', stato: '', controlli: '', gitlab: true }
+          : null,
       agenti: (w.agents ?? []).map((g: Grezzo) => {
         const m = modelloDiAgente(g, w, modelli)
         return {
@@ -1083,7 +1098,14 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
     const diQui = (s: Scheda): boolean => (s.server ?? '') === (server ? (server.via ?? false) : '')
     const suo = (s: Scheda, i: number): boolean => diQui(s) && (s.bot === nome || spaziId.has(idScheda[i]) || spaziNome.has(s.nome))
     const casaBot = schede.find((s) => diQui(s) && s.progetto === 'Bots' && (s.bot === nome || s.nome === nome))
-    const sessione = casaBot?.agenti[0]
+    // Orca elenca nella casa ogni chat del bot, anche quelle finite, e i worker che lavorano lì: la prima non è per forza
+    // quella viva. Vale la stessa dell'Office (`scegliSessione`), tra le chat sue; se ci sono solo worker, tra quelli.
+    const inCasa = casaBot?.agenti ?? []
+    const chatSue = inCasa.filter((a) => !a.worker)
+    const sessione = scegliSessione(chatSue.length ? chatSue : inCasa)
+    // Quella che vale può non lavorare (aspetta una risposta) mentre un'altra chat, o un worker, lavora.
+    const alLavoro = (l: Scheda['agenti']): Scheda['agenti'][number] | undefined => scegliSessione(l.filter((a) => a.stato === 'al lavoro'))
+    const altra = sessione?.stato === 'al lavoro' ? undefined : (alLavoro(chatSue) ?? alLavoro(inCasa))
     const chatHome = chat.find((c) => c?.home === true && c.id)
     // Le chat di gruppo in cui sta: il titolo è quello del gruppo, uguale per i suoi membri.
     const gruppi = [...new Set(chat.filter((c) => chatDiGruppo(c) && c.closed !== true).map((c) => rigaPulita(c.title, 40)).filter(Boolean))].slice(0, 8)
@@ -1110,6 +1132,7 @@ export function normaCli(grezza: CliGrezza, casa = ''): ParteCli {
       agente: nomeAgente(b.agent),
       specialita: corto(b.specialty, 150, casa),
       sessione: casaBot && sessione ? { stato: sessione.stato, da: sessione.da, percorso: casaBot.percorso, terminale: sessione.terminale } : null,
+      ...(altra ? { sessioneLavoro: { da: altra.da, ...(altra.worker ? { worker: true as const } : {}) } } : {}),
       // Vuota solo se la CLI lo dice (`null` in tutti e due i campi): una che non li dà non toglie niente.
       ...(chatHome ? { chatHome: { id: String(chatHome.id), vuota: chatHome.lastAsked === null && chatHome.lastSaid === null, ultima: ms(chatHome.lastActivityAt), ...(typeof dati.chatAlle === 'number' ? { letta: dati.chatAlle } : {}) } } : {}),
       ...(casaBot?.percorso ? { casaPercorso: casaBot.percorso } : {}),
@@ -1503,6 +1526,14 @@ export function ufficioDaSchede(schede: Scheda[]): Progetto[] {
  * risposta, poi quella al lavoro, poi in errore (una chat vecchia finita male non copre quella che lavora), poi le altre.
  */
 const PESO_SESSIONE: Record<string, number> = { 'aspetta te': 0, 'al lavoro': 1, errore: 2 }
+/**
+ * La sessione che vale per un bot, tra le sue: per `PESO_SESSIONE`, e a parità la più recente (una di cui non si sa da
+ * quando sta così viene dopo). Una regola sola per l'avatar dell'Office (`unAvatarPerBot`) e per la Overview (`Bot.sessione`).
+ */
+export function scegliSessione<T extends { stato: string; da?: number | null; daSecondi?: number | null }>(sessioni: readonly T[], adesso = Date.now()): T | undefined {
+  const quando = (a: T): number => a.da ?? (typeof a.daSecondi === 'number' ? adesso - a.daSecondi * 1000 : 0)
+  return [...sessioni].sort((x, y) => (PESO_SESSIONE[x.stato] ?? 3) - (PESO_SESSIONE[y.stato] ?? 3) || quando(y) - quando(x))[0]
+}
 
 /**
  * Come si chiama la sessione della Home Chat di un bot: «Home», il titolo che le dà Orca, con due parole in più che
@@ -1584,12 +1615,11 @@ export function unAvatarPerBot(progetti: Progetto[], bot: Bot[], adesso = Date.n
     const b = (casa && li.find((x) => x.casa === casa)) || li.find((x) => x.nome.toLowerCase() === a.nome.toLowerCase())
     return b ? 'id:' + b.id : 'nome:' + (a.server ? `${a.server}/` : '') + (casa ?? a.nome.toLowerCase())
   }
-  const quando = (a: Agente): number => a.da ?? (a.daSecondi !== null ? adesso - a.daSecondi * 1000 : 0)
   const gruppi = new Map<string, Agente[]>()
   for (const p of progetti) for (const a of p.agenti) if (a.bot) gruppi.set(chi(a), [...(gruppi.get(chi(a)) ?? []), a])
   const resta = new Map<Agente, Agente>()
   for (const [chiave, sessioni] of gruppi) {
-    const scelta = [...sessioni].sort((x, y) => (PESO_SESSIONE[x.stato] ?? 3) - (PESO_SESSIONE[y.stato] ?? 3) || quando(y) - quando(x))[0]
+    const scelta = scegliSessione(sessioni, adesso)!
     const conclusi = sessioni.filter((a) => a.subConclusi !== null)
     const avatar = sessioni.length === 1 ? scelta : { ...scelta, subAttivi: sessioni.reduce((n, a) => n + a.subAttivi, 0), ...righeSub(sessioni), subConclusi: conclusi.length ? conclusi.reduce((n, a) => n + (a.subConclusi ?? 0), 0) : null }
     const chat = bot.find((b) => 'id:' + b.id === chiave)?.chatHome

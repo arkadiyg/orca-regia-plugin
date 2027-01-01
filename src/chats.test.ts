@@ -479,7 +479,7 @@ test('with Orca\'s groups the Chats view keeps its order of urgency; the sidebar
   assert.deepEqual(ordine(true), ['Uno', 'Tre', 'Due'])
 })
 
-test('what 0.9.7-ag.6 saved is read as it was: the boxes of [ prefs ], the bot for the choices, the teams, the hierarchy, a choice sent', async () => {
+test('what 0.9.7-ag.6 saved is read as it was: the boxes of the preferences, the bot for the choices, the teams, the hierarchy, a choice sent', async () => {
   const f = finte(), atlas = BOTS.atlas.id, pixel = BOTS.pixel.id
   const gerarchia = { livelli: [{ nome: 'You', membri: [] }, { nome: 'Leads', membri: [atlas] }, { nome: 'Workers', membri: [pixel] }], regole: { salti: false, traPari: true, traTeam: 'lead' }, salvata: NOW - 1000 }
   const salvato = {
@@ -1647,6 +1647,140 @@ test('the page asks before closing: the first click only opens the question, and
   assert.equal((chat(q, NOW, { elenco, chatDaChiudere: CHATS.web1, chatGettone: 'x', chatInChiusura: true }).match(/ disabled/g) || []).length, 2)
 })
 
+// ---------- a click on a button that has just moved (panel/mira.js) ----------
+
+type Posto = { tag: string; x: number; y: number }
+/** The guard of the clicks over a page of made-up positions: one `Posto` per button, with the tag the view really draws. */
+async function pagina(posti: Posto[]) {
+  const { creaMira, chi, PROTETTI } = await import('../panel/mira.js')
+  const attributi = (tag: string) => new Map([...tag.matchAll(/ ([a-z-]+)(?:="([^"]*)")?/g)].map((m) => [m[1], (m[2] ?? '').replace(/&quot;/g, '"')]))
+  const nome = (a: string) => a.slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase())
+  const nodo = ({ tag, x, y }: Posto) => {
+    const a = attributi(tag)
+    return { a, disabled: a.has('disabled'), dataset: Object.fromEntries([...a].filter(([k]) => k.startsWith('data-')).map(([k, v]) => [nome(k), v])), getBoundingClientRect: () => ({ left: x, top: y, right: x + 60, bottom: y + 20, width: 60, height: 20 }), closest() { return this } }
+  }
+  // The selector is a list of `[attribute]` and `[attribute="value"]`, each with at most one `:not([attribute="value"])`.
+  const vale = (n: any, selettore: string) =>
+    selettore.split(', ').some((s) => {
+      const no = /:not\(\[([a-z-]+)="([^"]*)"\]\)$/.exec(s), m = /^\[([a-z-]+)(?:="([^"]*)")?\]/.exec(s)
+      return m && n.a.has(m[1]) && (m[2] === undefined || n.a.get(m[1]) === m[2]) && !(no && n.a.get(no[1]) === no[2])
+    })
+  let nodi = posti.map(nodo), ora = 10_000
+  const ascolta = new Map<string, ((e: any) => void)[]>(), fotogrammi: (() => void)[] = []
+  const nota: any = { setAttribute() {}, style: {}, offsetWidth: 0, offsetHeight: 0 }
+  const documento: any = { querySelectorAll: (s: string) => nodi.filter((n) => vale(n, s)), createElement: () => nota, body: { append() {} }, documentElement: { clientWidth: 400 }, addEventListener: (t: string, f: any) => void ascolta.set(t, [...(ascolta.get(t) ?? []), f]) }
+  const mira = creaMira({ dice: () => 'click again', documento, adesso: () => ora, fotogramma: (f: () => void) => void fotogrammi.push(f), dopo: () => 0 as any, alto: () => 0, finestra: { innerWidth: 400, devicePixelRatio: 1 } as any })
+  const manda = (tipo: string, e: any) => (ascolta.get(tipo) ?? []).forEach((f) => f({ isPrimary: true, button: 0, pointerType: 'mouse', timeStamp: ora, target: documento, ...e }))
+  return {
+    nodi: () => nodi,
+    chi,
+    protetti: () => nodi.filter((n) => vale(n, PROTETTI)),
+    passa: (ms: number) => void (ora += ms),
+    mira: (x: number, y: number) => manda('pointermove', { clientX: x, clientY: y }),
+    cambia: (nuovi: Posto[]) => {
+      mira.prima()
+      nodi = nuovi.map(nodo)
+      while (fotogrammi.length) fotogrammi.shift()!()
+    },
+    /** A click there: what it would run, or '' when it is stopped or there is nothing. */
+    clic: (x: number, y: number) => {
+      const el = nodi.find((n) => { const r = n.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom })
+      if (!el) return ''
+      const e = { clientX: x, clientY: y, target: el, detail: 1 }
+      manda('pointerdown', e)
+      return mira.ferma(el, e) ? '' : chi(el) || 'free'
+    },
+    tastiera: (i: number) => !mira.ferma(nodi[i], { detail: 0 }),
+    nota
+  }
+}
+const tasti = (html: string, segno: string) => [...html.matchAll(/<button[^>]*>/g)].map((m) => m[0]).filter((t) => t.includes(segno))
+
+test('close, Close terminal and the rows of the Chats view are guarded, each as its own button; cancel is free', async () => {
+  const f = finte(), { worker } = await monta(f)
+  const elenco = await aperta(f, worker), q = await worker.request('regia.quadro'), { chat } = await import('../panel/chat.js')
+  const html = chat(q, NOW, { elenco, chatDaChiudere: CHATS.web2, chatGettone: 'x', chatChiuse: elenco.bot.map((b: any) => `b:${b.id}`) })
+  const p = await pagina([...html.matchAll(/<button[^>]*>/g)].map((m, i) => ({ tag: m[0], x: 0, y: i * 30 })))
+  const agisce = p.nodi().filter((n: any) => n.dataset.apri || n.dataset.chatChiudi || n.dataset.chatConferma)
+  assert.ok(agisce.some((n: any) => n.dataset.apri) && agisce.some((n: any) => n.dataset.chatChiudi) && agisce.filter((n: any) => n.dataset.chatConferma).length === 1)
+  assert.deepEqual(p.protetti(), agisce)
+  assert.equal(new Set(agisce.map((n: any) => p.chi(n))).size, agisce.length)
+  assert.ok(agisce.every((n: any) => p.chi(n)))
+  const annulla = p.nodi().find((n: any) => n.dataset.k === 'annulla-chiusura')
+  assert.deepEqual([p.chi(annulla), p.protetti().includes(annulla!)], ['', false])
+})
+
+test('a close or a Close terminal that has just come under the pointer does nothing; aimed again, or by keyboard, it goes', async () => {
+  const f = finte(), { worker } = await monta(f)
+  const elenco = await aperta(f, worker), q = await worker.request('regia.quadro'), { chat } = await import('../panel/chat.js')
+  const [uno, due] = [CHATS.web1, CHATS.web2].map((k) => tasti(chat(q, NOW, { elenco }), `data-chat-chiudi="${k}"`)[0])
+  const chiede = (altro = {}) => tasti(chat(q, NOW, { elenco, chatDaChiudere: CHATS.web2, chatGettone: 'x', ...altro }), 'data-chat-conferma')[0]
+  const conf = chiede(), su = `chiudi|${CHATS.web2}|`
+
+  // «close» of another agent: a row came in above, and everything went down by one.
+  let p = await pagina([{ tag: due, x: 0, y: 100 }])
+  p.mira(10, 110)
+  p.passa(2000)
+  p.cambia([{ tag: uno, x: 0, y: 100 }, { tag: due, x: 0, y: 130 }])
+  p.passa(100)
+  assert.equal(p.clic(10, 110), '')
+  assert.deepEqual([p.nota.hidden, p.nota.textContent], [false, 'click again'])
+  // Read and pressed again: it goes.
+  p.passa(700)
+  assert.equal(p.clic(10, 110), `chiedi-chiusura|${CHATS.web1}`)
+
+  // «Close terminal» arrives where there was nothing, a row to open, «close» or «cancel»: none of them was it.
+  const annulla = tasti(chat(q, NOW, { elenco, chatDaChiudere: CHATS.web2, chatGettone: 'x' }), 'annulla-chiusura')[0]
+  for (const era of ['', tasti(chat(q, NOW, { elenco }), 'data-apri')[0], due, annulla]) {
+    p = await pagina(era ? [{ tag: era, x: 0, y: 100 }] : [])
+    p.mira(10, 110)
+    p.passa(2000)
+    p.cambia([{ tag: conf, x: 0, y: 100 }])
+    p.passa(100)
+    assert.equal(p.clic(10, 110), '', era)
+    assert.equal(p.tastiera(0), true)
+  }
+
+  // Still under the pointer, moved by less than itself: it is the button that was aimed at.
+  p = await pagina([{ tag: conf, x: 0, y: 100 }])
+  p.mira(10, 110)
+  p.passa(2000)
+  p.cambia([{ tag: conf, x: 0, y: 95 }])
+  p.passa(100)
+  assert.equal(p.clic(10, 110), su)
+
+  // The worker's confirmation turns the button on where it already was: nothing to aim again.
+  p = await pagina([{ tag: chiede({ chatGettone: '' }), x: 0, y: 100 }])
+  p.mira(10, 110)
+  p.passa(2000)
+  p.cambia([{ tag: conf, x: 0, y: 100 }])
+  p.passa(100)
+  assert.equal(p.clic(10, 110), su)
+
+  // In its place, but by now the question says that the agent is working: it is another question.
+  p = await pagina([{ tag: conf, x: 0, y: 100 }])
+  p.mira(10, 110)
+  p.passa(2000)
+  p.cambia([{ tag: chiede({ chatLavora: true }), x: 0, y: 100 }])
+  p.passa(100)
+  assert.equal(p.clic(10, 110), '')
+})
+
+test('the Chats view is remembered like the others; its question does not outlive it, and the page never moves behind the guard', async () => {
+  const regia = readFileSync(new URL('../panel/regia.js', import.meta.url), 'utf8')
+  const { schede } = await import('../panel/viste.js')
+  const f = finte(), { worker } = await monta(f)
+  await aperta(f, worker)
+  // Its tab is there in every picture, so a remembered «chat» never waits for it.
+  assert.ok(schede(await worker.request('regia.quadro')).some(([id]: any) => id === 'chat'))
+  assert.match(regia, /const VISTE = \{[^}]*\bchat: CHAT\.chat\b/)
+  // Every picture that comes in asks for its rows, also the first one after a reopening.
+  assert.match(/async function carica\([^]*?\n\}/.exec(regia)![0], /disegna\(\)\n[^]*void caricaChat\(\)/)
+  assert.match(/function apriVista\([^]*?\n\}/.exec(regia)![0], /if \(!scelte\.chatInChiusura\) domandaPer\(''\)/)
+  // One scroll into view and one scroll to the top, both inside `mira.scorre`.
+  assert.deepEqual(regia.match(/.*(?:scrollIntoView|scrollTo)\(.*/g)!.filter((r) => !r.includes('mira.scorre(')), [])
+})
+
 test('no text of a conversation leaves the worker until its box is on: not hidden, not sent', async () => {
   const f = finte()
   for (const w of f.cli['worktree ps --limit 300'].worktrees) for (const a of w.agents) a.lastAssistantMessage = 'SAID by an agent'
@@ -1882,7 +2016,7 @@ function lento(dentro: any) {
   }
   return st
 }
-/** The two sections of [ prefs ] made of boxes. */
+/** The two sections of the preferences made of boxes. */
 const sezioniPrefs = async () => ({ ...(await import('../panel/chat.js')), ...(await import('../panel/contesto.js')) })
 const quiete = () => new Promise((r) => setTimeout(r, 0))
 const spunta = (sezione: any, pref: string, checked: boolean) => sezione.cambia({ dataset: { pref }, checked })

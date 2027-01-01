@@ -1,4 +1,4 @@
-// I tre campi in più delle righe della vista «Chats», spenti finché non si accendono nel riquadro «[ prefs ]»: il modello
+// I tre campi in più delle righe della vista «Chats», spenti finché non si accendono nel riquadro «preferences»: il modello
 // su cui gira una chat, i token che ha usato, e l'anteprima del testo (che viene dalla CLI, in src/chat.ts). Qui: la preferenza, l'abbinamento con la cronologia delle sessioni di Orca
 // (`agent.listSessions` dell'API dei plugin), e quello che si prende dal fondo della trascrizione di Claude Code: il modello e,
 // se è acceso «show context use», quanti token c'erano nel contesto dell'ultima risposta. Mai il testo.

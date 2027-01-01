@@ -1,6 +1,7 @@
-// Il tasto «[ prefs ]» della barra e il suo riquadro: le preferenze di chi guarda, fatte di sezioni indipendenti.
-// Il riquadro non sa cosa c'è dentro: ogni sezione porta il suo HTML e gestisce i suoi input. Oggi ci sono «platform
-// and model» (models.js), «colors» (colors.js), «chats view» (chat.js) e «agents» (contesto.js), montate in regia.js;
+// Il tasto «preferences» della barra (un ingranaggio) e il suo riquadro: le preferenze di chi guarda, fatte di sezioni
+// indipendenti. Il riquadro non sa cosa c'è dentro: ogni sezione porta il suo HTML e gestisce i suoi input. Oggi ci sono
+// la lingua (lingua.js), «platform and model» (models.js), «colors» (colors.js), «chats view» (chat.js), «agents» (contesto.js) e
+// quelle qui sotto, montate in regia.js;
 // un'altra si aggiunge passando un oggetto in più a `montaPrefs`. Una sezione che disegna '' non compare.
 //
 // Una sezione è un oggetto:
@@ -9,7 +10,11 @@
 //     disegna: () => '<fieldset class="pref">…</fieldset>',  // l'HTML, ridisegnato a ogni apertura e dopo un cambio
 //     cambia: (el) => true               // un input della sezione è cambiato: true per ridisegnare il riquadro
 //   }
-// `cambia` riceve solo gli eventi `change` nati dentro la sua sezione. Dopo il ridisegno il focus torna sull'input
+// Ogni opzione è una riga `<label class="pref-r"><input …><span>parole</span></label>`, che prefs.css veste da interruttore a
+// scorrimento: una casella con `role="switch"` per un sì o no, un radio dove si sceglie una voce sola (accenderne una spegne
+// le altre, e quella accesa non si spegne da sola).
+// `cambia` riceve solo gli eventi `change` nati dentro la sua sezione. Il ridisegno aggiorna quello che c'è, senza rifarlo:
+// così il cursore scorre, e un interruttore che non si è salvato torna com'era. Se una parte è rifatta, il focus torna sull'input
 // equivalente (stesso `data-pref` e, per un radio, stesso `value`; o stesso `id`, o stesso `name`); anche dopo
 // `ridisegna()`, se il focus era nel riquadro.
 import { T } from './testi.js'
@@ -22,7 +27,7 @@ const e = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<'
  */
 export function sezioneGruppi(segue) {
   if (typeof segue !== 'boolean') return ''
-  return `<fieldset class="pref"><legend class="pref-t">${e(T.prefs.groupsTitle)}</legend><label class="pref-r"><input type="checkbox" data-pref="gruppi"${segue ? ' checked' : ''} /><span>${e(T.prefs.groupsFollow)}</span></label><p class="muto pref-n">${e(T.prefs.groupsNote)}</p></fieldset>`
+  return `<fieldset class="pref"><legend class="pref-t">${e(T.prefs.groupsTitle)}</legend><label class="pref-r"><input type="checkbox" role="switch" data-pref="gruppi"${segue ? ' checked' : ''} /><span>${e(T.prefs.groupsFollow)}</span></label><p class="muto pref-n">${e(T.prefs.groupsNote)}</p></fieldset>`
 }
 
 /**
@@ -31,7 +36,7 @@ export function sezioneGruppi(segue) {
  */
 export function sezioneSposta(acceso) {
   if (typeof acceso !== 'boolean') return ''
-  return `<fieldset class="pref"><legend class="pref-t">${e(T.prefs.askTitle)}</legend><label class="pref-r"><input type="checkbox" data-pref="sposta"${acceso ? ' checked' : ''} /><span>${e(T.prefs.askSwitch)}</span></label><p class="muto pref-n">${e(T.prefs.askNote)}</p></fieldset>`
+  return `<fieldset class="pref"><legend class="pref-t">${e(T.prefs.askTitle)}</legend><label class="pref-r"><input type="checkbox" role="switch" data-pref="sposta"${acceso ? ' checked' : ''} /><span>${e(T.prefs.askSwitch)}</span></label><p class="muto pref-n">${e(T.prefs.askNote)}</p></fieldset>`
 }
 
 /** L'HTML del riquadro: le sezioni nell'ordine dato, ognuna nel suo contenitore. Una sezione che si rompe non porta via le altre. */
@@ -59,6 +64,26 @@ function selettoreDi(el) {
 }
 
 /**
+ * Porta `qui` a essere come `la` (lo stesso HTML disegnato di nuovo) toccando solo quello che cambia: parole, attributi e
+ * stato degli input. Dove i figli non sono gli stessi si sostituiscono.
+ */
+function allinea(qui, la) {
+  if (qui.nodeType === 3) {
+    if (qui.data !== la.data) qui.data = la.data
+    return
+  }
+  if (qui.nodeType === 1) {
+    for (const a of la.attributes) if (qui.getAttribute(a.name) !== a.value) qui.setAttribute(a.name, a.value)
+    for (const a of [...qui.attributes]) if (!la.hasAttribute(a.name)) qui.removeAttribute(a.name)
+    // L'attributo `checked` è solo la partenza: dopo un clic conta la proprietà.
+    if (qui.nodeName === 'INPUT') qui.checked = la.checked
+  }
+  const suoi = [...qui.childNodes], nuovi = [...la.childNodes]
+  if (suoi.length !== nuovi.length || suoi.some((x, i) => x.nodeName !== nuovi[i].nodeName)) qui.replaceChildren(...nuovi)
+  else suoi.forEach((x, i) => allinea(x, nuovi[i]))
+}
+
+/**
  * Monta il tasto e il riquadro (DOM: solo nel pannello). Il tasto apre e chiude; un clic fuori o Esc chiude, e con Esc il
  * focus torna al tasto. Torna `{ ridisegna, chiudi, lingua }` (`lingua()`: le parole sono cambiate, si riscrive): `ridisegna()` rifà il riquadro se è aperto, per quando una
  * preferenza cambia da fuori (un'altra finestra, le impostazioni di Orca).
@@ -68,21 +93,26 @@ export function montaPrefs({ tasto, riquadro, sezioni }) {
   if (!tasto || !riquadro) return nulla
   // Le parole del tasto: si rimettono quando cambia la lingua (`lingua()` qui sotto).
   const vesti = () => {
-    tasto.textContent = T.prefs.button
-    tasto.title = T.prefs.title
+    tasto.title = T.prefs.button
+    tasto.setAttribute('aria-label', T.prefs.button)
     riquadro.setAttribute('aria-label', T.prefs.title)
   }
   vesti()
   const aperto = () => !riquadro.hidden
   const disegna = () => {
-    riquadro.innerHTML = riquadroPrefs(sezioni)
+    const nuovo = document.createElement('template')
+    nuovo.innerHTML = riquadroPrefs(sezioni)
+    const dentro = [...nuovo.content.children], ora = [...riquadro.children]
+    // Le stesse sezioni di prima: si aggiornano. Se una è comparsa o sparita, si rifà tutto.
+    if (dentro.length === ora.length && dentro.every((s, i) => s.dataset.sezione === ora[i].dataset.sezione)) dentro.forEach((s, i) => allinea(ora[i], s))
+    else riquadro.replaceChildren(...dentro)
   }
   // Rifà il riquadro e rimette il focus sull'input equivalente a `el`, se `el` era dentro.
   const disegnaTenendo = (el) => {
     const sezione = el instanceof Element ? el.closest('[data-sezione]')?.dataset.sezione : undefined
     const dove = sezione ? selettoreDi(el) : ''
     disegna()
-    if (dove) riquadro.querySelector(`[data-sezione="${cssEsc(sezione)}"] ${dove}`)?.focus()
+    if (dove && document.activeElement !== el) riquadro.querySelector(`[data-sezione="${cssEsc(sezione)}"] ${dove}`)?.focus()
   }
   const chiudi = () => {
     riquadro.hidden = true
@@ -200,7 +230,7 @@ export async function sezioneSpunte({ storage, cambiate, fallita = () => {}, paz
   }
   const sezione = {
     id,
-    disegna: () => `<fieldset class="pref"><legend class="pref-t">${e(titolo())}</legend>${Object.entries(voci()).map(([campo, testo]) => `<label class="pref-r"><input type="checkbox"${campi[campo] ? ' checked' : ''} data-pref="${id}-${campo}"><span>${e(testo)}</span></label>`).join('')}</fieldset>${note().map((t) => `<p class="pref-n muto">${e(t)}</p>`).join('')}`,
+    disegna: () => `<fieldset class="pref"><legend class="pref-t">${e(titolo())}</legend>${Object.entries(voci()).map(([campo, testo]) => `<label class="pref-r"><input type="checkbox" role="switch"${campi[campo] ? ' checked' : ''} data-pref="${id}-${campo}"><span>${e(testo)}</span></label>`).join('')}</fieldset>${note().map((t) => `<p class="pref-n muto">${e(t)}</p>`).join('')}`,
     cambia: (el) => {
       const campo = Object.keys(voci()).find((c) => el.dataset.pref === `${id}-${c}`)
       if (!campo) return false

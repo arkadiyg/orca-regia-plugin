@@ -1264,7 +1264,7 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   await Promise.all([aGruppi(per(false).map((p) => p.fai), 1), aGruppi(aiServer.map((p) => p.fai), INSIEME_COI_SERVER)])
   if (!scelta) noti = serverNoti(bots, qui, mem.noti)
   // Lo sforzo dei worker di questo computer: in sottofondo, arriva al giro dopo. Con piattaforma e modello nascosti
-  // nel riquadro «[ prefs ]» (`sforzi: false`) non si chiede niente: nessuno lo vedrebbe.
+  // nel riquadro «preferences» (`sforzi: false`) non si chiede niente: nessuno lo vedrebbe.
   if (opzioni.sforzi !== false) chiediSforzi(dip, buono, mem, tieni(QUI).operai)
   const sforzi = sforziNoti(mem)
   if (opzioni.chatTutte) chiediLegami(dip, buono, mem, tieni(QUI).operai)
