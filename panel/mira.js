@@ -147,9 +147,10 @@ export function creaMira({ dice, documento = document, adesso = () => performanc
     else for (const v of voci) v.scorso += di
   }
 
-  /** Vero se in quel punto, prima di ogni cambiamento recente, c'era già lo stesso tasto (o se lo si è appena scelto). */
-  function vale(id, x, y, quando, tipo) {
+  /** Vero se in quel punto, prima di ogni cambiamento recente, c'era già lo stesso tasto (o se lo si è appena scelto). `dopo`: contano solo i cambiamenti arrivati più tardi. */
+  function vale(id, x, y, quando, tipo, dopo = -Infinity) {
     for (const v of voci) {
+      if (v.quando <= dopo) continue
       const topo = tipo === 'mouse'
       // Un cambiamento non ancora dipinto non lo ha visto nessuno: conta comunque.
       const passato = quando - v.quando >= (topo && !v.mosso ? FERMO_MS : MEMORIA_MS) || (topo && v.fermo && v.mosso - v.quando >= VISTO_MS)
@@ -174,11 +175,13 @@ export function creaMira({ dice, documento = document, adesso = () => performanc
     if (evento.isPrimary === false || evento.button > 0) return
     // Un tasto spento riceve la pressione, ma non darà un clic.
     const el = premuto(evento.target), id = el && el.disabled ? '' : chi(el), ora = adesso()
-    pressione = { id, x: evento.clientX, y: evento.clientY, vale: !id || vale(id, evento.clientX, evento.clientY, Math.min(ora, evento.timeStamp || ora), evento.pointerType || 'mouse') }
+    const giusto = (dopo) => vale(id, evento.clientX, evento.clientY, Math.min(ora, evento.timeStamp || ora), evento.pointerType || 'mouse', dopo)
+    pressione = { id, x: evento.clientX, y: evento.clientY, vale: !id || giusto() }
     if (pressione.vale || !rifiutato || rifiutato.id !== id) return
     // Già rifiutato un attimo fa: chi lo ripreme lo ha letto. Il secondo colpo di un doppio clic no.
     const da = ora - rifiutato.quando
-    if (da >= RIPROVA_MS && da < DICE_MS) pressione.vale = true
+    // Chiudere un terminale non si disfa: lì il secondo clic non vale se dopo il rifiuto la pagina si è mossa ancora.
+    if (da >= RIPROVA_MS && da < DICE_MS) pressione.vale = !id.startsWith('chiudi|') || giusto(rifiutato.quando)
   }
   function segnaPuntatore(evento) {
     // Quando si è mosso, non quando la pagina se n'è accorta: occupata a disegnare, lo saprebbe tardi, e sembrerebbe partito dopo.

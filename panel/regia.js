@@ -223,6 +223,8 @@ function metti(el, html, chiave) {
   else modelli.delete(chiave)
   for (const [nome, alto] of scorsi) for (const r of el.querySelectorAll('[data-scorre]')) if (r.dataset.scorre === nome) r.scrollTop = alto
   if (fuoco) [...el.querySelectorAll('[data-k]')].find((x) => x.dataset.k === fuoco && x.getClientRects().length)?.focus({ preventScroll: true })
+  // Il tasto che aveva il fuoco non c'è più, e `rattoppa` può averne fatto quello di un'altra riga: Invio premerebbe quello.
+  if (fuoco && el.contains(document.activeElement) && document.activeElement.dataset.k !== fuoco) document.activeElement.blur()
   if (chiave === 'vista') nascondiFumetto()
   if (chiave === 'vista') mostraScavalchi()
   // Una foto profilo che non si è caricata non viene ritentata a ogni giro: resta l'icona disegnata.
@@ -1937,7 +1939,7 @@ const avvioPref = {
     return false
   }
 }
-prefs = montaPrefs({ tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [linguaPref, sezModelli.sezione, coloriPref, gruppiPref, sezAgenti.sezione, sezChat.sezione, spostaPref, avvioPref] })
+prefs = montaPrefs({ prima: () => mira.prima(), tasto: $('prefs'), riquadro: $('pref-riquadro'), sezioni: [linguaPref, sezModelli.sezione, coloriPref, gruppiPref, sezAgenti.sezione, sezChat.sezione, spostaPref, avvioPref] })
 
 // ---------- l'avvio guidato (avvio.js): i suoi clic, tutti qui ----------
 // Ogni tasto dell'avvio porta `data-avvio`: il gesto sta in avvio.js, e qui ha solo i mezzi per chiedere al worker,

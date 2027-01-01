@@ -724,8 +724,9 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   /** Le righe con i campi accesi in «preferences». Tutti spenti, com'è in partenza: non si legge niente di più. */
   async function elencoConCampi(q: Quadro): Promise<ElencoChat> {
     // La preferenza si rilegge ogni volta: così una spunta vale subito, anche dove Orca non dice che lo storage è cambiato.
-    const vedi = campiDa(await orca.storage.get(CHIAVE_CAMPI).catch(() => null))
-    const conAccount = campiAgentiDa(await orca.storage.get(CHIAVE_AGENTI).catch(() => null)).conto
+    const leggi = async () => ({ ...campiDa(await orca.storage.get(CHIAVE_CAMPI).catch(() => null)), conto: campiAgentiDa(await orca.storage.get(CHIAVE_AGENTI).catch(() => null)).conto })
+    let vedi = await leggi()
+    const conAccount = vedi.conto
     if (!vedi.modello && !vedi.token && !conAccount) return elencoChat(q, vedi.anteprima)
     const [righe] = await Promise.all([cronologia(), conAccount && leggiGliAccount()]), chieste = new Set<string>()
     const dettagli: Dettagli = ({ scheda, titoli, operaio }) => {
@@ -736,11 +737,13 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       return { ...(vedi.modello && modello ? { modello } : {}), ...(vedi.token && s?.token ? { token: s.token } : {}) }
     }
     const daiConti = conAccount ? fonteConti(true) : null
-    const elenco = elencoChat(q, vedi.anteprima, dettagli, daiConti?.conto)
-    if (!vedi.modello && !daiConti) return elenco
+    elencoChat(q, false, dettagli, daiConti?.conto)
     // Il primo passaggio ha detto di quali sessioni servono il modello o l'account: solo quelle trascrizioni si guardano.
     await Promise.all([...new Set([...chieste, ...(daiConti?.sessioni ?? [])])].map((id) => leggiTrascrizione(dip, trascrizioni, id, conAccount)))
-    return elencoChat(q, vedi.anteprima, dettagli, daiConti?.conto)
+    // Intanto una casella può essersi spenta: si rilegge, e quello che adesso è spento non parte. Una accesa intanto aspetta la prossima richiesta.
+    const ora = await leggi()
+    vedi = { modello: vedi.modello && ora.modello, token: vedi.token && ora.token, anteprima: vedi.anteprima && ora.anteprima, conto: conAccount && ora.conto }
+    return elencoChat(q, vedi.anteprima, dettagli, vedi.conto ? daiConti?.conto : undefined)
   }
 
   /**

@@ -1766,7 +1766,68 @@ test('a close or a Close terminal that has just come under the pointer does noth
   assert.equal(p.clic(10, 110), '')
 })
 
-test('the Chats view is remembered like the others; its question does not outlive it, and the page never moves behind the guard', async () => {
+test('a second click on Close terminal does not count if the page has moved again since the refusal', async () => {
+  const conf = `<button data-chat-conferma="${CHATS.web2}">`, apre = '<button data-apri="{}">'
+  const rifiuta = async (tag: string) => {
+    const p = await pagina([])
+    p.mira(10, 110)
+    p.passa(2000)
+    p.cambia([{ tag, x: 0, y: 100 }])
+    p.passa(100)
+    assert.equal(p.clic(10, 110), '')
+    p.passa(700)
+    return p
+  }
+  // It went away, and came back under a click meant for the row that was there.
+  const p = await rifiuta(conf)
+  p.cambia([{ tag: apre, x: 0, y: 100 }])
+  p.passa(700)
+  p.cambia([{ tag: conf, x: 0, y: 100 }])
+  p.passa(100)
+  assert.equal(p.clic(10, 110), '')
+  p.passa(1600)
+  assert.equal(p.clic(10, 110), `chiudi|${CHATS.web2}|`)
+  // A change that leaves it where it is does not hold the second click back.
+  const q = await rifiuta(conf)
+  q.cambia([{ tag: conf, x: 0, y: 100 }, { tag: apre, x: 0, y: 200 }])
+  q.passa(100)
+  assert.equal(q.clic(10, 110), `chiudi|${CHATS.web2}|`)
+})
+
+test('opening or closing the preferences tells the guard first: what the box covered was not there to aim at', () => {
+  const prefs = readFileSync(new URL('../panel/prefs.js', import.meta.url), 'utf8'), regia = readFileSync(new URL('../panel/regia.js', import.meta.url), 'utf8')
+  assert.match(regia, /montaPrefs\(\{ prima: \(\) => mira\.prima\(\),/)
+  // Each place that shows, hides or redraws the box has `prima()` on the way.
+  assert.equal(prefs.match(/riquadro\.hidden = /g)!.length, 2)
+  assert.match(prefs, /if \(aperto\(\)\) prima\(\)\n {4}riquadro\.hidden = true/)
+  assert.match(prefs, /if \(apri\) disegna\(\)\n {4}else prima\(\)\n {4}riquadro\.hidden = !apri/)
+  assert.match(prefs, /const disegna = \(\) => \{\n {4}prima\(\)/)
+})
+
+test('a box turned off while a reply is being prepared is off in that reply', async () => {
+  const f = finte()
+  for (const w of f.cli['worktree ps --limit 300'].worktrees) for (const a of w.agents) a.lastAssistantMessage = 'SAID by an agent'
+  const { host, worker } = await monta(f, { [CHIAVE_CAMPI]: { anteprima: true, token: true }, [CHIAVE_AGENTI]: { conto: true } }, { 'agent.listSessions': demoSessioni(NOW) })
+  const spegni = async () => {
+    await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: {} })
+    await host.bridge.call('storage.set', { key: CHIAVE_AGENTI, value: {} })
+  }
+  const acceso = JSON.stringify(await aperta(f, worker))
+  assert.ok(acceso.includes('"anteprima"') && acceso.includes('"token"') && acceso.includes('"conto"'))
+  // The transcripts are read after the boxes: that is when the owner turns them off.
+  const elenca = f.dip.elenca
+  let spente = 0
+  f.ora.adesso += 10 * 60_000
+  f.dip.elenca = async (c) => {
+    if (c.includes('projects') && !spente++) await spegni()
+    return elenca(c)
+  }
+  const dopo = JSON.stringify(await worker.request('regia.chat'))
+  assert.ok(spente > 0)
+  assert.equal(/"anteprima"|"token"|"conto"|SAID by/.test(dopo), false)
+})
+
+test('the Chats view is remembered like the others, its question does not outlive it, and its scrolls go through the guard', async () => {
   const regia = readFileSync(new URL('../panel/regia.js', import.meta.url), 'utf8')
   const { schede } = await import('../panel/viste.js')
   const f = finte(), { worker } = await monta(f)
@@ -1777,7 +1838,7 @@ test('the Chats view is remembered like the others; its question does not outliv
   // Every picture that comes in asks for its rows, also the first one after a reopening.
   assert.match(/async function carica\([^]*?\n\}/.exec(regia)![0], /disegna\(\)\n[^]*void caricaChat\(\)/)
   assert.match(/function apriVista\([^]*?\n\}/.exec(regia)![0], /if \(!scelte\.chatInChiusura\) domandaPer\(''\)/)
-  // One scroll into view and one scroll to the top, both inside `mira.scorre`.
+  // Every `scrollIntoView` and `scrollTo` is inside `mira.scorre`; the board scrolls by itself only while a card is dragged.
   assert.deepEqual(regia.match(/.*(?:scrollIntoView|scrollTo)\(.*/g)!.filter((r) => !r.includes('mira.scorre(')), [])
 })
 

@@ -5,6 +5,10 @@
 Regia 0.13.3 merged into the fork, on top of 0.12.5-ag.1: everything in 0.12.6, 0.13.0, 0.13.1, 0.13.2 and 0.13.3 below holds here, except as follows. Same capabilities and settings as 0.12.5-ag.1, so updating needs no new approval. It runs no new command and sends nothing new. What is new in the plugin's own storage is what 0.13.1 and 0.13.2 remember: the last view, the Office as a map or a list, and the filters.
 
 - **A click on "close" or "Close terminal" that has just moved under your pointer does nothing**, like the other buttons of 0.13.3, and "page just changed: click again" shows next to it. If the question on the row changes between your aim and your click, to say that the agent is working now, that click does not count either. The rows of the Chats view, which open a chat, are covered by 0.13.3 itself.
+  - After "click again" the second click on "Close terminal" does not go if the page has moved that button again in the meantime. For the other buttons the limit written in 0.13.3 stays.
+- **A button that the preferences were covering counts as not there**: a click right after you close them sends nothing. In 0.13.3 it went.
+- **Enter no longer presses the button of another row**: when the row with the keyboard focus goes away and another one takes its place, the focus is dropped. In 0.13.3 and in the fork it stayed there, on the new row's button.
+- **A box of "agents" or "chats view" turned off while the Chats view is waiting for its rows is off in those rows too.** The panel already hid that data; now the worker does not send it either.
 - **The Chats view comes back like the others** when you left the panel on it. Leaving the view always drops an open "Close this terminal?"; until now the lines that lead to the Queue or to a bot's card left it open.
 - **The boxes of "agents" and "chats view" are slide switches** too. They start off, and turning one off still takes its data away at once.
 - **What the fork adds stays**: the Chats view, closing an agent's terminal, context use, the last recorded account, and the count of the computers that are read in the Queue.

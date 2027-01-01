@@ -86,9 +86,10 @@ function allinea(qui, la) {
 /**
  * Monta il tasto e il riquadro (DOM: solo nel pannello). Il tasto apre e chiude; un clic fuori o Esc chiude, e con Esc il
  * focus torna al tasto. Torna `{ ridisegna, chiudi, lingua }` (`lingua()`: le parole sono cambiate, si riscrive): `ridisegna()` rifà il riquadro se è aperto, per quando una
- * preferenza cambia da fuori (un'altra finestra, le impostazioni di Orca).
+ * preferenza cambia da fuori (un'altra finestra, le impostazioni di Orca). `prima`: si chiama prima che il riquadro si apra,
+ * si chiuda o cambi, perché scopre o copre i tasti della pagina (mira.js).
  */
-export function montaPrefs({ tasto, riquadro, sezioni }) {
+export function montaPrefs({ tasto, riquadro, sezioni, prima = () => {} }) {
   const nulla = { ridisegna: () => {}, chiudi: () => {}, lingua: () => {} }
   if (!tasto || !riquadro) return nulla
   // Le parole del tasto: si rimettono quando cambia la lingua (`lingua()` qui sotto).
@@ -100,6 +101,7 @@ export function montaPrefs({ tasto, riquadro, sezioni }) {
   vesti()
   const aperto = () => !riquadro.hidden
   const disegna = () => {
+    prima()
     const nuovo = document.createElement('template')
     nuovo.innerHTML = riquadroPrefs(sezioni)
     const dentro = [...nuovo.content.children], ora = [...riquadro.children]
@@ -115,6 +117,7 @@ export function montaPrefs({ tasto, riquadro, sezioni }) {
     if (dove && document.activeElement !== el) riquadro.querySelector(`[data-sezione="${cssEsc(sezione)}"] ${dove}`)?.focus()
   }
   const chiudi = () => {
+    if (aperto()) prima()
     riquadro.hidden = true
     tasto.setAttribute('aria-expanded', 'false')
   }
@@ -122,6 +125,7 @@ export function montaPrefs({ tasto, riquadro, sezioni }) {
     evento.stopPropagation()
     const apri = !aperto()
     if (apri) disegna()
+    else prima()
     riquadro.hidden = !apri
     tasto.setAttribute('aria-expanded', String(apri))
   })
