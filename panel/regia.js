@@ -9,6 +9,7 @@ import { avviaColori, sezioneColori } from './colors.js'
 import { sezioneModelli, PREF_MODELLI } from './models.js'
 import { montaPrefs, sezioneGruppi, sezioneSposta } from './prefs.js'
 import { avviaLingua, sezioneLingua } from './lingua.js'
+import { creaMira, premuto } from './mira.js'
 
 // L'avvio guidato (avvio.js) arriva da viste.js, che lo usa già: così qui non c'è un import in più da ordinare.
 const AV = V.AVVIO
@@ -26,6 +27,10 @@ function animazioni(q) {
   fermo = diSistema || Boolean(q && q.fermo)
   document.documentElement.classList.toggle('fermo', fermo)
 }
+
+// Un clic che manda qualcosa non vale se il tasto si è appena spostato sotto il puntatore: mira.js. Va avvisata prima di
+// ogni cambiamento della pagina (`metti`, `avviso`) e di ogni scorrimento che fa il pannello.
+const mira = creaMira({ dice: () => T.pannello.clickAgain })
 
 let quadro = null
 // La carta della board che si sta trascinando (più giù: «la board: trascinare»). Finché è in mano, `disegna` aspetta.
@@ -193,6 +198,7 @@ function metti(el, html, chiave) {
   // Ridisegna solo se cambia: uno scorrimento o un fuoco non saltano a ogni giro.
   if (ultimo[chiave] === html) return
   ultimo[chiave] = html
+  mira.prima()
   // Un ridisegno non deve far perdere il punto: restano lo scorrimento dei riquadri che si scorrono
   // e il fuoco della tastiera, ritrovati per chiave.
   const scorsi = [...el.querySelectorAll('[data-scorre]')].map((r) => [r.dataset.scorre, r.scrollTop])
@@ -359,7 +365,7 @@ async function chiediRegistro(id) {
   if (scelte.prova !== id) return
   disegna()
   // La scheda cresce col registro: resta in vista.
-  if (registri.get(id).stato === 'pronto') $('scheda-prova')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+  if (registri.get(id).stato === 'pronto') inVista($('scheda-prova'))
 }
 /** Quanti tentativi bloccati aveva ogni prova all'ultimo quadro. */
 const bloccatiPrima = new Map()
@@ -396,6 +402,7 @@ const nellaSandbox = (q) => {
 
 function avviso(testo) {
   const el = $('avviso')
+  if (el.textContent !== testo) mira.prima()
   el.textContent = testo
   el.hidden = !testo
   clearTimeout(timerAvviso)
@@ -470,6 +477,10 @@ async function carica(nome = 'regia.quadro') {
 }
 
 
+// Ogni scorrimento che fa il pannello passa da qui: la pagina si muove senza che chi guarda l'abbia mossa (mira.js).
+const inVista = (el, block = 'nearest', behavior = fermo ? 'auto' : 'smooth') => el && mira.scorre(() => el.scrollIntoView({ block, behavior }))
+const vaiA = (top, behavior = 'auto') => mira.scorre(() => scrollTo({ top, behavior }))
+
 // ---------- andare a una scheda: si scorre fin lì e la si evidenzia un attimo ----------
 const spegni = new WeakMap()
 function lampo(el) {
@@ -491,7 +502,7 @@ function vai(dove) {
     scelte.menuP = ''
     ricorda('coda.filtri', 'scheda', 'botFila', 'filtro', 'progetto')
     disegna()
-    scrollTo({ top: 0, behavior: fermo ? 'auto' : 'smooth' })
+    vaiA(0, fermo ? 'auto' : 'smooth')
     const cima = $('decidi')
     if (!cima) return true
     lampo(cima)
@@ -508,7 +519,7 @@ function vai(dove) {
   // Sotto la testata che resta ferma in alto.
   const testa = document.querySelector('.testa')
   const sopra = (getComputedStyle(testa).position === 'sticky' ? testa.offsetHeight : 0) + 12
-  scrollTo({ top: Math.max(0, scheda.getBoundingClientRect().top + scrollY - sopra), behavior: fermo ? 'auto' : 'smooth' })
+  vaiA(Math.max(0, scheda.getBoundingClientRect().top + scrollY - sopra), fermo ? 'auto' : 'smooth')
   lampo(scheda)
   scheda.focus({ preventScroll: true })
   return true
@@ -767,7 +778,7 @@ async function gestoChiedi(d) {
     }
     scelte.chiedi = r && Array.isArray(r.regole) && typeof r.impronta === 'string' ? { anteprima: r } : { errore: T.fila.askFailed(r?.errore || T.pannello.errorWord) }
     disegna()
-    $('fila-chiedi')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    inVista($('fila-chiedi'))
     // Il tasto premuto non c'è più: il fuoco va sull'anteprima (o sull'errore), non sulla pagina.
     fuocoChiedi()
     return
@@ -806,7 +817,7 @@ function vaiARiga(uid) {
   disegna()
   const riga = [...document.querySelectorAll('[data-riga]')].find((x) => x.dataset.riga === uid)
   if (!riga) return
-  riga.scrollIntoView({ block: 'center', behavior: fermo ? 'auto' : 'smooth' })
+  inVista(riga, 'center')
   lampo(riga)
   riga.querySelector('.fr-apre')?.focus({ preventScroll: true })
 }
@@ -868,7 +879,7 @@ async function gestoGerarchia(d) {
     }
     scelte.ger = r && Array.isArray(r.regole) && typeof r.impronta === 'string' ? { anteprima: r } : { errore: T.gerarchia.applyFailed(r?.errore || T.pannello.errorWord) }
     disegna()
-    $('ger-anteprima')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    inVista($('ger-anteprima'))
     return
   }
   if (d.ger === 'conferma') {
@@ -967,7 +978,7 @@ function armaConferma(uid) {
 /** La conferma aperta su una carta che non si vede (dopo un trascinamento la pagina può essere altrove): si porta in vista il suo inizio. Se si vede anche solo in parte, la pagina resta ferma. */
 function mostraConferma(uid) {
   const riquadro = conChiave('kcf:' + uid)
-  if (riquadro && BOARD.fuoriVista(riquadro.getBoundingClientRect(), innerHeight)) (riquadro.querySelector('.kc-conferma-t') || riquadro).scrollIntoView({ block: 'center', behavior: 'auto' })
+  if (riquadro && BOARD.fuoriVista(riquadro.getBoundingClientRect(), innerHeight)) inVista(riquadro.querySelector('.kc-conferma-t') || riquadro, 'center', 'auto')
 }
 const fuocoMossa = (uid) => (conChiave('kcf:' + uid) || conChiave('kcs:' + uid))?.focus({ preventScroll: true })
 /** Il primo passo, da un rilascio o dal tasto sulla carta: chiede l'anteprima e apre la conferma sulla carta. */
@@ -1037,7 +1048,7 @@ async function confermaMossa(d, colpi = 1) {
 function mostraCarta(uid, nota = true) {
   const riga = [...document.querySelectorAll('.kc[data-riga]')].find((x) => x.dataset.riga === uid)
   if (!riga) return
-  riga.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+  inVista(riga)
   if (nota) lampo(riga)
 }
 /** La fascia della sua colonna sotto il puntatore (`BOARD.fasciaSotto`): quella che tocca, o la più vicina nel filo tra due. */
@@ -1249,6 +1260,8 @@ document.addEventListener('click', async (evento) => {
   // clic sullo stesso, o la ✕, la chiude. Viene prima di tutto: un lucchetto può stare dentro un altro tasto.
   const sbx = evento.target instanceof Element ? evento.target.closest('[data-prova]') : null
   if (sbx) {
+    // Il clic è del lucchetto: il tasto che gli sta attorno non c'entra.
+    mira.dimentica()
     nascondiFumetto()
     chiudiTab()
     const id = sbx.dataset.prova
@@ -1259,10 +1272,12 @@ document.addEventListener('click', async (evento) => {
       chiestoIl.delete(scelte.prova)
     }
     disegna()
-    if (scelte.prova) $('scheda-prova')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    if (scelte.prova) inVista($('scheda-prova'))
     return
   }
-  const el = evento.target instanceof Element ? evento.target.closest('button, [data-apri], [data-vai], [data-vista], [data-scegli], [data-scavalco]') : null
+  const el = evento.target instanceof Element ? premuto(evento.target) : null
+  // La pagina si è mossa tra la mira e il clic: non parte niente, e accanto al tasto si legge «click again».
+  if (el && mira.ferma(el, evento)) return
   // Un clic fuori dal tabellone richiude il suo elenco; uno dentro (una riga, «show in Office») pure, dopo aver fatto il suo.
   const fuori = !(evento.target instanceof Element && evento.target.closest('#tabellone'))
   if ((tab.fisso || tab.sopra) && (fuori || (el && !('tab' in el.dataset)))) {
@@ -1348,7 +1363,7 @@ document.addEventListener('click', async (evento) => {
       ricorda('ufficio.filtro', 'stato', 'fornitore')
     }
     disegna()
-    scrollTo(0, 0)
+    vaiA(0)
   } else if (d.vai) {
     vai(d.vai)
   } else if ('scegli' in d) {
@@ -1356,7 +1371,7 @@ document.addEventListener('click', async (evento) => {
     scelte.scelto = scelte.scelto === d.scegli ? '' : d.scegli
     if (scelte.scelto) scelte.prova = ''
     disegna()
-    if (scelte.scelto) $('scheda-agente')?.scrollIntoView({ block: 'nearest', behavior: fermo ? 'auto' : 'smooth' })
+    if (scelte.scelto) inVista($('scheda-agente'))
   } else if ('ufficioLista' in d) {
     // La mappa o l'elenco: si ricorda, come il modo della Queue.
     scelte.lista = Boolean(d.ufficioLista)
@@ -1819,7 +1834,7 @@ function tieniFermo(chiave, alto) {
       fatto = true
     }
   }
-  if (!fatto) scrollBy(0, sposta)
+  if (!fatto) mira.scorre(() => scrollBy(0, sposta))
   return Math.abs(el.getBoundingClientRect().top - alto) < 2
 }
 /**

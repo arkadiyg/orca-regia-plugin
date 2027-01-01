@@ -964,6 +964,9 @@ h2 + .zona { border-top: 0; padding-top: 0; }
 .fumetto { position: fixed; z-index: 20; left: 0; top: 0; max-width: min(250px, calc(100vw - 8px)); display: grid; gap: 1px; padding: 6px 9px; background: var(--fumetto); border: 1px solid var(--menta2); box-shadow: 0 6px 22px var(--ombra, #000b); font-size: 11px; color: var(--testo); pointer-events: none; overflow-wrap: anywhere; }
 .fumetto b { color: var(--menta); letter-spacing: 0.03em; }
 .fumetto .fa { color: var(--tenue); margin-top: 3px; padding-top: 3px; border-top: 1px dashed var(--riga2); }
+/* «click again» (mira.js): sul bordo basso del tasto, sopra lo spazio tra un tasto e l'altro. È fissa, quindi non sposta
+   niente, e non riceve clic: il secondo va al tasto. */
+.ancora { position: fixed; z-index: 21; max-width: calc(100vw - 8px); padding: 0 6px; background: var(--fumetto); border: 1px solid var(--ambra); font-size: 10.5px; line-height: 15px; color: var(--ambra); white-space: nowrap; pointer-events: none; }
 /* Dove porta un clic si accende un attimo. Con prefers-reduced-motion il bordo resta fermo e poi sparisce. */
 .lampo { outline: 2px solid var(--menta); outline-offset: 3px; animation: lampo 1.7s ease-out both; }
 @keyframes lampo { 0%, 35% { outline-color: var(--menta); outline-offset: 3px; } 100% { outline-color: transparent; outline-offset: 7px; } }

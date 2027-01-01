@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.13.3 — 2027-01-01
+
+A click could answer the wrong question. This version stops the click when the buttons have just moved under your pointer; it does not stop every wrong click, and the limits below say which ones still get through. It asks for the same capabilities and settings as 0.13.2, so updating needs no new approval; it runs no new command, sends nothing new and remembers nothing new.
+
+### Fixed
+
+- **A click could send an answer you did not pick, or answer another bot's question.** The Queue redraws by itself. When something came in above the answers between your aim and your click, the buttons moved down, and the click went to whatever had arrived under the pointer: another option of the same question, or an option of another bot's question. The message left as your answer, and a sent message cannot be taken back. The checks on the item and on its text did not stop it, because the question that was hit was a real one.
+  - It happened when a more urgent question came in on top, when the line "Not updating" came or went, when the line that says how an action went appeared and disappeared, and when the strip of bot pictures went to a second line. In the one queue, in the board and in the lanes, at any width. It is the limit written in 0.13.2.
+  - The earlier versions with answers as buttons have it too. If an item went a way you do not remember picking, look at what its bot recorded in Orca.
+- **Now a click that sends something counts only if that button was already there when you aimed.** When the page has just changed, the panel looks at what was in that point before. If it was another button, or none, or the question itself has changed, nothing leaves, and next to the button you read "page just changed: click again".
+  - "Just" means in the last 0.6 seconds, or 1.5 if the mouse has not moved since. In three cases a click counts sooner, because you have seen the new page: the mouse was still and starts moving a quarter of a second or more after the change; you scroll by more than 24 pixels after it; or you made the change yourself, by opening a row for example, and then moved the mouse to a button that took no other button's place.
+  - A button that was covered counts as not there: under the list that opens from a number at the top, under the top bar, under the cards at the bottom. If the list gets shorter or closes under your pointer, the answer it was covering is not sent.
+  - When the panel changes width or zoom, none of these buttons counts for that same moment. A change of height alone does not do that.
+- **The second click goes**, if it comes at least half a second after the refused one. Before that it is taken for the second half of a double click, and nothing leaves.
+- **What counts is where you press.** Pressing on one button and releasing on another sends nothing, also when it is the page that moved in between. If the row is redrawn while you press, the click is lost even with the button still in its place: now it says so.
+- The same holds for every button that sends something to a bot or to Orca: the answers, "Send" of the first answer and of a move on the board, "Apply to bots", "Ask the bots", and the links that open a chat or a terminal in Orca. And for the priority picked from the menu of a row, which is kept in Regia.
+
+### Limits
+
+A wrong click can still get through:
+
+- If you click later than that without noticing that the page moved.
+- If you had already aimed, and your mouse starts a quarter of a second or more after the change: it is taken as a new aim.
+- If you scroll, or a trackpad is still coasting, by more than 24 pixels after the change: that too is taken as a new aim.
+- After "click again", that button goes at the next click for four seconds, even if the page moves again in the meantime and brings it under a click meant for another one.
+- If only the height of the panel changes while the page is scrolled to the bottom: the page can move up by itself, and the click is not stopped.
+- If your system waits longer than half a second for the second half of a double click.
+
+A click you meant can be refused: click again.
+
+- If the page changes and you click a different button at once, with the mouse already on its way.
+- Right after the panel changed width or zoom.
+- If you close the list that opens from a number at the top and, within about half a second, pick an answer it was covering.
+- If you open the priority menu of a row and pick a priority within about half a second, where the button of an answer was before.
+
+It does not happen when you open a row and pick an answer right away, after you scroll, or when the button only moved a little under the pointer.
+
+And:
+
+- The keyboard is never held back: the focus follows its button, wherever it goes. Dragging a card on the board is not either: you see the card while you carry it.
+- The buttons still move when something comes in above them. This version does not keep them still: it stops the click.
+- The clicks were not tried in the real Orca panel: they were tried in the tests and in the demo page, with real clicks in Chromium and WebKit and invented data. The touch and the zoom were simulated. In the real panel this version was only loaded, 478 and 320 pixels wide and with real data: it showed no error.
+
 ## 0.13.2 — 2026-12-31
 
 The filters stay where you left them, starting with "working" in the Office. It asks for the same capabilities and settings as 0.13.1, so updating needs no new approval; it runs no new command and sends nothing new.

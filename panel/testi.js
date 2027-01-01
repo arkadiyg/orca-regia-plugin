@@ -999,6 +999,8 @@ const TESTI = {
     workerDownStale: 'The worker is not answering: what you see is the last data read.',
     openChatFallback: 'Cannot open the chat in Orca: taking you to its card.',
     cannotOpen: 'Cannot open it in Orca.',
+    // Next to a button that had just moved, or was not there: the click did nothing (mira.js). Short: it sits on the edge of the button.
+    clickAgain: 'page just changed: click again',
     questionChanged: 'The title or the question of this item has just changed: nothing was sent. Look at the card again.',
     workerSlow: 'the worker took too long. Check the chat before trying again: the choice may have reached it.',
     workerNoAnswer: (codice) => `the worker did not answer (${codice}). Check the chat before trying again: the choice may have reached it.`

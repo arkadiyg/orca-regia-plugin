@@ -940,6 +940,8 @@ export const ZH = {
     workerDownStale: 'worker 进程没有响应：你看到的是上次读取的数据。',
     openChatFallback: '无法在 Orca 中打开聊天：已带你到它的卡片。',
     cannotOpen: '无法在 Orca 中打开。',
+    // Next to a button that had just moved, or was not there: the click did nothing (mira.js). Short: it sits on the edge of the button.
+    clickAgain: '页面刚刚变动：请再点一次',
     questionChanged: '这个事项的标题或问题刚刚变了：没有发送任何内容。请再看一下卡片。',
     workerSlow: 'worker 进程耗时过长。重试之前请先查看聊天：选择可能已经送达。',
     workerNoAnswer: (codice) => `worker 进程没有响应（${codice}）。重试之前请先查看聊天：选择可能已经送达。`
