@@ -1787,6 +1787,17 @@ test('a second click on Close terminal does not count if the page has moved agai
   assert.equal(p.clic(10, 110), '')
   p.passa(1600)
   assert.equal(p.clic(10, 110), `chiudi|${CHATS.web2}|`)
+  // Refused twice, then still: the next click is measured from the second refusal, not from the first.
+  const r = await rifiuta(conf)
+  r.cambia([{ tag: apre, x: 0, y: 100 }])
+  r.passa(700)
+  r.cambia([{ tag: conf, x: 0, y: 100 }])
+  r.passa(100)
+  assert.equal(r.clic(10, 110), '')
+  r.passa(200)
+  assert.equal(r.clic(10, 110), '')
+  r.passa(400)
+  assert.equal(r.clic(10, 110), `chiudi|${CHATS.web2}|`)
   // A change that leaves it where it is does not hold the second click back.
   const q = await rifiuta(conf)
   q.cambia([{ tag: conf, x: 0, y: 100 }, { tag: apre, x: 0, y: 200 }])
@@ -1825,6 +1836,26 @@ test('a box turned off while a reply is being prepared is off in that reply', as
   const dopo = JSON.stringify(await worker.request('regia.chat'))
   assert.ok(spente > 0)
   assert.equal(/"anteprima"|"token"|"conto"|SAID by/.test(dopo), false)
+})
+
+test('a box turned off between the reads of the two preferences is off in that reply', async () => {
+  for (const altri of [{}, { token: true }]) {
+    const f = finte()
+    for (const w of f.cli['worktree ps --limit 300'].worktrees) for (const a of w.agents) a.lastAssistantMessage = 'SAID by an agent'
+    const { host, worker } = await monta(f, { [CHIAVE_CAMPI]: { anteprima: true, ...altri } }, { 'agent.listSessions': demoSessioni(NOW) })
+    assert.ok(JSON.stringify(await aperta(f, worker)).includes('SAID by'))
+    // The last read of the second preference: the first one has been answered «on», and goes off now.
+    const chiama = host.worker.call, ultima = 'token' in altri ? 2 : 1
+    let lette = 0
+    ;(host.worker as any).call = async (m: any, p: any) => {
+      const v = await chiama.call(host.worker, m, p)
+      if (m === 'storage.get' && p.key === CHIAVE_AGENTI && ++lette === ultima) await host.bridge.call('storage.set', { key: CHIAVE_CAMPI, value: {} })
+      return v
+    }
+    const dopo = JSON.stringify(await worker.request('regia.chat'))
+    assert.ok(lette > ultima)
+    assert.equal(/"anteprima"|"token"|SAID by/.test(dopo), false)
+  }
 })
 
 test('the Chats view is remembered like the others, its question does not outlive it, and its scrolls go through the guard', async () => {

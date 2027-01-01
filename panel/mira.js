@@ -210,7 +210,9 @@ export function creaMira({ dice, documento = document, adesso = () => performanc
     return false
   }
   function rifiuta(id) {
-    if (!rifiutato || rifiutato.id !== id || adesso() - rifiutato.quando >= DICE_MS) rifiutato = { id, quando: adesso() }
+    const da = rifiutato && rifiutato.id === id ? adesso() - rifiutato.quando : Infinity
+    // «Close terminal» rifiutato ancora perché la pagina si è mossa: il prossimo clic si misura da questo rifiuto, non dal primo.
+    if (da >= DICE_MS || (da >= RIPROVA_MS && id.startsWith('chiudi|'))) rifiutato = { id, quando: adesso() }
     mostra(id)
   }
 

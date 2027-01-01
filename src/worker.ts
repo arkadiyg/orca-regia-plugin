@@ -721,11 +721,24 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     contoNuovo = false
     for (const t of trascrizioni.sessioni.values()) delete t.titolare
   }
+  /** Sale a ogni cambio delle caselle che Orca racconta. */
+  let giroCampi = 0
+  /**
+   * Le caselle di adesso. Le due chiavi si leggono insieme, e se una cambia intanto si rileggono: una spenta a metà lettura non
+   * passa per accesa. Se cambiano senza sosta valgono tutte spente.
+   */
+  async function campiAdesso() {
+    for (let volte = 0; volte < 5; volte++) {
+      const giro = giroCampi
+      const [campi, agenti] = await Promise.all([CHIAVE_CAMPI, CHIAVE_AGENTI].map((k) => orca.storage.get(k).catch(() => null)))
+      if (giro === giroCampi) return { ...campiDa(campi), conto: campiAgentiDa(agenti).conto }
+    }
+    return { ...campiDa(null), conto: false }
+  }
   /** Le righe con i campi accesi in «preferences». Tutti spenti, com'è in partenza: non si legge niente di più. */
   async function elencoConCampi(q: Quadro): Promise<ElencoChat> {
     // La preferenza si rilegge ogni volta: così una spunta vale subito, anche dove Orca non dice che lo storage è cambiato.
-    const leggi = async () => ({ ...campiDa(await orca.storage.get(CHIAVE_CAMPI).catch(() => null)), conto: campiAgentiDa(await orca.storage.get(CHIAVE_AGENTI).catch(() => null)).conto })
-    let vedi = await leggi()
+    let vedi = await campiAdesso()
     const conAccount = vedi.conto
     if (!vedi.modello && !vedi.token && !conAccount) return elencoChat(q, vedi.anteprima)
     const [righe] = await Promise.all([cronologia(), conAccount && leggiGliAccount()]), chieste = new Set<string>()
@@ -741,7 +754,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     // Il primo passaggio ha detto di quali sessioni servono il modello o l'account: solo quelle trascrizioni si guardano.
     await Promise.all([...new Set([...chieste, ...(daiConti?.sessioni ?? [])])].map((id) => leggiTrascrizione(dip, trascrizioni, id, conAccount)))
     // Intanto una casella può essersi spenta: si rilegge, e quello che adesso è spento non parte. Una accesa intanto aspetta la prossima richiesta.
-    const ora = await leggi()
+    const ora = await campiAdesso()
     vedi = { modello: vedi.modello && ora.modello, token: vedi.token && ora.token, anteprima: vedi.anteprima && ora.anteprima, conto: conAccount && ora.conto }
     return elencoChat(q, vedi.anteprima, dettagli, vedi.conto ? daiConti?.conto : undefined)
   }
@@ -1087,6 +1100,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
   try {
     ;(orca.storage as { onDidChange?: (fn: (cambio: { key?: string } | null) => void) => unknown }).onDidChange?.((cambio) => {
       if (!cambio || typeof cambio.key !== 'string' || cambio.key === CHIAVE_MODELLI) etichette = undefined
+      if (!cambio || typeof cambio.key !== 'string' || cambio.key === CHIAVE_AGENTI || cambio.key === CHIAVE_CAMPI) giroCampi++
       if (cambio?.key === CHIAVE_AGENTI || cambio?.key === CHIAVE_CAMPI) chiedi(false)
       // La Queue è passata dalla fila alle corsie, o viceversa: la barra di stato conta subito come lei.
       if (!cambio || typeof cambio.key !== 'string' || cambio.key === CHIAVE_MODO) {
